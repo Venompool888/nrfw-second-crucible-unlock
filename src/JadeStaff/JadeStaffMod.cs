@@ -336,6 +336,7 @@ namespace NRFWJadeStaff
             if (sizeof(EntityRef) != 8 ||
                 Marshal.OffsetOf<ActionComponent>(nameof(ActionComponent.CurrentExecutionRequestId)).ToInt32() != JadeStaffPolicy.ActionComponentCurrentRequestIdOffset ||
                 Marshal.OffsetOf<ActionComponent>(nameof(ActionComponent.ActionCtx)).ToInt32() != JadeStaffPolicy.ActionComponentActionCtxOffset ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.StateIndex)).ToInt32() != JadeStaffPolicy.ActionRuntimeStateIndexOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.HoldingInput)).ToInt32() != JadeStaffPolicy.ActionRuntimeHoldingInputOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Target)).ToInt32() != JadeStaffPolicy.ActionRuntimeTargetOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Time)).ToInt32() != JadeStaffPolicy.ActionRuntimeTimeOffset ||

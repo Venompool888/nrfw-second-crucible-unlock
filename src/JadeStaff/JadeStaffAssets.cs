@@ -271,6 +271,7 @@ namespace NRFWJadeStaff
 
                     _manifest = JadeAssetManifestIO.LoadFile(manifestPath);
                     LoadAllMotionsLocked(_assetDirectory, _manifest);
+                    JadeCombatClips.Prepare(MotionClips, _assetDirectory, localAppData, JadeStaffMod.Write);
                     LoadOptionalB1(_assetDirectory, localAppData, _manifest);
                     LoadStudioCombo(localAppData);
 

@@ -8,6 +8,7 @@
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="../../src/JadeStaff/AssetFormat.cs" Link="AssetFormat.cs" />
+    <Compile Include="../../src/JadeStaff/JadeCombatClips.cs" Link="JadeCombatClips.cs" />
     <Compile Include="../../src/JadeStaff/JadeStaffPolicy.cs" Link="JadeStaffPolicy.cs" />
     <Compile Include="../../src/JadeStaff/JadeStudioCombo.cs" Link="JadeStudioCombo.cs" />
     <Compile Include="../../src/JadeStaff/JadeStaffBuildGuard.cs" Link="JadeStaffBuildGuard.cs" />

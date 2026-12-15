@@ -10,12 +10,11 @@ using Nrfw;
 
 namespace NRFWJadeStaff
 {
-    // T-190: Charged Heavy Uppercut (D+2), Emerald Staff Parry, Normal Combo Pacing & Impact Feel Engine.
-    // Zero additional Harmony hooks: Charge D+2 hold transition runs inside verified EndOfFrameSystem.Update
-    // (invoked by JadeRazorRangSim), and Parry uses native ArmamentActionType.Parries + ParryActionData.
+    // All branches run in the existing verified, offline end-of-frame pass.
     internal static class JadeHeavyAndParryMoves
     {
         private static readonly Dictionary<ulong, JadeChargeHoldState> ChargeStatesByHero = new();
+        private static readonly Dictionary<ulong, JadeFollowUp> FollowUps = new();
         private static int _pawnIdx = -1;
         private static int _playerCtrlIdx = -1;
         private static int _staminaIdx = -1;
@@ -40,6 +39,7 @@ namespace NRFWJadeStaff
         internal static void ResetChargeState()
         {
             ChargeStatesByHero.Clear();
+            FollowUps.Clear();
             _pawnIdx = -1;
             _playerCtrlIdx = -1;
             _staminaIdx = -1;
@@ -66,15 +66,30 @@ namespace NRFWJadeStaff
             if (outActions == null) throw new ArgumentNullException(nameof(outActions));
             if (outSpecs == null) throw new ArgumentNullException(nameof(outSpecs));
 
-            // 1. Register iconic MK11 Jade D+2 Charged Heavy Uppercut (ActionChargeD2Guid / jade_charge_d2).
-            var chargeAction = RegisterChargeD2Action(f, meleeTemplate, publication, globalSpeedMult, out var chargeSpec);
-            outActions[JadeStaffPolicy.ActionChargeD2Guid] = chargeAction;
-            outSpecs[JadeStaffPolicy.ActionChargeD2Guid] = chargeSpec;
+            RegisterMelee(JadeStaffPolicy.ChargeHoldSpec);
+            RegisterMelee(JadeStaffPolicy.ChargeEarlySpec);
+            RegisterMelee(JadeStaffPolicy.DefaultChargeD2Spec);
 
-            // 2. Register Emerald Spinning-Shield Parry (ActionParryGuid / jade_parry).
+            void RegisterMelee(JadeActionTimingSpec spec)
+            {
+                JadeStaffAssets.TryGetMotionClip(spec.ClipId, out var clip);
+                var action = JadeStaffRegistry.BuildCustomAction(
+                    f, meleeTemplate, spec, clip, isSpecial: false, attachProjectile: false, publication);
+                // Hold and parry pay up front. Even a zero-amount stamina entry
+                // would leave a resource check on the already-paid follow-up.
+                if (spec.StaminaCost == 0)
+                    action.Cost = new MultiHeroActionCostHelper { Costs = new Il2CppReferenceArray<HeroActionCostHelper>(0) };
+                if (spec.ActionGuid is JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid)
+                    AddReleaseSections(action, spec, clip);
+                ApplyPacingAndFeel(action, spec.ActionGuid, spec, globalSpeedMult);
+                outActions[spec.ActionGuid] = action;
+                outSpecs[spec.ActionGuid] = spec;
+            }
+
             var parryAction = TryRegisterParryAction(f, parryTemplate, publication, globalSpeedMult, out var parrySpec);
             if (parryAction != null)
             {
+                RegisterMelee(JadeStaffPolicy.RiposteSpec);
                 outActions[JadeStaffPolicy.ActionParryGuid] = parryAction;
                 outSpecs[JadeStaffPolicy.ActionParryGuid] = parrySpec;
             }
@@ -126,7 +141,7 @@ namespace NRFWJadeStaff
                 melee.SoundStrength = MapSoundStrength(effectiveFeel.SoundStrength);
                 melee.IsChargedAttack = effectiveFeel.IsChargedAttack;
 
-                if (actionGuid == JadeStaffPolicy.ActionChargeD2Guid)
+                if (actionGuid is JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid)
                     melee.StaminaRecoveryFreezeTime = JadeStaffRegistry.MakeFp(0.35);
             }
 
@@ -412,10 +427,13 @@ namespace NRFWJadeStaff
                 };
             }
 
-            if (actionGuid == JadeStaffPolicy.ActionChargeD2Guid)
+            if (actionGuid is JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid or JadeStaffPolicy.ActionRiposteGuid &&
+                hit != null)
             {
-                // Iconic MK11 Jade D+2 towering uppercut (#118 4.3): +0.65 (1.65x), Poise 52, KnockDown launch.
-                return new(0.65, 52.0, 36.0, 1.65, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead);
+                bool riposte = actionGuid == JadeStaffPolicy.ActionRiposteGuid;
+                return new(hit.DamageCompoundingMod, hit.BasePoiseOffset, hit.KnockDown ? 36 : 18,
+                    hit.KickbackMulti, hit.KnockDown, !riposte, hit.DamageVisualType,
+                    riposte ? AttackDirection.Thrust : AttackDirection.Overhead);
             }
 
             // Generic multi-hit / single-hit scaling for Mobility moves and Bonus Runes.
@@ -440,50 +458,19 @@ namespace NRFWJadeStaff
                 AttackDirection: dir);
         }
 
-        // ---- 2. Charged Heavy Attack: Jade D+2 Uppercut (ActionChargeD2Guid) ------------------
-
-        private static ActionData RegisterChargeD2Action(
-            Frame f,
-            ActionData meleeTemplate,
-            ArmamentPublication publication,
-            float globalSpeedMult,
-            out JadeActionTimingSpec resolvedSpec)
+        private static void AddReleaseSections(ActionData action, JadeActionTimingSpec spec, JadeMotionClip? clip)
         {
-            JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipChargeD2, out var clip);
-            var spec = ResolveClipSpecWithExplicitCancels(clip, JadeStaffPolicy.DefaultChargeD2Spec, isParry: false);
-            resolvedSpec = spec;
-
-            var action = JadeStaffRegistry.BuildCustomAction(
-                f, meleeTemplate, spec, clip,
-                isSpecial: false, attachProjectile: false, publication);
-
             var td = action.TimelineData;
-            if (td != null)
-            {
-                // When external .jmotion weapon track is unavailable, build a dedicated towering uppercut arc
-                // aligned to staff +Z via AlignStaffColliderRotation instead of a flat horizontal sweep.
-                if (clip == null || !clip.HasWeaponTrack || clip.FrameCount <= 0)
-                    RebuildChargeD2FallbackCollider(td, spec);
+            if (td == null) return;
+            if (clip == null || !clip.HasWeaponTrack)
+                RebuildChargeD2FallbackCollider(td, spec);
 
-                // Add Windup and Impact combat sections for crisp engine state semantics.
-                if (td.Sections != null && spec.HitWindows.Length > 0)
-                {
-                    var hit0 = spec.HitWindows[0];
-                    FP hitStart = JadeStaffRegistry.FrameFP(hit0.StartFrame);
-                    FP hitEnd = JadeStaffRegistry.FrameFP(hit0.EndFrame);
-                    td.Sections.Add(JadeStaffRegistry.MakeSection(
-                        (QuantumActionSectionId)JadeStaffPolicy.SectionWindup, FP._0, hitStart));
-                    td.Sections.Add(JadeStaffRegistry.MakeSection(
-                        (QuantumActionSectionId)JadeStaffPolicy.SectionImpact, hitStart, hitEnd));
-                }
-            }
-
-            ApplyPacingAndFeel(action, JadeStaffPolicy.ActionChargeD2Guid, spec, globalSpeedMult);
-            JadeStaffMod.Write("registered ChargeD2 action frames=" + spec.TotalFrames +
-                               " hit=" + (spec.HitWindows.Length > 0 ? spec.HitWindows[0].StartFrame + ".." + spec.HitWindows[0].EndFrame : "none") +
-                               " stamina=" + spec.StaminaCost +
-                               " hasWeaponTrack=" + (clip != null && clip.HasWeaponTrack));
-            return action;
+            var hit = spec.HitWindows[0];
+            var start = JadeStaffRegistry.FrameFP(hit.StartFrame);
+            td.Sections?.Add(JadeStaffRegistry.MakeSection(
+                (QuantumActionSectionId)JadeStaffPolicy.SectionWindup, FP._0, start));
+            td.Sections?.Add(JadeStaffRegistry.MakeSection(
+                (QuantumActionSectionId)JadeStaffPolicy.SectionImpact, start, JadeStaffRegistry.FrameFP(hit.EndFrame)));
         }
 
         private static void RebuildChargeD2FallbackCollider(TimelineActionData td, JadeActionTimingSpec spec)
@@ -504,11 +491,10 @@ namespace NRFWJadeStaff
             {
                 FP t = i == frames ? totalDuration : JadeStaffRegistry.FrameFP(i);
                 double u = Math.Clamp((i - hitStart) / (double)span, 0.0, 1.0);
-                // Low crouch -> soaring overhead uppercut (+0.55m -> +2.15m height, +0.90m -> +1.25m reach).
-                double y = 0.55 + 1.60 * u;
-                double z = 0.90 + 0.35 * Math.Sin(u * Math.PI * 0.85);
-                // Pitch staff from low-forward (+35 deg) up to high-vertical (-65 deg) around X axis, then align +Y->+Z.
-                float pitchRad = (float)((35.0 - 100.0 * u) * (Math.PI / 180.0));
+                // Overhead return stroke, matching the release clip even without a track.
+                double y = 1.95 - 1.12 * u;
+                double z = 0.70 + 0.23 * Math.Sin(u * Math.PI);
+                float pitchRad = (float)((-12.0 + 60.0 * u) * (Math.PI / 180.0));
                 var staffRot = new Quat(MathF.Sin(pitchRad * 0.5f), 0f, 0f, MathF.Cos(pitchRad * 0.5f));
                 var aligned = JadeStaffPolicy.AlignStaffColliderRotation(staffRot);
 
@@ -547,27 +533,31 @@ namespace NRFWJadeStaff
 
         // ---- 2b. Runtime Hold-to-Charge Trigger (Verified EndOfFrameSystem.Update) ------------
 
-        internal static unsafe bool StepHeroChargeHold(
+        internal static unsafe bool StepHeroCombat(
             Frame f,
             EntityRef heroRef,
             ActionComponent* ac,
             long activeActionGuid,
-            ActionData? chargeD2Action)
+            JadeStaffRegistry.RegistrySession session)
         {
             if (f == null || !heroRef.IsValid || ac == null)
                 return false;
 
-            if (!JadeStaffPolicy.SupportsChargeHold(activeActionGuid))
+            int reqId = ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
+            long curTimeRaw = ac->ActionCtx.Time.RawValue;
+            if (activeActionGuid is JadeStaffPolicy.ActionChargeHoldGuid or JadeStaffPolicy.ActionParryGuid)
+            {
+                ChargeStatesByHero.Remove(heroRef.Raw);
+                return StepFollowUp(f, heroRef, ac, activeActionGuid, reqId, curTimeRaw, session);
+            }
+            FollowUps.Remove(heroRef.Raw);
+            if (!JadeStaffPolicy.SupportsChargeHold(activeActionGuid) ||
+                !session.Actions.TryGetValue(JadeStaffPolicy.ActionChargeHoldGuid, out var holdAction))
             {
                 ChargeStatesByHero.Remove(heroRef.Raw);
                 return false;
             }
 
-            if (chargeD2Action == null)
-                return false;
-
-            int reqId = ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
-            long curTimeRaw = ac->ActionCtx.Time.RawValue;
             long speedScalarRaw = ac->ActionCtx.SpeedScalar.RawValue;
             bool isHoldingAttack = ReadIsHoldingNormalAttack(f, heroRef, ac);
 
@@ -592,7 +582,7 @@ namespace NRFWJadeStaff
                 JadeStaffPolicy.ChargeHoldBranchFrame,
                 isHoldingAttack);
 
-            if (outcome != JadeChargeHoldOutcome.TriggerChargeD2)
+            if (outcome != JadeChargeHoldOutcome.BeginCharge)
                 return false;
 
             // Pre-check StaminaComponent before invoking ac->Execute(forceExecute: true):
@@ -600,26 +590,56 @@ namespace NRFWJadeStaff
             // attempting a branch with empty stamina would cancel the attack mid-windup and waste its 18 stamina.
             if (!HasStaminaForChargeBranch(f, heroRef))
             {
-                JadeStaffMod.Write("chargeD2 hold-branch skipped (empty stamina; keeping light attack) hero=" + heroRef.Raw);
+                JadeStaffMod.Write("chargeD2 hold-branch skipped (insufficient stamina; keeping light attack) hero=" + heroRef.Raw);
                 return false;
             }
 
-            // Execute ActionChargeD2Guid atomically via Quantum: ActionData.Execute -> Hero.TryConsumeCost
-            // drains the incremental Stamina cost once with full modifier support (zero manual double-drain).
-            int execResult = ac->Execute(f, chargeD2Action, null, false, FP._0, ActionComponent.ActionLayer, false, true, default);
-            if (ac->ActionLayerData.Id.Value == JadeStaffPolicy.ActionChargeD2Guid)
-            {
-                ac->ActionCtx.IsChargeAttack = new QBoolean { Value = 1 };
-                ChargeStatesByHero.Remove(heroRef.Raw);
-                double windupSpeed = speedScalarRaw / (double)JadeStaffPolicy.RawFpOne;
-                JadeStaffMod.Write("chargeD2 hold-branch triggered hero=" + heroRef.Raw +
-                                   " heldTicks=" + state.HeldTicks +
-                                   " windupSpeed=" + windupSpeed.ToString("F2", System.Globalization.CultureInfo.InvariantCulture) +
-                                   " exec=" + execResult);
-                return true;
-            }
+            // B1/B2 paid 18. The hold consumes the remaining 10 through the native
+            // cost helper. Both possible releases are free, even on the last point.
+            bool started = TryBranch(f, heroRef, ac, holdAction, JadeStaffPolicy.ActionChargeHoldGuid, out int result);
+            if (started) ChargeStatesByHero.Remove(heroRef.Raw);
+            JadeStaffMod.Write($"charge begin={started} tick={f.Number} heldTicks={state.HeldTicks} exec={result}");
+            return started;
+        }
 
-            return false;
+        private static unsafe bool StepFollowUp(Frame f, EntityRef hero, ActionComponent* ac, long action,
+            int request, long timeRaw, JadeStaffRegistry.RegistrySession session)
+        {
+            if (!FollowUps.TryGetValue(hero.Raw, out var state))
+                FollowUps[hero.Raw] = state = new JadeFollowUp();
+            bool held = action == JadeStaffPolicy.ActionChargeHoldGuid && ReadIsHoldingNormalAttack(f, hero, ac);
+            long next = state.Decide(action, request, timeRaw, held, ac->ActionCtx.StateIndex);
+            if (next == 0 || !session.Actions.TryGetValue(next, out var followUp)) return false;
+
+            // Never force a follow-up over a newer action (including a hit reaction).
+            if (ac->ActionLayerData.Id.Value != action ||
+                ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer] != request) return false;
+            bool parried = next == JadeStaffPolicy.ActionRiposteGuid;
+            bool started = TryBranch(f, hero, ac, followUp, next, out int result);
+            if (started && !parried)
+                ac->ActionCtx.IsChargeAttack = new QBoolean { Value = 1 };
+            string label = parried ? "DB4 parried -> riposte" :
+                next == JadeStaffPolicy.ActionChargeD2Guid ? "charge full" : "charge release";
+            JadeStaffMod.Write($"{label} started={started} tick={f.Number} request={request} timeRaw={timeRaw} exec={result}");
+            return started;
+        }
+
+        private static unsafe bool TryBranch(Frame f, EntityRef hero, ActionComponent* ac, ActionData next,
+            long guid, out int result)
+        {
+            result = -1;
+            var mainhand = EquipmentAPI.GetEquippedMainhand(f, hero);
+            if (!mainhand.IsValid || !f.Exists(mainhand) ||
+                ArmamentAPI.TryGetRuntimeArmament(f, mainhand)?.Id.Value != JadeStaffPolicy.ArmamentGuid)
+                return false;
+
+            result = ac->Execute(f, next, null, false, FP._0, ActionComponent.ActionLayer, false, true, default);
+            if (ac->ActionLayerData.Id.Value != guid) return false;
+            // Execute clears the previous ActionRuntime, including its weapon. These
+            // branches bypass the controller's setup callback. Bind the actual staff
+            // before the first collision sample, never a template or an offhand.
+            next.SetWeapon(f, hero, mainhand);
+            return true;
         }
 
         private static void EnsureComponentIndices()
@@ -663,7 +683,7 @@ namespace NRFWJadeStaff
         {
             EnsureComponentIndices();
             if (_staminaIdx <= 0 || !f.Has(heroRef, _staminaIdx))
-                return true;
+                return false;
 
             if (!_staminaOffsetsValid)
             {
@@ -684,7 +704,7 @@ namespace NRFWJadeStaff
                 return true;
 
             long amountRaw = *(long*)(ptr + _staminaAmountOffset);
-            return amountRaw > 0L;
+            return amountRaw >= JadeStaffPolicy.ValueToRawFP(JadeStaffPolicy.ChargeD2IncrementalStaminaCost);
         }
 
         private static unsafe bool ReadIsHoldingNormalAttack(Frame f, EntityRef heroRef, ActionComponent* ac)
@@ -728,7 +748,7 @@ namespace NRFWJadeStaff
             return ac->ActionCtx.HoldingInput.Value != 0;
         }
 
-        // ---- 3. Emerald Staff Parry (ActionParryGuid / jade_parry) ----------------------------
+        // ---- 3. DB4 gesture with native parry timing ----------------------------
 
         private static ParryActionData? TryRegisterParryAction(
             Frame f,
@@ -738,7 +758,8 @@ namespace NRFWJadeStaff
             out JadeActionTimingSpec resolvedSpec)
         {
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipParry, out var parryClip);
-            resolvedSpec = ResolveClipSpecWithExplicitCancels(parryClip, JadeStaffPolicy.DefaultParrySpec, isParry: true);
+            // External cues cannot broaden the native parry window.
+            resolvedSpec = JadeStaffPolicy.DefaultParrySpec;
 
             var template = ResolveParryTemplate(f, parryTemplate);
             if (template == null)
@@ -767,39 +788,31 @@ namespace NRFWJadeStaff
             int totalFrames = Math.Max(10, resolvedSpec.TotalFrames);
             int startup = Math.Clamp(resolvedSpec.StartupFrames, 1, totalFrames - 2);
             int active = Math.Clamp(resolvedSpec.ActiveFrames, 1, totalFrames - startup - 1);
-            int recovery = Math.Max(1, totalFrames - startup - active);
 
-            // Segments: NEVER assign DurationTime (native setter truncates FrameCount by 1).
-            var segs = copy.Segments;
-            if (segs != null)
-            {
-                if (segs.Count >= 3)
-                {
-                    segs[0].FrameCount = startup; segs[0].RetimingFrames = 0;
-                    segs[1].FrameCount = active; segs[1].RetimingFrames = 0;
-                    segs[2].FrameCount = recovery; segs[2].RetimingFrames = 0;
-                }
-                else if (segs.Count == 2)
-                {
-                    segs[0].FrameCount = startup + active; segs[0].RetimingFrames = 0;
-                    segs[1].FrameCount = recovery; segs[1].RetimingFrames = 0;
-                }
-                else if (segs.Count == 1)
-                {
-                    segs[0].FrameCount = totalFrames; segs[0].RetimingFrames = 0;
-                }
-            }
-
-            if (copy.Animations != null && copy.Animations.Count > 0 && copy.Animations[0] != null)
-                copy.Animations[0].FrameCount = totalFrames;
-
+            // State 0 is the whole gesture including a whiff. Native ResolveDamage
+            // forces state 1 only after its window, flags and angle checks. Give it
+            // a short, valid interval until our verified end-of-frame pass takes over.
+            // No inherited time, input or automatic transition can enter that state.
             var td = copy.TimelineData;
             if (td != null)
             {
                 FP totalDuration = JadeStaffRegistry.FrameFP(totalFrames);
-                td.Duration = totalDuration;
-                if (td.StateInfos != null && td.StateInfos.Length > 0 && td.StateInfos[0] != null)
-                    td.StateInfos[0].End = totalDuration;
+                int timelineFrames = totalFrames + JadeStaffPolicy.ParrySuccessBufferFrames;
+                copy.Segments?.Clear();
+                if (copy.Animations != null && copy.Animations.Count > 0 && copy.Animations[0] != null)
+                    copy.Animations[0].FrameCount = timelineFrames;
+                td.Duration = JadeStaffRegistry.FrameFP(timelineFrames);
+                td.StartingStateIndex = 0;
+                td.Transitions = new Il2CppReferenceArray<ActionStateTransitionInfo>(0);
+                var states = new Il2CppReferenceArray<ActionStateInfo>(2);
+                for (int i = 0; i < states.Length; ++i)
+                    states[i] = new ActionStateInfo
+                    {
+                        End = i == 0 ? totalDuration : td.Duration,
+                        SegmentIndex = 0,
+                        Transitions = new Il2CppReferenceArray<ActionStateTransitionInfo>(0),
+                    };
+                td.StateInfos = states;
 
                 td.AttackSections = new AttackSections
                 {
@@ -813,6 +826,7 @@ namespace NRFWJadeStaff
                 td.TimeScaleRegions?.Clear();
                 td.ProjectileEvents?.Clear();
                 td.WeaponColliders?.Clear();
+                td.Hitcolliders?.Clear();
 
                 RebuildParrySections(td, resolvedSpec, startup, startup + active, totalDuration);
                 JadeStaffRegistry.RebuildSteeringCurve(td, resolvedSpec, totalDuration);
@@ -934,93 +948,5 @@ namespace NRFWJadeStaff
                 sections.Add(preserved[i]);
         }
 
-        // ---- Clip Timing Helper (Handles explicit cancel_action / cancel_move / cancel_all & Parry window) ----
-
-        private static JadeActionTimingSpec ResolveClipSpecWithExplicitCancels(
-            JadeMotionClip? clip,
-            JadeActionTimingSpec fallback,
-            bool isParry)
-        {
-            var resolved = JadeStaffPolicy.ResolveTimingFromClip(clip, fallback);
-            if (clip == null || clip.FrameCount < 10 || clip.Events == null || clip.Events.Length == 0)
-                return resolved;
-
-            int total = clip.FrameCount;
-            int startup = resolved.StartupFrames;
-            int active = resolved.ActiveFrames;
-            int cancelAction = resolved.InterruptActionFrame;
-            int cancelMove = resolved.InterruptMoveFrame;
-            int cancelAll = resolved.InterruptAllFrame;
-
-            int parryStart = -1;
-            int parryEnd = -1;
-            bool hasMoveTag = false;
-            bool hasAllTag = false;
-
-            for (int i = 0; i < clip.Events.Length; ++i)
-            {
-                var ev = clip.Events[i];
-                if (ev == null) continue;
-                int frame = Math.Clamp(ev.Frame, 0, total - 1);
-
-                if (isParry)
-                {
-                    if (ev.Kind == JadeMotionEventKind.HitStart && parryStart < 0)
-                        parryStart = frame;
-                    else if (ev.Kind == JadeMotionEventKind.HitEnd)
-                        parryEnd = Math.Max(parryEnd, frame);
-                }
-
-                if (ev.Kind == JadeMotionEventKind.CancelWindowStart)
-                {
-                    if (string.Equals(ev.Tag, "cancel_action", StringComparison.OrdinalIgnoreCase))
-                    {
-                        cancelAction = frame;
-                    }
-                    else if (string.Equals(ev.Tag, "cancel_move", StringComparison.OrdinalIgnoreCase))
-                    {
-                        cancelMove = frame;
-                        hasMoveTag = true;
-                    }
-                    else if (string.Equals(ev.Tag, "cancel_all", StringComparison.OrdinalIgnoreCase))
-                    {
-                        cancelAll = frame;
-                        hasAllTag = true;
-                    }
-                }
-            }
-
-            if (isParry && parryStart > 0 && parryEnd > parryStart)
-            {
-                startup = Math.Clamp(parryStart, 1, total - 2);
-                active = Math.Clamp(parryEnd - startup, 1, total - startup - 1);
-            }
-
-            int recovery = Math.Max(1, total - startup - active);
-            int minCancel = Math.Clamp(startup + active, 1, total - 1);
-            cancelAction = Math.Clamp(cancelAction, minCancel, total - 1);
-            cancelMove = hasMoveTag
-                ? Math.Clamp(Math.Max(cancelMove, cancelAction), minCancel, total - 1)
-                : Math.Clamp(Math.Max(resolved.InterruptMoveFrame, cancelAction), minCancel, total - 1);
-            cancelAll = hasAllTag
-                ? Math.Clamp(Math.Max(cancelAll, cancelMove), minCancel, total - 1)
-                : Math.Clamp(Math.Max(resolved.InterruptAllFrame, cancelMove), minCancel, total - 1);
-
-            int nextAtk = Math.Clamp(Math.Min(resolved.NextAttackStartFrame, cancelAction), minCancel, total - 1);
-            int queueStart = Math.Clamp(Math.Min(resolved.QueueStartFrame, nextAtk), 1, total - 1);
-
-            return resolved with
-            {
-                TotalFrames = total,
-                StartupFrames = startup,
-                ActiveFrames = active,
-                RecoveryFrames = recovery,
-                QueueStartFrame = queueStart,
-                NextAttackStartFrame = nextAtk,
-                InterruptActionFrame = cancelAction,
-                InterruptMoveFrame = cancelMove,
-                InterruptAllFrame = cancelAll,
-            };
-        }
     }
 }

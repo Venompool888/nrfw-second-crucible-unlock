@@ -384,7 +384,6 @@ namespace NRFWJadeStaff
                     pose = pose with { LocalScale = Vec3.Lerp(Vec3.One, pose.LocalScale, w) };
                 }
 
-                staffTf.localPosition = targetLocalPos;
                 staffTf.localRotation = targetLocalRot;
                 // The next handoff must start from the actual hand/track blend, even on interruption.
                 pose = pose with
@@ -392,6 +391,11 @@ namespace NRFWJadeStaff
                     LocalPosition = new Vec3(targetLocalPos.x, targetLocalPos.y, targetLocalPos.z),
                     LocalRotation = new Quat(targetLocalRot.x, targetLocalRot.y, targetLocalRot.z, targetLocalRot.w)
                 };
+
+                if (activeActionGuid is JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid
+                    or JadeStaffPolicy.ActionChargeHoldGuid or JadeStaffPolicy.ActionRiposteGuid)
+                    pose = JadeCombatClips.ClearFloor(pose, state.ModelScale);
+                staffTf.localPosition = new Vector3(pose.LocalPosition.X, pose.LocalPosition.Y, pose.LocalPosition.Z);
 
                 float sx = MathF.Max(0.01f, pose.LocalScale.X) * state.ModelScale;
                 float sy = MathF.Max(0.01f, pose.LocalScale.Y) * state.ModelScale;
@@ -402,7 +406,7 @@ namespace NRFWJadeStaff
             if (state.StaffRenderer != null)
                 state.StaffRenderer.enabled = pose.Visible;
 
-            bool emitStaffTrail = activeActionGuid != 0 && pose.Visible && blendWeight > 0.25f;
+            bool emitStaffTrail = activeActionGuid != 0 && widthScale > 0f && pose.Visible && blendWeight > 0.25f;
             UpdateTipTrails(state, emitStaffTrail);
 
             if (state.KickDashTrail != null)
@@ -452,6 +456,13 @@ namespace NRFWJadeStaff
                     brightness = 2.25f;
                     lifetime = 0.165f;
                     return;
+                case JadeStaffPolicy.ActionChargeHoldGuid:
+                case JadeStaffPolicy.ActionParryGuid:
+                    widthScale = 0f;
+                    brightness = 0f;
+                    lifetime = 0.05f;
+                    return;
+                case JadeStaffPolicy.ActionChargeEarlyGuid:
                 case JadeStaffPolicy.ActionChargeD2Guid:
                     widthScale = 2.15f;
                     brightness = 2.55f;
@@ -473,7 +484,7 @@ namespace NRFWJadeStaff
                     brightness = 1.90f;
                     lifetime = 0.105f;
                     return;
-                case JadeStaffPolicy.ActionParryGuid:
+                case JadeStaffPolicy.ActionRiposteGuid:
                     widthScale = 1.20f;
                     brightness = 1.65f;
                     lifetime = 0.095f;

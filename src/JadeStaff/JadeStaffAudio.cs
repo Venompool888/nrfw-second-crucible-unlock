@@ -178,6 +178,15 @@ namespace NRFWJadeStaff
             new(6, WeaponChannel.MeleeAction, ActChargedSwipe, WeaponStaff, SpeedFast),
         };
 
+        private static readonly WeaponCue[] WeaponEarlyRelease =
+        {
+            new(6, WeaponChannel.MeleeAction, ActChargedSwipe, WeaponStaff, SpeedFast),
+        };
+        private static readonly WeaponCue[] WeaponRiposte =
+        {
+            new(6, WeaponChannel.MeleeAction, ActThrust, WeaponStaff, SpeedFast),
+        };
+
         private static readonly VoiceCue[] VoiceShadowKick =
         {
             new(9, VocEffortMedium, IsHeavy: false),
@@ -308,7 +317,7 @@ namespace NRFWJadeStaff
 
             // B2 -> ChargeD2: cancel any unplayed or just-started B2 light voice so ChargeD2's
             // AttackHeavy plays cleanly, and play the native charge wind-up cue on entry.
-            if (newActionGuid == JadeStaffPolicy.ActionChargeD2Guid)
+            if (newActionGuid == JadeStaffPolicy.ActionChargeHoldGuid)
             {
                 if (prevActionGuid == JadeStaffPolicy.ActionJadeB2Guid && state.LastVoiceWasFromB2)
                 {
@@ -878,7 +887,7 @@ namespace NRFWJadeStaff
             JadeStaffPolicy.ActionJadeB1Guid => VoiceB1,
             JadeStaffPolicy.ActionJadeB2Guid => VoiceB2,
             JadeStaffPolicy.ActionJadeB2124Guid => VoiceB2124,
-            JadeStaffPolicy.ActionChargeD2Guid => VoiceChargeD2,
+            JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid => VoiceChargeD2,
             JadeStaffPolicy.ActionRunShadowKickGuid => VoiceShadowKick,
             JadeStaffPolicy.ActionRollTripGuid => VoiceRollTrip,
             JadeStaffPolicy.ActionQuickstepStrikeGuid => VoiceQuickstep,
@@ -896,6 +905,8 @@ namespace NRFWJadeStaff
             JadeStaffPolicy.ActionJadeB2Guid => WeaponB2,
             JadeStaffPolicy.ActionJadeB2124Guid => WeaponB2124,
             JadeStaffPolicy.ActionChargeD2Guid => WeaponChargeD2,
+            JadeStaffPolicy.ActionChargeEarlyGuid => WeaponEarlyRelease,
+            JadeStaffPolicy.ActionRiposteGuid => WeaponRiposte,
             JadeStaffPolicy.ActionRunShadowKickGuid => WeaponShadowKick,
             JadeStaffPolicy.ActionRollTripGuid => WeaponRollTrip,
             JadeStaffPolicy.ActionQuickstepStrikeGuid => WeaponQuickstep,

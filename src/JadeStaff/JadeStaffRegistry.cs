@@ -15,8 +15,8 @@ namespace NRFWJadeStaff
     {
         internal const string WeaponDisplayNameZh = "捷德翡翠长棍";
         internal const string WeaponDisplayNameEn = "Jade's Bo Staff";
-        internal const string WeaponDescriptionZh = "伊甸尼亚近卫捷德的金色唯一伸缩翡翠战棍。连按轻击使出多段棍影跃击，长按轻击使出「下2」重挑。还可施展暗影飞踢冲刺、低扫翻滚、疾棍垫步、重砸下落与高速转棍弹反。内置翡翠回旋刃（按住双发）、翡翠棍花与伊甸震地三枚不可拆专属符文。";
-        internal const string WeaponDescriptionEn = "Edenian guard Jade's Golden Unique retractable emerald bo staff. Chain light attacks or hold for a D2 uppercut. Also grants Shadow Kick dash, low sweep roll, quickstep counter, plunging slam, and rapid staff parry. Includes three fixed runes, Razor-Rang (hold for double throw), Emerald Spinning Bo, and Edenian Staff Slam.";
+        internal const string WeaponDescriptionZh = "伊甸尼亚近卫捷德的金色唯一伸缩翡翠战棍。连按轻击使出多段棍影跃击，长按举棍蓄力，松手或蓄满时下劈。伸手招架成功后自动出棍反击。还可施展暗影飞踢冲刺、低扫翻滚、疾棍垫步与重砸下落。内置翡翠回旋刃（按住双发）、翡翠棍花与伊甸震地三枚不可拆专属符文。";
+        internal const string WeaponDescriptionEn = "Edenian guard Jade's Golden Unique retractable emerald bo staff. Chain light attacks or hold to raise the staff. Release to strike overhead, or keep holding to strike at full charge. A successful parry triggers a counterthrust. Also grants Shadow Kick dash, low sweep roll, quickstep strike and plunging slam. Includes three fixed runes, Razor-Rang (hold for double throw), Emerald Spinning Bo, and Edenian Staff Slam.";
 
         internal const string RuneDisplayNameZh = "翡翠回旋刃";
         internal const string RuneDisplayNameEn = "Razor-Rang";

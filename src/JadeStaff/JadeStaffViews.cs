@@ -14,7 +14,7 @@ namespace NRFWJadeStaff
     // Main-thread asset wrapper & UI registration for NRFW Jade Staff (Gold Unique + up to 13 Actions + 3 Runes):
     // - WeaponStaticDataAsset (Jade Bo Staff, Gold Unique)
     // - ArmamentViews mapping (RuntimeArmamentView)
-    // - 11 custom MeleeAttackDataAsset wrappers + 1 custom ParryActionDataAsset wrapper
+    // - Melee action wrappers plus one native ParryActionDataAsset wrapper
     // - 3 custom HeroRuneDataAsset wrappers (Razor-Rang, Emerald Spinning Bo, Edenian Staff Slam)
     // - ProjectileDataAsset (Razor-Rang Projectile)
     // - LocalizedMessage & deferred HeroItemDataAsset.GetName/GetDescription hooks
@@ -110,9 +110,12 @@ namespace NRFWJadeStaff
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRunShadowKickGuid, "jade_run_shadow_kick", "暗影飞踢", "Shadow Kick", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRollTripGuid, "jade_roll_trip", "长棍低扫", "Edenian Trip", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionQuickstepStrikeGuid, "jade_quickstep_strike", "反手疾棍", "Quickstep Strike", false, "", false),
-                new ActionViewDescriptor(JadeStaffPolicy.ActionChargeD2Guid, "jade_charge_d2", "翡翠上挑 · 下2", "Jade Uppercut (D2)", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionChargeHoldGuid, "jade_charge_hold", "举棍蓄力", "Raise Staff", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionChargeEarlyGuid, "jade_charge_early", "落棍", "Staff Drop", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionChargeD2Guid, "jade_charge_d2", "蓄满重劈", "Charged Staff Drop", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionPlungeSlamGuid, "jade_plunge_slam", "重棍坠击", "Plunge Slam", false, "", false),
-                new ActionViewDescriptor(JadeStaffPolicy.ActionParryGuid, "jade_parry", "翡翠转棍弹反", "Edenian Parry", false, "", true),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionParryGuid, "jade_db4", "引手招架", "Beckoning Parry", false, "", true),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionRiposteGuid, "jade_db4_counter", "招架反击", "Staff Riposte", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRazorRang1Guid, "jade_razorrang_1", r0.NameZh, r0.NameEn, true, r0.IconVfxKey, false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRazorRang2Guid, "jade_razorrang_2", "翡翠回旋刃 · 连掷", "Razor-Rang: Chain Throw", true, r0.IconVfxKey, false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRuneSpinningBoGuid, "jade_spinning_bo", r1.NameZh, r1.NameEn, true, r1.IconVfxKey, false),
