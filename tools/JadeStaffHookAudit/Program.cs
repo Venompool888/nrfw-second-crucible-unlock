@@ -116,6 +116,8 @@ var expectedEnums = new[]
     (Q + "ActionCostType", "Special", JadeStaffPolicy.ActionCostTypeSpecial),
     (Q + "ActionType", "Melee", JadeStaffPolicy.ActionTypeMelee),
     (Q + "ActionType", "Special", JadeStaffPolicy.ActionTypeSpecial),
+    (Q + "ActionType", "Dodge", JadeStaffPolicy.ActionTypeDodge),
+    (Q + "ActionType", "QuickDodge", JadeStaffPolicy.ActionTypeQuickDodge),
     (Q + "ActionType", "Everything", JadeStaffPolicy.ActionTypeEverything),
     (Q + "ActionArchetype", "AoE", JadeStaffPolicy.ActionArchetypeAoE),
     (Q + "ActionArchetype", "Combo", JadeStaffPolicy.ActionArchetypeCombo),

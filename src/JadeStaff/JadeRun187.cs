@@ -249,6 +249,7 @@ namespace NRFWJadeStaff
                 RecoveryFrames = Last - Branch - recovery, QueueStartFrame = recovery - 2, NextAttackStartFrame = 131,
                 InterruptActionFrame = 131, InterruptMoveFrame = 137, InterruptAllFrame = 143,
                 StaminaCost = 0, FallbackRootDeltaZ = 0, FallbackRootPeakY = 0, HitWindows = hits,
+                EarlyDodgeCancelFrame = -1,
             };
         }
     }

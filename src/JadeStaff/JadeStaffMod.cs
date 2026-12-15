@@ -132,6 +132,7 @@ namespace NRFWJadeStaff
             {
                 JadeStaffAudio.SetEnabled(_enableCustomWwiseAudio);
                 JadeStaffAssets.Initialize(_configuredAssetDir, _skinKey);
+                JadeLiveRuntime.Initialize();
                 Write("external assets initialized: ready=" + JadeStaffAssets.IsReady + " skin=" + JadeStaffAssets.ActiveSkinId);
             }
             catch (Exception e)
@@ -171,6 +172,7 @@ namespace NRFWJadeStaff
             try { JadeStaffAnimator.Shutdown(); } catch { }
             try { JadeStaffViews.Shutdown(); } catch { }
             try { JadeStaffAudio.Shutdown(); } catch { }
+            try { JadeLiveRuntime.Shutdown(); } catch { }
             try { JadeStaffAssets.Shutdown(); } catch { }
             try { JadeHeavyAndParryMoves.ResetChargeState(); } catch { }
             try { JadeRazorRangSim.ResetRuntime(); } catch { }
@@ -195,6 +197,7 @@ namespace NRFWJadeStaff
                 CaptureHero();
                 TryInstallDeferredTextHooks();
                 PollSkinHotSwap();
+                JadeLiveRuntime.PollMainThread();
 
                 var verifiedFrame = ViewFrame.Active != null && !ViewFrame.Active.IsDisposed
                     ? ViewFrame.Active.GetQtnVerified()

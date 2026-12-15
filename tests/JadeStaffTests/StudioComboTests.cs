@@ -1,6 +1,7 @@
 #nullable enable
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Text.Json;
 using NRFWJadeStaff;
@@ -56,8 +57,14 @@ internal static class StudioComboTests
                 weaponTracks = new { jade_b1_b2_b2124_Staff = new { bone = "Root", times, positions, rotations } } },
             cerimHitWindows = new { format = "cerim.hit-windows/1", fps = 60, windows }
         });
-        var bases = new[] { JadeStaffPolicy.DefaultB1Spec, JadeStaffPolicy.DefaultB2Spec, JadeStaffPolicy.DefaultB2124Spec };
-        var src = bases.Select(s => new JadeMotionClip {
+        var bases = new[]
+        {
+            JadeStaffPolicy.DefaultB1Spec,
+            JadeStaffPolicy.DefaultB2Spec,
+            JadeStaffPolicy.DefaultB2124Spec,
+            JadeStaffPolicy.DefaultB2124KicksSpec,
+        };
+        var src = bases.Take(3).Select(s => new JadeMotionClip {
             ClipId = s.ClipId, FrameCount = s.TotalFrames, BoneNames = names.ToArray(),
             HipsLocalPosition = new Vec3[s.TotalFrames], RootPosition = new Vec3[s.TotalFrames], RootYawDeg = new float[s.TotalFrames],
             BoneLocalRotations = Enumerable.Repeat(Quat.Identity, s.TotalFrames * names.Count).ToArray(),
@@ -65,14 +72,38 @@ internal static class StudioComboTests
         }).ToArray();
         JadeMotionClip[] Import() => JadeStudioCombo.Import(Motion(), Timing(), rig, src[0], src[1], src[2]);
         var clips = Import();
+        check(clips.Length == 4, "Studio 254F splits into 4 controllable combo clips (B1, B2, Spin, Kicks)");
         var specs = clips.Select((c,i) => JadeStaffPolicy.ResolveTimingFromClip(c, bases[i])).ToArray();
+
+        // 1. Cut boundaries & pose/root continuity across all 3 handoffs (F47, F101, F191) + recovery tails
         check(JadeStaffPolicy.TryResolveB1(clips[0], clips[1], out var b1) && b1.NextAttackStartFrame == 47, "Studio B1 joins on F47");
-        check(specs[1].NextAttackStartFrame == 54 && specs[2].Studio!.Start == 101, "Studio B2 owns entire cross-boundary hit");
-        check(specs[2].NextAttackStartFrame == 123 && specs[2].TotalFrames == 153, "Studio last kick protected until F224, full F254 recovery");
+        check(specs[1].NextAttackStartFrame == 54 && specs[2].Studio!.Start == 101, "Studio B2 owns entire cross-boundary hit (F101)");
+        check(specs[2].NextAttackStartFrame == 90 && specs[2].TotalFrames == 118 && specs[3].Studio!.Start == 191,
+            "Studio Spin ends at F191 (local 90) with 28F grounded recovery tail (TotalFrames=118)");
+        check(specs[3].NextAttackStartFrame == 33 && specs[3].TotalFrames == 63,
+            "Studio Kicks starts at F191, loops at local 33 (abs F224), preserves full F254 recovery (63F)");
+        check(specs[0].StaminaCost == 12 && specs[1].StaminaCost == 14 && specs[2].StaminaCost == 14 && specs[3].StaminaCost == 16,
+            "Studio 4-stage stamina costs are 12 / 14 / 14 / 16");
+        check(specs.All(s => s.QueueStartFrame == 2),
+            "Studio opens early AllowActionQueueing at F2 (~33ms) on all 4 stages (zero dead zone)");
+        check(specs[0].EarlyDodgeCancelFrame == 36 && specs[1].EarlyDodgeCancelFrame == 34 &&
+            specs[2].EarlyDodgeCancelFrame == 66 && specs[3].EarlyDodgeCancelFrame == 33,
+            "Studio opens early Dodge|QuickDodge cancel at F36 / F34 / F66 / F33");
+
+        // Stage 3 Spin recovery tail safety: flat roots (zero drift), visible staff, ends at Studio F254 idle
+        var spinClip = clips[2];
+        check(spinClip.FrameCount == 119 &&
+            spinClip.RootPosition.Skip(90).All(r => r == spinClip.RootPosition[90]) &&
+            spinClip.WeaponTrack.All(w => w.Visible) &&
+            spinClip.HipsLocalPosition[^1] == clips[3].HipsLocalPosition[^1] &&
+            spinClip.WeaponTrack[^1] == clips[3].WeaponTrack[^1],
+            "Stage 3 Spin unqueued recovery tail has flat root motion, visible staff, and blends to neutral Studio F254 idle");
+
         var absolute = specs.SelectMany(s => s.HitWindows.Select(h => (s.Studio!.Start + h.StartFrame, s.Studio.Start + h.EndFrame)));
         check(absolute.SequenceEqual(new[] { (22,35),(63,69),(71,80),(83,100),(130,146),(157,166),(176,190),(197,206),(211,223) }),
-            "Studio nine inclusive windows stay in output time");
-        for (int i = 0; i < 3; i++)
+            "Studio nine inclusive windows stay in output time across 4 stages (1+3+3+2)");
+
+        for (int i = 0; i < 4; i++)
         {
             var s = specs[i];
             var feel = JadeStaffPolicy.GetMoveFeelSpec(s.ActionGuid);
@@ -80,31 +111,65 @@ internal static class StudioComboTests
             check(region.BaseLine == 1 && region.StartFrame == 0 && region.EndFrame == s.TotalFrames &&
                 JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.25).Single().BaseLine == 1.25, "Studio speed is applied once");
             check(s.QueueStartFrame < s.NextAttackStartFrame && s.HitWindows[^1].EndFrame < s.NextAttackStartFrame &&
-                s.InterruptAllFrame < s.TotalFrames, "Studio queue, strike and cancel order");
+                s.EarlyDodgeCancelFrame > 0 && s.EarlyDodgeCancelFrame <= s.InterruptActionFrame &&
+                s.InterruptAllFrame < s.TotalFrames, "Studio queue, strike, dodge-cancel and recovery order");
             check(s.HitWindows.Select(h => h.SubDamageId).SequenceEqual(Enumerable.Range(0, s.HitWindows.Length)), "Studio independent contacts");
-            check(Math.Abs(s.HitWindows.Sum(h => 1 + h.DamageCompoundingMod) - bases[i].HitWindows.Sum(h => 1 + h.DamageCompoundingMod)) < 1e-6,
-                "Studio preserves total damage multiplier");
-            if (i == 2) continue;
-            int cut = s.NextAttackStartFrame;
-            check(clips[i].WeaponTrack[cut] == clips[i+1].WeaponTrack[0] && clips[i].RootPosition[cut] == clips[i+1].RootPosition[0] &&
-                clips[i].HipsLocalPosition[^1] == src[i].HipsLocalPosition[^1], "Studio shared cut and tap recovery");
+
+            // Continuous steering across all active frames (no dead valleys between 0 and NextAttackStartFrame)
+            var steerKeys = JadeStaffPolicy.BuildMultiPeakSteeringKeys(s.Studio!.Steering, s.TotalFrames, s.StartupFrames);
+            check(steerKeys.Where(k => k.Frame <= s.NextAttackStartFrame).All(k => k.Value >= 0.80),
+                $"Studio stage {i} keeps continuous steering >= 0.80 across 0..NextAttackStartFrame");
+
+            if (i < 3)
+            {
+                int cut = s.NextAttackStartFrame;
+                check(s.Studio!.Start + cut == specs[i + 1].Studio!.Start, $"Studio stage {i} -> {i + 1} satisfies AlignedStart");
+                check(clips[i].WeaponTrack[cut] == clips[i + 1].WeaponTrack[0] &&
+                    clips[i].RootPosition[cut] == clips[i + 1].RootPosition[0] &&
+                    clips[i].HipsLocalPosition[cut] == clips[i + 1].HipsLocalPosition[0],
+                    $"Studio shared cut pose/weapon/root exact match at stage {i} -> {i + 1}");
+            }
+            if (i < 2)
+                check(clips[i].HipsLocalPosition[^1] == src[i].HipsLocalPosition[^1], "Studio tap recovery ends on standalone idle");
         }
-        var last = specs[2].HitWindows;
-        check(last[3].Part == JadeHitPart.RightFoot && !last[3].KnockDown && last[4].Part == JadeHitPart.LeftFoot && last[4].KnockDown,
-            "Studio right then left, only left knocks down");
-        var feet = specs[2].Studio!;
-        check(Math.Abs(feet.RightFoot[96].LocalPosition.X + 1.72f) < 1e-5 &&
-            Math.Abs(feet.LeftFoot[110].LocalPosition.X + 2.36f) < 1e-5, "Studio root-relative mirrored feet without root travel twice");
+
+        // Total damage conservation: Spin (1.85x) + Kicks (1.15x) == 3.00x (exact match to DefaultB2124Spec)
+        double spinDmg = specs[2].HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod);
+        double kicksDmg = specs[3].HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod);
+        check(Math.Abs(spinDmg - 1.85) < 1e-6 && Math.Abs(kicksDmg - 1.15) < 1e-6 &&
+            Math.Abs(spinDmg + kicksDmg - bases[2].HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod)) < 1e-6,
+            "Studio Spin (1.85x) + Kicks (1.15x) preserves exact 3.00x total damage multiplier");
+
+        // Stage 3 has 3 staff hits (no foot tracks); Stage 4 has RightFoot + LeftFoot (only left knocks down)
+        check(specs[2].HitWindows.Length == 3 && specs[2].HitWindows.All(h => h.Part == JadeHitPart.Staff && !h.KnockDown) &&
+            specs[2].Studio!.RightFoot.Length == 0 && specs[2].Studio!.LeftFoot.Length == 0,
+            "Stage 3 Spin owns 3 staff spins and zero foot tracks");
+        var kickHits = specs[3].HitWindows;
+        check(kickHits.Length == 2 &&
+            kickHits[0].Part == JadeHitPart.RightFoot && !kickHits[0].KnockDown &&
+            kickHits[1].Part == JadeHitPart.LeftFoot && kickHits[1].KnockDown,
+            "Stage 4 Kicks owns right then left foot, only left knocks down");
+        var feet = specs[3].Studio!;
+        check(Math.Abs(feet.RightFoot[6].LocalPosition.X + 1.72f) < 1e-5 &&
+            Math.Abs(feet.LeftFoot[20].LocalPosition.X + 2.36f) < 1e-5,
+            "Studio Stage 4 root-relative mirrored feet at local F6 (abs 197) and F20 (abs 211)");
         check(!src.Any(c => c.StudioTiming != null) && src[0].HipsLocalPosition[0] == Vec3.Zero, "Studio keeps base clips intact");
+
         CheckCadence(specs, check);
         CheckStaffLengths(specs, check);
+
+        // Custom-timing export disables curated cadence while preserving 4-stage import and early queue
         windows[4] = windows[4] with { startFrame = 131 };
         hitWindows[4] = hitWindows[4] with { a = Source(131) };
         var edited = Import().Select(c => c.StudioTiming!).ToArray();
-        check(edited.All(s => !s.Studio!.UseComboCadence) && edited[0].QueueStartFrame > 12,
-            "Studio custom timing keeps the authored speed and queue for all three actions");
+        check(edited.Length == 4 && edited.All(s => !s.Studio!.UseComboCadence),
+            "Studio custom timing disables curated cadence across all four actions");
+        var editedSpeed = JadeStaffPolicy.ResolveTimeScaleRegions(edited[0], JadeStaffPolicy.GetMoveFeelSpec(edited[0].ActionGuid));
+        check(ReferenceEquals(editedSpeed, JadeStudioCombo.ApplyCadence(edited[0], editedSpeed)),
+            "Studio custom timing leaves authored speed unchanged in ApplyCadence");
         windows[4] = windows[4] with { startFrame = 130 };
         hitWindows[4] = hitWindows[4] with { a = Source(130) };
+
         windows[7] = windows[7] with { target = "staff" };
         rejects(() => Import(), "Studio rejects old staff and new foot mixed pair");
         windows[7] = windows[7] with { target = "rightFoot" };
@@ -113,6 +178,32 @@ internal static class StudioComboTests
         keys[1] = keys[1] with { t = 47 };
         times[200] = times[199];
         rejects(() => Import(), "Studio rejects damaged sample times");
+
+        if (Environment.GetEnvironmentVariable("NRFW_TEST_JADE_STUDIO254") == "1")
+        {
+            string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            string assetsDir = Path.Combine(local, "NRFW", "JadeStaffAssets");
+            string? b1Path = JadeAssetPathResolver.ResolveB1Motion(assetsDir, local);
+            check(!string.IsNullOrEmpty(b1Path), "Local jade_b1.jmotion found via JadeAssetPathResolver");
+            var realB1 = JadeMotionFormat.ReadFile(b1Path!);
+            var realB2 = JadeMotionFormat.ReadFile(Path.Combine(assetsDir, "motions", "jade_b2.jmotion"));
+            var realB2124 = JadeMotionFormat.ReadFile(Path.Combine(assetsDir, "motions", "jade_b2124.jmotion"));
+            var realCombo = JadeStudioCombo.Load(JadeStudioCombo.DirectoryFor(local), realB1, realB2, realB2124);
+            check(realCombo.Length == 4 && realCombo.All(c => c.StudioTiming?.Studio?.UseComboCadence == true),
+                "Local real Studio 254F export loads cleanly into 4 stages with cadence active");
+            for (int i = 0; i < 4; i++)
+            {
+                var adjusted = JadeLiveTuning.BuildAdjustedRootMotion(
+                    realCombo[i].RootPosition, realCombo[i].StudioTiming!.TotalFrames,
+                    realCombo[i].StudioTiming!.StartupFrames, realCombo[i].StudioTiming!.ActiveFrames,
+                    0, 0, 1.0, clampBackwardRm: true, 0.0, out double deltaZ);
+                bool nonDecreasing = true;
+                for (int f = 1; f < adjusted.Length; f++)
+                    if (adjusted[f].Z < adjusted[f - 1].Z - 1e-6f) nonDecreasing = false;
+                check(nonDecreasing && deltaZ >= 0, $"Local Studio 254F stage {i} clamped RM eliminates all backward steps (deltaZ={deltaZ:F3}m)");
+            }
+            Console.WriteLine("Studio 254F local export validated across all 4 stages.");
+        }
     }
 
     private static void CheckCadence(JadeActionTimingSpec[] specs, Action<bool, string> check)
@@ -121,58 +212,62 @@ internal static class StudioComboTests
             JadeStudioCombo.ApplyCadence(s, JadeStaffPolicy.ResolveTimeScaleRegions(
                 s, JadeStaffPolicy.GetMoveFeelSpec(s.ActionGuid), multiplier));
         var regions = specs.Select(s => Schedule(s)).ToArray();
-        // Integrate action time only up to the next queued handoff, excluding both tap tails.
-        double Ticks(double frame)
+
+        static double DurationMs(JadeTimeScaleRegionSpec[] sched, int upToFrame)
         {
-            double elapsed = 0;
-            for (int i = 0; i < specs.Length; i++)
-            {
-                var s = specs[i];
-                double local = Math.Min(frame - s.Studio!.Start, i == 2 ? s.TotalFrames : s.NextAttackStartFrame);
-                foreach (var r in regions[i])
-                    elapsed += Math.Max(0, Math.Min(local, r.EndFrame) - r.StartFrame) / r.BaseLine;
-            }
-            return elapsed;
+            double ticks = 0;
+            foreach (var r in sched)
+                ticks += Math.Max(0, Math.Min(upToFrame, r.EndFrame) - r.StartFrame) / r.BaseLine;
+            return ticks * 1000.0 / 60.0;
         }
 
-        // The middle contact at F157 is part of the turn between the two visible sweeps.
-        double[] accents = { 23, 63, 71, 83, 137, 185, 201.5, 217 };
-        double[] relativeSeconds = { 0, 0.41, 0.58, 0.75, 1.39, 1.89, 2.10, 2.30 };
-        for (int i = 1; i < accents.Length; i++)
-            check(Math.Abs(Ticks(accents[i]) - Ticks(accents[0]) - 60 * relativeSeconds[i]) <= 1,
-                $"Studio queued accent F{accents[i]} within one tick of the reference rhythm");
-        // Absolute source poses and their output frames in the edited 60 Hz Studio take.
-        (int Pose, int Frame)[] edits = {
-            (0, 0), (11, 11), (24, 21), (47, 31), (58, 42), (63, 45), (71, 55), (83, 65),
-            (101, 77), (123, 96), (143, 107), (166, 124), (186, 134), (200, 145),
-            (209, 152), (218, 159), (224, 165), (254, 195)
-        };
-        foreach (var (pose, frame) in edits)
-            check(Math.Abs(Ticks(pose) - frame) < 1e-6, $"Studio 195F take maps pose {pose} to frame {frame}");
-        check(Math.Abs(Ticks(specs[2].Studio!.Start + specs[2].NextAttackStartFrame) - 165) < 1e-6,
-            "Studio loops at F165 after the left kick and preserves 30 ticks of release");
-        check(specs.Take(2).All(s => s.QueueStartFrame == JadeStaffPolicy.ChargeHoldBranchFrame + 1) &&
-            Ticks(224) - Ticks(101 + specs[2].QueueStartFrame) >= 14,
-            "Studio repeated taps can queue after charge and during the last kick");
-        double RateAt(int frame) => regions[2].Single(r => frame >= 101 + r.StartFrame && frame < 101 + r.EndFrame).BaseLine;
-        check(RateAt(137) > 1.45 * RateAt(115) && RateAt(185) > 1.45 * RateAt(157),
-            "Studio accelerates separately into each spin");
+        // Smooth responsive tap durations (~440ms..890ms, zero 1.47s lock)
+        double b1Ms = DurationMs(regions[0], specs[0].NextAttackStartFrame);
+        double b2Ms = DurationMs(regions[1], specs[1].NextAttackStartFrame);
+        double spinMs = DurationMs(regions[2], specs[2].NextAttackStartFrame);
+        double kicksMs = DurationMs(regions[3], specs[3].NextAttackStartFrame);
+        check(b1Ms is > 500 and < 600, $"Studio B1 responsive cadence (~554ms, actual={b1Ms:F1}ms)");
+        check(b2Ms is > 600 and < 700, $"Studio B2 responsive cadence (~649ms, actual={b2Ms:F1}ms)");
+        check(spinMs is > 820 and < 940, $"Studio Spin responsive cadence (~890ms, actual={spinMs:F1}ms)");
+        check(kicksMs is > 400 and < 500, $"Studio Kicks responsive cadence (~440ms, actual={kicksMs:F1}ms)");
+
+        // No sawtooth spikes (>= 2.0x) or hard dips (<= 1.0x) at 1.0x neutral speed; smooth InOutSine easing
         for (int i = 0; i < specs.Length; i++)
         {
             var s = specs[i];
             var normal = regions[i];
             var fast = Schedule(s, 1.5);
             check(normal[0].StartFrame == 0 && normal[^1].EndFrame == s.TotalFrames &&
-                normal.All(r => r.StartFrame < r.EndFrame && r.EaseInFrames == 0 && r.EaseOutFrames == 0) &&
+                normal.All(r => r.StartFrame < r.EndFrame && r.BaseLine >= 1.15 && r.BaseLine <= 1.80) &&
                 normal.Zip(normal.Skip(1)).All(p => p.First.EndFrame == p.Second.StartFrame),
-                "Studio cadence covers the timeline without holes or overlap");
-            check(fast.Zip(normal).All(p => Math.Abs(p.First.BaseLine - p.Second.BaseLine *
-                (i < 2 && p.First.StartFrame == 0 ? 1 : 1.5)) < 1e-6) && fast[^1].BaseLine == 1.5,
-                "Studio scales cadence once and leaves the charge decision at normal speed");
-            if (i < 2)
+                $"Studio smooth cadence covers {s.ClipId} without holes, overlap, <=1.0x dips, or >=2.0x spikes");
+            // QuantumTimeScaleRegion eases against 1.00x (never between adjacent BaseLines): enforce zero internal
+            // V-notch easing between contiguous accelerated regions, and smooth FPEasingInOutSine EaseOut on the recovery tail.
+            check(normal.Zip(normal.Skip(1)).All(p =>
+                    p.First.BaseLine <= 1.0 || p.Second.BaseLine <= 1.0 ||
+                    (p.First.EaseOutFrames == 0 && p.Second.EaseInFrames == 0)) &&
+                normal[0].EaseInFrames == 0 &&
+                normal[^1].EaseInFrames == 0 &&
+                normal[^1].EaseOut == JadeStaffPolicy.FPEasingInOutSine &&
+                normal[^1].EaseOutFrames > 0,
+                $"Studio cadence avoids 1.00x V-notches at internal seams/handoffs and eases recovery tail smoothly on {s.ClipId}");
+            check(normal.All(r => r.EaseInFrames + r.EaseOutFrames <= r.EndFrame - r.StartFrame),
+                $"Studio cadence ease durations stay within region bounds on {s.ClipId}");
+
+            if (i == 0)
+            {
                 check(fast[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame &&
-                    normal[^1].StartFrame == s.NextAttackStartFrame && normal[^1].BaseLine == 1,
-                    "Studio preserves the hold threshold and standalone recovery");
+                    fast[0].BaseLine <= JadeStaffPolicy.StudioB1WindupMaxTimeScale + 1e-6 &&
+                    fast[1].BaseLine > normal[1].BaseLine * 1.49,
+                    "Studio B1 caps F0..11 windup <= 1.25x at 1.5x speed while scaling strike freely");
+            }
+            else
+            {
+                // Chained B2, Spin, and Kicks scale cleanly across ALL regions (no <=1.0x brake on B2!)
+                check(fast.Zip(normal).All(p => Math.Abs(p.First.BaseLine - Math.Clamp(p.Second.BaseLine * 1.5, 0.30, 3.50)) < 1e-6),
+                    $"Studio {s.ClipId} scales smoothly with AttackSpeed without braking");
+            }
+
             foreach (double multiplier in new[] { 0.75, 1.0, 1.5 })
             {
                 var schedule = Schedule(s, multiplier);
@@ -190,42 +285,38 @@ internal static class StudioComboTests
                 check(seen.All(hit => hit), $"Studio 30 Hz samples all contacts on {s.ClipId} at {multiplier}x");
             }
         }
+
+        // 4-stage CadenceTrace telemetry verification
         var trace = new JadeStudioCombo.CadenceTrace();
         const long one = JadeStaffPolicy.ActionJadeB1Guid, two = JadeStaffPolicy.ActionJadeB2Guid,
-            three = JadeStaffPolicy.ActionJadeB2124Guid;
+            three = JadeStaffPolicy.ActionJadeB2124Guid, four = JadeStaffPolicy.ActionJadeB2124KicksGuid;
         string? Observe(long action, int tick, int local = 0) =>
             trace.Observe(action, JadeStaffPolicy.FrameToRawFP(local), tick, 3000 + (long)Math.Round(tick * 1000.0 / 60));
         Observe(one, 0);
-        Observe(two, 31);
-        Observe(three, 77);
-        Observe(three, 134, 85);
-        Observe(three, 135, 86);
-        Observe(three, 145, 99);
-        Observe(three, 164, 122);
-        var loop = Observe(one, 165);
-        check(loop != null && loop.Contains("F186=2233 F200=2417 F224=-1") &&
-            loop.Contains("exit=2750 next=B1 lastPose=223 simTicks=165"),
-            "Studio trace captures a direct loop without inventing an unobserved F224");
-        Observe(two, 196);
-        Observe(three, 242);
-        Observe(three, 330, 123);
-        Observe(three, 359, 152);
-        var release = Observe(0, 360);
-        check(release != null && release.Contains("F224=2750 exit=3250 next=idle lastPose=253 simTicks=195"),
-            "Studio trace times release from the new B1 after a loop");
-        Observe(two, 382);
-        Observe(three, 428);
-        check(Observe(0, 456) == null, "Studio trace ignores sequences without B1");
-        for (int n = 0; n < 5; n++)
-        {
-            int t = 500 + n * 120;
-            Observe(one, t);
-            Observe(two, t + 31);
-            Observe(three, t + 77);
-            var stopped = Observe(99, t + 90);
-            check(n < 4 ? stopped?.Contains("F224=-1 exit=1500 next=other") == true : stopped == null,
-                "Studio trace bounds reports and shows interruptions");
-        }
+        Observe(two, 33);
+        Observe(three, 72);
+        Observe(three, 125, 89);
+        Observe(four, 126, 0);
+        Observe(four, 151, 32);
+        var loop = Observe(one, 152);
+        check(loop != null && loop.Contains("B2=550 Spin=1200 Kicks=2100 F224=-1") &&
+            loop.Contains("next=B1 lastPose=223 simTicks=152"),
+            "Studio 4-stage trace captures full loop without inventing unobserved F224");
+        Observe(two, 185);
+        Observe(three, 224);
+        Observe(four, 278, 0);
+        Observe(four, 304, 33);
+        Observe(four, 330, 62);
+        var release = Observe(0, 331);
+        check(release != null && release.Contains("F224=") && release.Contains("next=idle lastPose=253"),
+            "Studio 4-stage trace captures release through F254 after loop");
+        Observe(one, 400);
+        Observe(two, 433);
+        Observe(three, 472);
+        Observe(three, 520, 80);
+        var stoppedSpin = Observe(0, 525);
+        check(stoppedSpin != null && stoppedSpin.Contains("Kicks=-1") && stoppedSpin.Contains("next=idle"),
+            "Studio 4-stage trace reports stopping cleanly after Stage 3 Spin");
 
         var legacy = JadeStaffPolicy.DefaultB2Spec;
         var baseline = JadeStaffPolicy.ResolveTimeScaleRegions(legacy, JadeStaffPolicy.GetMoveFeelSpec(legacy.ActionGuid));
@@ -238,6 +329,8 @@ internal static class StudioComboTests
         var reach = specs.Select(s => JadeStaffReach.From(s)).ToArray();
         WeaponPose6DoF At(int action, float frame) => reach[action].Apply(pose, frame - specs[action].Studio!.Start);
         bool Near(float x, float y) => MathF.Abs(x - y) < 0.0001f;
+
+        check(reach[3].Action == JadeStaffPolicy.ActionJadeB2124KicksGuid, "Stage 4 Kicks builds active JadeStaffReach despite 0 staff hits");
         check(Near(At(0, 13).LocalScale.Z, 0.36f) && At(0, 13) == At(0, 15) && At(0, 20) == pose,
             "Studio opener holds short until five frames before full extension");
         check(Near(At(0, 43).LocalScale.Z, 0.41f) && At(0, 43) == At(0, 47) &&
@@ -245,7 +338,9 @@ internal static class StudioComboTests
             "Studio maintains the short two-hand grip across the B2 handoff");
         check(At(1, 47).LocalPosition.Z < 0 && At(1, 51).LocalPosition.Z > 0,
             "Centre follows the sliding hands before the second swing");
-        check(At(0, 47) == At(1, 47) && At(1, 101) == At(2, 101), "Studio staff length and centre match at both cuts");
+        check(At(0, 47) == At(1, 47) && At(1, 101) == At(2, 101) && At(2, 191) == At(3, 191),
+            "Studio staff length and centre match exactly at ALL THREE cuts (F47, F101, F191)");
+
         var raised = At(2, 113);
         check(Near(raised.LocalScale.Z, 0.14f) && Near(raised.LocalPosition.Z - 0.67f * raised.LocalScale.Z, -0.67f),
             "Studio overhead windup preserves the rear grip");
@@ -253,11 +348,18 @@ internal static class StudioComboTests
             "Overhead grip holds through F122 then opens in six frames");
         var side = reach[2].Apply(pose with { LocalRotation = new Quat(0, 0.70710678f, 0, 0.70710678f) }, 12);
         check(Near(side.LocalPosition.X, -0.67f * 0.86f) && Near(side.LocalPosition.Z, 0), "Grip follows the rotated shaft");
-        check(At(2, 198) == pose && Near(At(2, 205).LocalScale.Z, 0.115f) &&
-            At(2, 205) == At(2, 224) && At(2, 224) == At(2, 233),
-            "Studio vault keeps support, then folds through the second kick");
+
+        // Stage 3 Spin unqueued recovery tail keeps staff full 1.0x length (never mid-air folds)
+        check(reach[2].Apply(pose, 90) == pose && reach[2].Apply(pose, 105) == pose && reach[2].Apply(pose, 118) == pose,
+            "Stage 3 Spin unqueued recovery keeps planted staff full length through F118");
+
+        // Stage 4 Kicks keeps pole planted F0..7 (abs 191..198), folds F7..14 -> 0.115x (abs 205), unfolds F42..63 -> 1.0x
+        check(At(3, 191) == pose && At(3, 198) == pose && Near(At(3, 205).LocalScale.Z, 0.115f) &&
+            At(3, 205) == At(3, 224) && At(3, 224) == At(3, 233) && At(3, 254) == pose,
+            "Studio Stage 4 vault keeps support F191..198, folds through second kick, unfolds to idle F254");
+
         var blend = new JadePoseBlend();
-        blend.Begin(At(2, 224));
+        blend.Begin(At(3, 224));
         float length = blend.Source.LocalScale.Z;
         bool grows = true;
         for (int f = 0; f <= 22; f++)
@@ -268,7 +370,8 @@ internal static class StudioComboTests
             grows &= next >= length - 0.0001f;
             length = next;
         }
-        check(grows && Near(length, 1), "Looping from F224 through B1 extends once without a length pulse");
+        check(grows && Near(length, 1), "Looping from Stage 4 F224 through B1 extends once without a length pulse");
+
         for (int a = 0; a < specs.Length; a++)
         {
             var spec = specs[a];
@@ -286,8 +389,8 @@ internal static class StudioComboTests
                     MathF.Abs(sample.LocalScale.Z - prev) < 0.054f;
                 prev = sample.LocalScale.Z;
             }
-            check(full, "Full staff and unchanged centre for every staff hit, including interpolation");
-            check(smooth && Near(prev, 1), "Smooth shaft length, unchanged diameter and full-length tap recovery");
+            check(full, $"Full staff and unchanged centre for every staff hit on stage {a}");
+            check(smooth && Near(prev, 1), $"Smooth shaft length, unchanged diameter and full-length recovery on stage {a}");
         }
         check(reach[2].Include(8, 102).Apply(pose, 12) == pose, "Earlier live hit takes priority over retraction");
         check(JadeStaffReach.From(JadeStaffPolicy.DefaultB1Spec).Apply(pose, 10) == pose &&

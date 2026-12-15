@@ -37,11 +37,16 @@ namespace NRFWJadeStaff
             internal RuntimeArmament? Armament;
             internal HeroRuneData? RuneItem;
             internal ProjectileData? Projectile;
+            internal WeaponColliderData? StaffColliderData;
             internal readonly Dictionary<long, ActionData> Actions = new();
             internal readonly Dictionary<long, JadeActionTimingSpec> Specs = new();
             internal readonly Dictionary<long, HeroRuneData> Runes = new();
+            internal readonly Dictionary<long, JadeLiveRuntime.MovementBaseline> BaselineMovements = new();
+            internal readonly Dictionary<long, JadeLiveRuntime.ColliderBaseline[]> BaselineColliders = new();
+            internal readonly Dictionary<long, double> LastAppliedRootDeltaZ = new();
             internal JadeActionTimingSpec B2Spec = JadeStaffPolicy.DefaultB2Spec;
             internal JadeActionTimingSpec B2124Spec = JadeStaffPolicy.DefaultB2124Spec;
+            internal JadeActionTimingSpec? B2124KicksSpec;
             internal JadeActionTimingSpec RazorRang1Spec = JadeStaffPolicy.DefaultRazorRang1Spec;
             internal JadeActionTimingSpec RazorRang2Spec = JadeStaffPolicy.DefaultRazorRang2Spec;
             internal volatile bool ProjectileSimReady;
@@ -133,6 +138,7 @@ namespace NRFWJadeStaff
         internal static void ResetSession()
         {
             FrameWriteGate.RetireStock(JadeStaffMod.Write);
+            JadeLiveRuntime.ResetForWorldChange();
             _session = null;
             InitializedStorages.Clear();
             _readWithoutSessionLogs = 0;
@@ -259,6 +265,19 @@ namespace NRFWJadeStaff
             }
             var b2Action = BuildCustomAction(f, actionTemplate, b2Spec, b2Clip, isSpecial: false, attachProjectile: false, publication);
             var b2124Action = BuildCustomAction(f, actionTemplate, b2124Spec, b2124Clip, isSpecial: false, attachProjectile: false, publication);
+            JadeMotionClip? kicksClip = null;
+            bool hasKicks = hasB1 &&
+                JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB2124Kicks, out kicksClip) &&
+                kicksClip?.StudioTiming?.ActionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid;
+            if (hasKicks)
+            {
+                var kicksSpec = JadeStaffPolicy.ResolveTimingFromClip(kicksClip, JadeStaffPolicy.DefaultB2124KicksSpec);
+                var kicksAction = BuildCustomAction(f, actionTemplate, kicksSpec, kicksClip, isSpecial: false, attachProjectile: false, publication);
+                JadeHeavyAndParryMoves.ApplyPacingAndFeel(kicksAction, JadeStaffPolicy.ActionJadeB2124KicksGuid, kicksSpec, speedScale);
+                session.Actions[JadeStaffPolicy.ActionJadeB2124KicksGuid] = kicksAction;
+                session.Specs[JadeStaffPolicy.ActionJadeB2124KicksGuid] = kicksSpec;
+                session.B2124KicksSpec = kicksSpec;
+            }
             var r1Action = BuildCustomAction(f, actionTemplate, r1Spec, r1Clip, isSpecial: true, attachProjectile: projReady, publication);
             var r2Action = BuildCustomAction(f, actionTemplate, r2Spec, r2Clip, isSpecial: true, attachProjectile: projReady, publication);
 
@@ -281,9 +300,10 @@ namespace NRFWJadeStaff
             JadeHeavyAndParryMoves.RegisterAll(f, actionTemplate, parryTemplate, publication, speedScale, session.Actions, session.Specs);
             JadeBonusRunes.RegisterAll(f, storage, actionTemplate, publication, speedScale, session.Actions, session.Specs, session.Runes);
 
-            // 3. Register custom Bo Staff WeaponColliderData.
-            bool includeFeet = b2124Spec.Studio != null || session.Actions.ContainsKey(JadeStaffPolicy.ActionRunFlowerGuid);
-            var colliderRef = EnsureStaffColliderData(f, templateArmament.WeaponCollider, publication, includeFeet);
+            // 3. Register custom Bo Staff WeaponColliderData (always allocates all 3 slots: RightBlade, Foot, ThrustTip).
+            bool includeFeet = hasKicks || b2124Spec.Studio != null || session.Actions.ContainsKey(JadeStaffPolicy.ActionRunFlowerGuid);
+            var colliderRef = EnsureStaffColliderData(f, templateArmament.WeaponCollider, publication, includeFeet, out var staffColliderData);
+            session.StaffColliderData = staffColliderData;
 
             // 4. Clone ArmamentActionSelectionData and populate all 7 active combat slots.
             var selectionGuid = JadeStaffMod.MakeGuid(JadeStaffPolicy.ActionSelectionGuid);
@@ -299,7 +319,7 @@ namespace NRFWJadeStaff
 
             var customSelection = CloneAsset(f, baseSelection, "NRFW/JadeStaff/Actions");
             var map = customSelection.SelectionData ?? throw new InvalidOperationException("SelectionData missing");
-            var normalActions = JadeStaffPolicy.NormalComboActions(hasB1);
+            var normalActions = JadeStaffPolicy.NormalComboActions(hasB1, hasKicks);
             WriteSelectionSlot(map, ArmamentActionType.NormalCombos, normalActions, "jadeStaff.NormalCombos");
             WriteSelectionSlot(map, ArmamentActionType.Specials,
                 new[]
@@ -390,7 +410,9 @@ namespace NRFWJadeStaff
             if (normalCount != normalActions.Length || specialCount != JadeStaffPolicy.StaticRuneSlotCount)
                 throw new InvalidOperationException("RuntimeArmament combo verify failed normal=" + normalCount + " specials=" + specialCount);
 
-            JadeStaffMod.Write(hasB1 ? "normal combo=B1>B2>B2124" : "normal combo=B2>B2124 (B1 missing or incompatible)");
+            JadeStaffMod.Write(hasB1 && hasKicks
+                ? "normal combo=B1>B2>B2124_Spin>B2124_Kicks"
+                : hasB1 ? "normal combo=B1>B2>B2124" : "normal combo=B2>B2124 (B1 missing or incompatible)");
 
             // 7. Register the 5 item storage records for the weapon.
             var oldItem = new AssetRefHeroItemData { Id = itemGuid };
@@ -452,6 +474,7 @@ namespace NRFWJadeStaff
             publication.Commit();
             session.WeaponItem = clonedWeapon;
             session.Armament = armament;
+            JadeLiveRuntime.CaptureSessionBaselines(session);
             return session;
         }
 
@@ -781,7 +804,26 @@ namespace NRFWJadeStaff
 
             var meleeBase = copy.TryCast<MeleeAttackDataBase>();
             if (meleeBase != null)
+            {
                 meleeBase.AutoFollowupAction = default;
+                // Override inherited rune_doubleSlash Movement defaults on deep-cloned normal combo actions
+                // BEFORE CaptureSessionBaselines so live-tuning restores these crisp defaults automatically.
+                if (!isSpecial && JadeStaffPolicy.TryGetDefaultMovementSpec(spec.ActionGuid, out var defaultMv))
+                {
+                    var mv = meleeBase.Movement;
+                    if (mv != null)
+                    {
+                        mv.RootMotionScale = MakeFp(defaultMv.RootMotionScale);
+                        mv.RootMotionCrossfadeDuration = MakeFp(defaultMv.RootMotionCrossfadeDuration);
+                        mv.DisableOptimalDistance = defaultMv.DisableOptimalDistance;
+                        mv.OptimalDistanceToTarget = MakeFp(defaultMv.OptimalDistanceToTarget);
+                        mv.UseLinearRootMotionStretch = defaultMv.UseLinearRootMotionStretch;
+                        mv.RotateToTargetAngularVelocity = MakeFp(defaultMv.RotateToTargetAngularVelocity);
+                        mv.DirectionControlAngularVelocity = MakeFp(defaultMv.DirectionControlAngularVelocity);
+                    }
+                    meleeBase.StaminaRecoveryFreezeTime = MakeFp(JadeStaffPolicy.NormalComboStaminaRecoveryFreezeSeconds);
+                }
+            }
 
             var td = copy.TimelineData;
             if (td != null)
@@ -862,24 +904,38 @@ namespace NRFWJadeStaff
             sections.Clear();
             sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionAllowActionQueueing,
                 FrameFP(spec.QueueStartFrame), totalDuration));
+            // Scimitar-style two-tier cancel: allow early Dodge/QuickDodge (mask=48, disjoint from Melee=2)
+            // before full InterruptibleByAction(Everything) so players are never locked during multi-hit swings.
+            if (spec.EarlyDodgeCancelFrame > 0 && spec.EarlyDodgeCancelFrame < spec.TotalFrames)
+            {
+                sections.Add(MakeSection(
+                    (QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByAction,
+                    FrameFP(spec.EarlyDodgeCancelFrame),
+                    totalDuration,
+                    (ActionType)JadeStaffPolicy.ActionTypeDodgeCancelMask));
+            }
             sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByNextAttack,
                 FrameFP(spec.NextAttackStartFrame), totalDuration));
             sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByAction,
-                FrameFP(spec.InterruptActionFrame), totalDuration));
+                FrameFP(spec.InterruptActionFrame), totalDuration, ActionType.Everything));
             sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByMovement,
                 FrameFP(spec.InterruptMoveFrame), totalDuration));
             sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByAll,
                 FrameFP(spec.InterruptAllFrame), totalDuration));
         }
 
-        internal static ActionSection2 MakeSection(QuantumActionSectionId id, FP start, FP end) => new()
+        internal static ActionSection2 MakeSection(
+            QuantumActionSectionId id,
+            FP start,
+            FP end,
+            ActionType mask = ActionType.Everything) => new()
         {
             Id = id,
             Start = start,
             End = end,
             WindowsStartTime = start,
             WindowEndTime = end,
-            Mask = ActionType.Everything,
+            Mask = mask,
         };
 
         internal static void RebuildSteeringCurve(TimelineActionData td, JadeActionTimingSpec spec, FP totalDuration)
@@ -915,36 +971,42 @@ namespace NRFWJadeStaff
 
         internal static void RebuildRootMotionCurve(TimelineActionData td, JadeActionTimingSpec spec, JadeMotionClip? clip, FP totalDuration)
         {
-            if (td.RmCurve == null) return;
-            int frames = spec.TotalFrames;
+            RebuildRootMotionCurveWithLive(td, spec, clip, totalDuration, 1.0,
+                JadeStaffPolicy.DefaultClampBackwardRm(spec.ActionGuid), 0.0);
+        }
+
+        internal static double RebuildRootMotionCurveWithLive(
+            TimelineActionData td,
+            JadeActionTimingSpec spec,
+            JadeMotionClip? clip,
+            FP totalDuration,
+            double rmForwardScale,
+            bool clampBackwardRm,
+            double extraForwardMeters)
+        {
+            if (td.RmCurve == null) return 0.0;
+            int frames = Math.Max(1, spec.TotalFrames);
+            ReadOnlySpan<Vec3> rawPos = clip != null && clip.HasRootMotion && clip.FrameCount > 0
+                ? clip.RootPosition.AsSpan()
+                : ReadOnlySpan<Vec3>.Empty;
+
+            var adjusted = JadeLiveTuning.BuildAdjustedRootMotion(
+                rawPos,
+                frames,
+                spec.StartupFrames,
+                spec.ActiveFrames,
+                spec.FallbackRootDeltaZ,
+                spec.FallbackRootPeakY,
+                rmForwardScale,
+                clampBackwardRm,
+                extraForwardMeters,
+                out double totalDeltaZ);
+
             var arr = new Il2CppReferenceArray<CurveKeyValuePair<RootMotionCurveValue>>(frames + 1);
-
-            bool hasClipRoot = clip != null && clip.HasRootMotion && clip.FrameCount > 0;
-            Vec3 origin = hasClipRoot ? clip!.RootPosition[0] : Vec3.Zero;
-
             for (int i = 0; i <= frames; ++i)
             {
                 FP time = i == frames ? totalDuration : FrameFP(i);
-                double x = 0.0, y = 0.0, z = 0.0;
-                if (hasClipRoot)
-                {
-                    int idx = Math.Clamp(i, 0, clip!.FrameCount - 1);
-                    Vec3 p = clip.RootPosition[idx];
-                    x = p.X - origin.X;
-                    y = Math.Max(0.0, p.Y - origin.Y);
-                    z = p.Z - origin.Z;
-                }
-                else
-                {
-                    double u = Math.Clamp(i / (double)Math.Max(1, spec.StartupFrames + spec.ActiveFrames), 0.0, 1.0);
-                    double smooth = u * u * (3.0 - 2.0 * u);
-                    z = spec.FallbackRootDeltaZ * smooth;
-                    if (spec.FallbackRootPeakY > 0.0 && i >= 75 && i <= 92)
-                    {
-                        double ju = (i - 75) / 17.0;
-                        y = spec.FallbackRootPeakY * Math.Sin(ju * Math.PI);
-                    }
-                }
+                Vec3 p = adjusted[i];
 
                 // Keep RmCurve.Rotation fixed at 0: skeletal pose already carries all body yaw turns,
                 // avoiding double-rotation and +-180 deg wrap discontinuities in Quantum root motion.
@@ -953,13 +1015,53 @@ namespace NRFWJadeStaff
                     Time = time,
                     Value = new RootMotionCurveValue
                     {
-                        Position = new FPVector3 { X = MakeFp(x), Y = MakeFp(y), Z = MakeFp(z) },
+                        Position = new FPVector3 { X = MakeFp(p.X), Y = MakeFp(p.Y), Z = MakeFp(p.Z) },
                         Rotation = FP._0,
                     },
                 };
             }
 
             td.RmCurve.Keys = arr;
+            return totalDeltaZ;
+        }
+
+        internal static void RebuildComboActionForStudioReload(
+            ActionData action,
+            JadeActionTimingSpec spec,
+            JadeMotionClip clip)
+        {
+            if (action == null || spec == null || clip == null) return;
+
+            action.Segments?.Clear();
+            if (action.Animations != null && action.Animations.Count > 0 && action.Animations[0] != null)
+                action.Animations[0].FrameCount = spec.TotalFrames;
+
+            var td = action.TimelineData;
+            if (td != null)
+            {
+                FP totalDuration = FrameFP(spec.TotalFrames);
+                td.Duration = totalDuration;
+                if (td.StateInfos != null && td.StateInfos.Length > 0 && td.StateInfos[0] != null)
+                {
+                    td.StateInfos[0].End = totalDuration;
+                    td.StateInfos[0].SegmentIndex = 0;
+                }
+
+                td.AttackSections = new AttackSections
+                {
+                    ActiveStartTime = FrameFP(spec.StartupFrames),
+                    RecoveryStartTime = FrameFP(spec.StartupFrames + spec.ActiveFrames),
+                };
+
+                RebuildSections(td, spec, totalDuration);
+                RebuildSteeringCurve(td, spec, totalDuration);
+                RebuildRootMotionCurve(td, spec, clip, totalDuration);
+                if (spec.HitWindows.Length > 0)
+                    RebuildStaffColliders(td, spec, clip, totalDuration);
+            }
+
+            ApplyActionCost(action, Il2Cpp.ResourceType.Stamina, spec.StaminaCost);
+            JadeHeavyAndParryMoves.ApplyPacingAndFeel(action, spec.ActionGuid, spec, JadeStaffMod.ConfiguredAttackSpeedScale);
         }
 
         internal static void RebuildStaffColliders(TimelineActionData td, JadeActionTimingSpec spec, JadeMotionClip? clip, FP totalDuration)
@@ -1157,11 +1259,20 @@ namespace NRFWJadeStaff
         }
 
         private static AssetRefWeaponColliderData EnsureStaffColliderData(
-            Frame f, AssetRefWeaponColliderData fallbackCollider, ArmamentPublication publication, bool includeFeet)
+            Frame f,
+            AssetRefWeaponColliderData fallbackCollider,
+            ArmamentPublication publication,
+            bool includeFeet,
+            out WeaponColliderData? createdCollider)
         {
+            createdCollider = null;
             var colliderGuid = JadeStaffMod.MakeGuid(JadeStaffPolicy.WeaponColliderGuid);
-            if (f.DynamicAssetDB.FindAsset(colliderGuid)?.TryCast<WeaponColliderData>() != null)
+            var existing = f.DynamicAssetDB.FindAsset(colliderGuid)?.TryCast<WeaponColliderData>();
+            if (existing != null)
+            {
+                createdCollider = existing;
                 return new AssetRefWeaponColliderData { Id = colliderGuid };
+            }
 
             var template = JadeStaffMod.ResolveAsset<WeaponColliderData>(f, JadeStaffPolicy.FallbackTemplateColliderGuid)
                 ?? (fallbackCollider.Id.Value != 0
@@ -1172,59 +1283,107 @@ namespace NRFWJadeStaff
 
             var cloned = CloneAsset(f, template, "NRFW/JadeStaff/ColliderData");
             var cols = cloned.Colliders;
+            var extents = new FPVector3
+            {
+                X = MakeFp(JadeStaffPolicy.StaffColliderExtentX),
+                Y = MakeFp(JadeStaffPolicy.StaffColliderExtentY),
+                Z = MakeFp(JadeStaffPolicy.StaffColliderExtentZ),
+            };
+            var offset = new FPVector3
+            {
+                X = FP._0,
+                Y = MakeFp(JadeStaffPolicy.StaffColliderOffsetY),
+                Z = FP._0,
+            };
+
+            WeaponColliderData.WeaponCollider? primarySlot = null;
             if (cols != null)
             {
-                var extents = new FPVector3
-                {
-                    X = MakeFp(JadeStaffPolicy.StaffColliderExtentX),
-                    Y = MakeFp(JadeStaffPolicy.StaffColliderExtentY),
-                    Z = MakeFp(JadeStaffPolicy.StaffColliderExtentZ),
-                };
-                var offset = new FPVector3
-                {
-                    X = FP._0,
-                    Y = MakeFp(JadeStaffPolicy.StaffColliderOffsetY),
-                    Z = FP._0,
-                };
-                bool hasRightBladeId = false;
                 for (int i = 0; i < cols.Length; ++i)
                 {
                     if (cols[i] == null) continue;
                     cols[i].Extents = extents;
                     cols[i].Offset = offset;
-                    if (cols[i].ColliderID.Id.Value == JadeStaffPolicy.RightBladeColliderIdGuid)
-                        hasRightBladeId = true;
+                    if (cols[i].ColliderID.Id.Value == JadeStaffPolicy.RightBladeColliderIdGuid && primarySlot == null)
+                        primarySlot = cols[i];
                 }
-                if (!hasRightBladeId && cols.Length > 0 && cols[0] != null)
+                if (primarySlot == null && cols.Length > 0 && cols[0] != null)
                 {
                     cols[0].ColliderID = new AssetRefWeaponColliderID
                     {
                         Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.RightBladeColliderIdGuid),
                     };
+                    primarySlot = cols[0];
                     JadeStaffMod.Write("staff collider template lacked RightBladeColliderId; assigned cols[0].ColliderID");
                 }
             }
 
-            if (includeFeet)
+            FP extendRadiusMult = MakeFp(JadeStaffPolicy.ColliderExtendToOwnerRadiusMultiplier);
+            if (primarySlot == null)
             {
-                if (cols == null || cols.Length == 0) throw new InvalidOperationException("Empty Studio collider template");
-                // Only one primary slot and one compact secondary slot, even with a dual-slot template.
-                var slots = new Il2CppReferenceArray<WeaponColliderData.WeaponCollider>(2);
-                for (int i = 0; i < cols.Length; i++)
-                    if (cols[i]?.ColliderID.Id.Value == JadeStaffPolicy.RightBladeColliderIdGuid)
-                        slots[0] = cols[i];
-                if (slots[0] == null) throw new InvalidOperationException("Missing primary Studio collider");
-                slots[1] = new WeaponColliderData.WeaponCollider
+                if (includeFeet) throw new InvalidOperationException("Missing primary Studio collider");
+                primarySlot = new WeaponColliderData.WeaponCollider
                 {
-                    ColliderID = new AssetRefWeaponColliderID { Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.FootColliderIdGuid) },
-                    ColliderType = WeaponColliderData.WeaponColliderType.Box, Origin = WeaponColliderData.WeaponColliderOrigin.Root,
-                    IsPrimaryCollider = false, ProjectColliderToGround = false, ExtendToOwner = false,
-                    Offset = new FPVector3(), RotOffset = new FPQuaternion { W = MakeFp(1) },
-                    Extents = new FPVector3 { X = MakeFp(0.105), Y = MakeFp(JadeStudioCombo.FootHalfLength), Z = MakeFp(0.116) },
+                    ColliderID = new AssetRefWeaponColliderID { Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.RightBladeColliderIdGuid) },
+                    ColliderType = WeaponColliderData.WeaponColliderType.Box,
+                    Origin = WeaponColliderData.WeaponColliderOrigin.Root,
+                    IsPrimaryCollider = true,
+                    ProjectColliderToGround = true,
+                    ExtendToOwner = true,
+                    ExtendToOwnerRadiusMultiplier = extendRadiusMult,
+                    Offset = offset,
+                    RotOffset = new FPQuaternion { W = MakeFp(1) },
+                    Extents = extents,
                 };
-                cloned.Colliders = slots;
             }
+            else
+            {
+                primarySlot.IsPrimaryCollider = true;
+                primarySlot.ProjectColliderToGround = true;
+                primarySlot.ExtendToOwner = true;
+                primarySlot.ExtendToOwnerRadiusMultiplier = extendRadiusMult;
+            }
+
+            // Always allocate all 3 native QDB collider slots so hot-reloading Studio 254F or toggling
+            // per-hit useThrustTipCollider works immediately without recreating WeaponColliderData:
+            // [0]=RightBlade (full staff), [1]=Foot (Studio kicks), [2]=ThrustTip (extendedBlade).
+            var slots = new Il2CppReferenceArray<WeaponColliderData.WeaponCollider>(3);
+            slots[0] = primarySlot;
+            slots[1] = new WeaponColliderData.WeaponCollider
+            {
+                ColliderID = new AssetRefWeaponColliderID { Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.FootColliderIdGuid) },
+                ColliderType = WeaponColliderData.WeaponColliderType.Box,
+                Origin = WeaponColliderData.WeaponColliderOrigin.Root,
+                IsPrimaryCollider = false,
+                ProjectColliderToGround = true,
+                ExtendToOwner = true,
+                ExtendToOwnerRadiusMultiplier = extendRadiusMult,
+                Offset = new FPVector3(),
+                RotOffset = new FPQuaternion { W = MakeFp(1) },
+                Extents = new FPVector3 { X = MakeFp(0.105), Y = MakeFp(JadeStudioCombo.FootHalfLength), Z = MakeFp(0.116) },
+            };
+            slots[2] = new WeaponColliderData.WeaponCollider
+            {
+                ColliderID = new AssetRefWeaponColliderID { Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.ThrustTipColliderIdGuid) },
+                ColliderType = WeaponColliderData.WeaponColliderType.Box,
+                Origin = WeaponColliderData.WeaponColliderOrigin.Root,
+                IsPrimaryCollider = false,
+                ProjectColliderToGround = true,
+                ExtendToOwner = true,
+                ExtendToOwnerRadiusMultiplier = extendRadiusMult,
+                Offset = new FPVector3 { X = FP._0, Y = MakeFp(JadeLiveTuning.DefaultThrustTipOffsetY), Z = FP._0 },
+                RotOffset = new FPQuaternion { W = MakeFp(1) },
+                Extents = new FPVector3
+                {
+                    X = MakeFp(JadeLiveTuning.DefaultThrustTipExtentX),
+                    Y = MakeFp(JadeLiveTuning.DefaultThrustTipExtentY),
+                    Z = MakeFp(JadeLiveTuning.DefaultThrustTipExtentZ),
+                },
+            };
+            cloned.Colliders = slots;
+
             publication.Publish(f, cloned, colliderGuid);
+            createdCollider = cloned;
             return new AssetRefWeaponColliderData { Id = colliderGuid };
         }
 

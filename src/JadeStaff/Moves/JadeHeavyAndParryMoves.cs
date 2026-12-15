@@ -141,7 +141,9 @@ namespace NRFWJadeStaff
                 melee.SoundStrength = MapSoundStrength(effectiveFeel.SoundStrength);
                 melee.IsChargedAttack = effectiveFeel.IsChargedAttack;
 
-                if (actionGuid is JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid)
+                if (JadeStaffPolicy.IsNormalComboActionGuid(actionGuid))
+                    melee.StaminaRecoveryFreezeTime = JadeStaffRegistry.MakeFp(JadeStaffPolicy.NormalComboStaminaRecoveryFreezeSeconds);
+                else if (actionGuid is JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid)
                     melee.StaminaRecoveryFreezeTime = JadeStaffRegistry.MakeFp(0.35);
             }
 
@@ -156,11 +158,21 @@ namespace NRFWJadeStaff
             JadeMoveFeelSpec feel,
             double globalSpeedMult)
         {
+            var resolved = JadeStaffPolicy.ResolveTimeScaleRegions(spec, feel, globalSpeedMult);
+            ApplyResolvedTimeScaleRegions(action, td, spec, resolved, logDiagnostic: true);
+        }
+
+        internal static void ApplyResolvedTimeScaleRegions(
+            ActionData action,
+            TimelineActionData td,
+            JadeActionTimingSpec spec,
+            JadeTimeScaleRegionSpec[]? resolved,
+            bool logDiagnostic = false)
+        {
             var regions = td.TimeScaleRegions;
             if (regions == null) return;
             regions.Clear();
 
-            var resolved = JadeStaffPolicy.ResolveTimeScaleRegions(spec, feel, globalSpeedMult);
             if (resolved == null || resolved.Length == 0) return;
 
             resolved = JadeStudioCombo.ApplyCadence(spec, resolved);
@@ -193,16 +205,8 @@ namespace NRFWJadeStaff
                 if (td.StateInfos != null && td.StateInfos.Length > 0 && td.StateInfos[0] != null)
                     td.StateInfos[0].SegmentIndex = 0;
 
-                if (spec.ActionGuid == JadeStaffPolicy.ActionJadeB2Guid ||
-                    spec.ActionGuid == JadeStaffPolicy.ActionJadeB1Guid ||
-                    spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124Guid)
+                if (logDiagnostic && JadeStaffPolicy.IsNormalComboActionGuid(spec.ActionGuid))
                 {
-                    if (spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124Guid && spec.Studio is { UseComboCadence: true } studio)
-                    {
-                        foreach (var region in resolved)
-                            if (studio.Start + region.StartFrame == 186 && studio.Start + region.EndFrame == 200)
-                                JadeStaffMod.Write(FormattableString.Invariant($"Studio cadence applied F186-200 ticks={14 / region.BaseLine:F2}"));
-                    }
                     double r0 = resolved[0].BaseLine;
                     double r1 = resolved.Length > 1 ? resolved[1].BaseLine : r0;
                     JadeStaffMod.Write("timeScaleRegions active clip=" + spec.ClipId +
@@ -290,19 +294,20 @@ namespace NRFWJadeStaff
             Il2CppSystem.Collections.Generic.List<ActionSection2> sections,
             QuantumActionSectionId id,
             FP newStart,
-            FP end)
+            FP end,
+            ActionType mask = ActionType.Everything)
         {
             for (int i = 0; i < sections.Count; ++i)
             {
                 var sec = sections[i];
-                if (sec == null || sec.Id != id) continue;
+                if (sec == null || sec.Id != id || sec.Mask != mask) continue;
                 sec.Start = newStart;
                 sec.WindowsStartTime = newStart;
                 sec.End = end;
                 sec.WindowEndTime = end;
                 return;
             }
-            sections.Add(JadeStaffRegistry.MakeSection(id, newStart, end));
+            sections.Add(JadeStaffRegistry.MakeSection(id, newStart, end, mask));
         }
 
         // Il2CppQuantum.SoundStrength enum: Subtle = 0, Loud = 1, Silent = 2.
@@ -408,30 +413,43 @@ namespace NRFWJadeStaff
             int totalHits,
             JadeHitWindowSpec? hit)
         {
+            if (actionGuid == JadeStaffPolicy.ActionJadeB1Guid)
+            {
+                return new(-0.12, 15.0, 8.0, 0.35, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Thrust);
+            }
+
             if (actionGuid == JadeStaffPolicy.ActionJadeB2Guid)
             {
-                // B2 (#118 4.3, BoStaff 13.44 base): -0.42 / -0.40 / -0.10 (2.08x total), Poise 10 / 13 / 22.
+                // B2 (BoStaff base): -0.42 / -0.40 / -0.10 (2.08x total), Poise 10 / 13 / 22, Scimitar-parity sticky kickback.
                 return subDamageId switch
                 {
-                    0 => new(-0.42, 10.0, 6.0, 0.72, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
-                    1 => new(-0.40, 13.0, 8.0, 0.82, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
-                    _ => new(-0.10, 22.0, 14.0, 1.25, false, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Right),
+                    0 => new(-0.42, 10.0, 6.0, 0.32, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
+                    1 => new(-0.40, 13.0, 8.0, 0.35, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
+                    _ => new(-0.10, 22.0, 14.0, 0.45, false, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Right),
                 };
             }
 
             if (actionGuid == JadeStaffPolicy.ActionJadeB2124Guid)
             {
                 if (hit?.Part == JadeHitPart.RightFoot)
-                    return new(hit.DamageCompoundingMod, 20.0, 12.5, 0.95, false, false,
+                    return new(hit.DamageCompoundingMod, 20.0, 12.5, 0.40, false, false,
                         JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Thrust);
-                // B2124 (#118 4.3): -0.45 / -0.38 / -0.32 / +0.15 (3.00x total), Poise 14 / 18 / 20 / 38.
+                // B2124 Spin (Studio 3 hits: 1.85x) or non-Studio 4-hit fallback (3.00x with knockdown on hit 3).
                 return subDamageId switch
                 {
-                    0 => new(-0.45, 14.0, 8.5, 0.82, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
-                    1 => new(-0.38, 18.0, 11.0, 0.92, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
-                    2 => new(-0.32, 20.0, 12.5, 0.95, false, false, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Thrust),
-                    _ => new(0.15, 38.0, 26.0, 1.65, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead),
+                    0 => new(-0.45, 14.0, 8.5, 0.35, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
+                    1 => new(-0.38, 18.0, 11.0, 0.38, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
+                    2 => new(-0.32, 20.0, 12.5, 0.42, false, false, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Thrust),
+                    _ => new(0.15, 38.0, 26.0, 1.45, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead),
                 };
+            }
+
+            if (actionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid)
+            {
+                // Stage 4 Kicks (Studio 2 hits: 0.45x + 0.70x = 1.15x; Spin 1.85x + Kicks 1.15x = 3.00x total).
+                if (subDamageId == 0 || hit?.Part == JadeHitPart.RightFoot)
+                    return new(-0.55, 20.0, 12.5, 0.40, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Thrust);
+                return new(-0.30, 38.0, 26.0, 1.45, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead);
             }
 
             if (actionGuid is JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid or JadeStaffPolicy.ActionRiposteGuid &&
@@ -596,15 +614,15 @@ namespace NRFWJadeStaff
 
             // Pre-check StaminaComponent before invoking ac->Execute(forceExecute: true):
             // ActionComponent.Execute aborts the running light attack before Hero.TryConsumeCost runs, so
-            // attempting a branch with empty stamina would cancel the attack mid-windup and waste its 18 stamina.
+            // attempting a branch with empty stamina would cancel the attack mid-windup and waste its 12/14 stamina.
             if (!HasStaminaForChargeBranch(f, heroRef))
             {
                 JadeStaffMod.Write("chargeD2 hold-branch skipped (insufficient stamina; keeping light attack) hero=" + heroRef.Raw);
                 return false;
             }
 
-            // B1/B2 paid 18. The hold consumes the remaining 10 through the native
-            // cost helper. Both possible releases are free, even on the last point.
+            // B1/B2 paid 12/14. The hold consumes the remaining 12 through the native
+            // cost helper (24/26 total). Both possible releases are free, even on the last point.
             bool started = TryBranch(f, heroRef, ac, holdAction, JadeStaffPolicy.ActionChargeHoldGuid, out int result);
             if (started) ChargeStatesByHero.Remove(heroRef.Raw);
             JadeStaffMod.Write($"charge begin={started} tick={f.Number} heldTicks={state.HeldTicks} exec={result}");

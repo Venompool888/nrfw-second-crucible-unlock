@@ -83,6 +83,11 @@ namespace NRFWJadeStaff
     {
         private static readonly object Sync = new();
         private static readonly Dictionary<string, JadeMotionClip> MotionClips = new(StringComparer.OrdinalIgnoreCase);
+        private static JadeMotionClip? _baseB1Clip;
+        private static JadeMotionClip? _baseB2Clip;
+        private static JadeMotionClip? _baseB2124Clip;
+        private static volatile bool _studio254fLoaded;
+        private static volatile string? _studio254fUpdatedUtc;
 
         private static string _configuredAssetDir = "";
         private static string? _assetDirectory;
@@ -131,6 +136,8 @@ namespace NRFWJadeStaff
         internal static string ActiveSkinId => _activeSkinId;
         internal static string? AssetDirectory => _assetDirectory;
         internal static int SkinGeneration => _skinGeneration;
+        internal static bool Studio254fLoaded => _studio254fLoaded;
+        internal static string? Studio254fUpdatedUtc => _studio254fUpdatedUtc;
 
         internal static JadeLoadedModelBundle? StaffModel
         {
@@ -229,6 +236,11 @@ namespace NRFWJadeStaff
                 _pendingGlaiveMesh = null;
                 _unitySkinDirty = false;
                 _unityVfxAttempted = false;
+                _baseB1Clip = null;
+                _baseB2Clip = null;
+                _baseB2124Clip = null;
+                _studio254fLoaded = false;
+                _studio254fUpdatedUtc = null;
                 MotionClips.Clear();
 
                 try
@@ -253,6 +265,7 @@ namespace NRFWJadeStaff
                     LoadAllMotionsLocked(_assetDirectory, _manifest);
                     JadeCombatClips.Prepare(MotionClips, _assetDirectory, localAppData, JadeStaffMod.Write);
                     LoadOptionalB1(_assetDirectory, localAppData, _manifest);
+                    CaptureBaseComboClipsLocked();
                     LoadStudioCombo(localAppData);
 
                     if (!StageSkinDataLocked(_activeSkinId))
@@ -282,6 +295,11 @@ namespace NRFWJadeStaff
                     _activeSkinManifest = null;
                     _pendingStaffMesh = null;
                     _pendingGlaiveMesh = null;
+                    _baseB1Clip = null;
+                    _baseB2Clip = null;
+                    _baseB2124Clip = null;
+                    _studio254fLoaded = false;
+                    _studio254fUpdatedUtc = null;
                     MotionClips.Clear();
                     JadeStaffMod.Write("WARN assets init degraded (" + e.GetType().Name + ": " + e.Message + "); falling back to template visuals");
                 }
@@ -350,6 +368,11 @@ namespace NRFWJadeStaff
                 _pendingGlaiveMesh = null;
                 _unitySkinDirty = false;
                 _unityVfxAttempted = false;
+                _baseB1Clip = null;
+                _baseB2Clip = null;
+                _baseB2124Clip = null;
+                _studio254fLoaded = false;
+                _studio254fUpdatedUtc = null;
                 MotionClips.Clear();
             }
         }
@@ -615,6 +638,118 @@ namespace NRFWJadeStaff
             return true;
         }
 
+        private static void CaptureBaseComboClipsLocked()
+        {
+            MotionClips.TryGetValue(JadeStaffPolicy.ClipJadeB1, out _baseB1Clip);
+            MotionClips.TryGetValue(JadeStaffPolicy.ClipJadeB2, out _baseB2Clip);
+            MotionClips.TryGetValue(JadeStaffPolicy.ClipJadeB2124, out _baseB2124Clip);
+        }
+
+        internal static DateTime TryGetStudio254fMaxWriteUtc()
+        {
+            try
+            {
+                string? localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                if (string.IsNullOrWhiteSpace(localAppData)) return DateTime.MinValue;
+                string folder = JadeStudioCombo.DirectoryFor(localAppData);
+                if (!Directory.Exists(folder)) return DateTime.MinValue;
+                DateTime maxUtc = DateTime.MinValue;
+                string[] files = { "combo.motion.json", "combo.retime.json", "bindings.json" };
+                for (int i = 0; i < files.Length; ++i)
+                {
+                    string p = Path.Combine(folder, files[i]);
+                    if (File.Exists(p))
+                    {
+                        DateTime wt = File.GetLastWriteTimeUtc(p);
+                        if (wt > maxUtc) maxUtc = wt;
+                    }
+                }
+                return maxUtc;
+            }
+            catch
+            {
+                return DateTime.MinValue;
+            }
+        }
+
+        internal static bool TryLoadStudioComboCandidate(
+            out JadeMotionClip[]? clips,
+            out string? updatedUtc,
+            out string? error)
+        {
+            clips = null;
+            updatedUtc = _studio254fUpdatedUtc;
+            error = null;
+
+            JadeMotionClip? b1;
+            JadeMotionClip? b2;
+            JadeMotionClip? b2124;
+            lock (Sync)
+            {
+                b1 = _baseB1Clip;
+                b2 = _baseB2Clip;
+                b2124 = _baseB2124Clip;
+            }
+
+            if (b1 == null || b2 == null || b2124 == null)
+            {
+                error = "base B1/B2/B2124 motion clips not loaded";
+                return false;
+            }
+
+            string? localAppData = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+            if (string.IsNullOrWhiteSpace(localAppData))
+            {
+                error = "LocalApplicationData unavailable";
+                return false;
+            }
+
+            string folder = JadeStudioCombo.DirectoryFor(localAppData);
+            if (!Directory.Exists(folder))
+            {
+                error = "Studio 254F export directory not found";
+                return false;
+            }
+
+            try
+            {
+                // Parse & validate full 4-clip Studio 254F bundle off-lock without touching live MotionClips yet.
+                var combo = JadeStudioCombo.Load(folder, b1, b2, b2124);
+                DateTime maxWrite = TryGetStudio254fMaxWriteUtc();
+                string stamp = maxWrite > DateTime.MinValue ? maxWrite.ToString("O") : DateTime.UtcNow.ToString("O");
+                clips = combo;
+                updatedUtc = stamp;
+                return true;
+            }
+            catch (Exception ex)
+            {
+                error = "Studio 254F reload failed: " + (ex is InvalidDataException ? ex.Message : ex.GetType().Name + ": " + ex.Message);
+                JadeStaffMod.Write("WARN " + error + " (preserving previous clips)");
+                return false;
+            }
+        }
+
+        internal static void CommitStudioComboClips(JadeMotionClip[] combo, string? updatedUtc)
+        {
+            if (combo == null || combo.Length == 0) return;
+            lock (Sync)
+            {
+                for (int i = 0; i < combo.Length; ++i)
+                    MotionClips[combo[i].ClipId] = combo[i];
+                _studio254fLoaded = true;
+                _studio254fUpdatedUtc = updatedUtc;
+            }
+            JadeStaffMod.Write("Studio combo 254F committed atomically: B1>B2>B2124_Spin>B2124_Kicks updatedUtc=" + (updatedUtc ?? "unknown"));
+        }
+
+        internal static bool ReloadStudioCombo(out string? updatedUtc, out string? error)
+        {
+            if (!TryLoadStudioComboCandidate(out var combo, out updatedUtc, out error) || combo == null)
+                return false;
+            CommitStudioComboClips(combo, updatedUtc);
+            return true;
+        }
+
         // Run during startup once the base clips are ready. Publish the pair only
         // after the native clamp is installed, so legacy assets remain usable on failure.
         internal static bool LoadStudioRun(HarmonyLib.Harmony harmony)
@@ -645,18 +780,23 @@ namespace NRFWJadeStaff
 
         private static void LoadStudioCombo(string? localAppData)
         {
+            MotionClips.Remove(JadeStaffPolicy.ClipJadeB2124Kicks);
             if (string.IsNullOrWhiteSpace(localAppData)) return;
             string folder = JadeStudioCombo.DirectoryFor(localAppData);
             if (!Directory.Exists(folder)) return;
+            if (_baseB1Clip == null || _baseB2Clip == null || _baseB2124Clip == null) return;
             try
             {
-                var combo = JadeStudioCombo.Load(folder, MotionClips[JadeStaffPolicy.ClipJadeB1],
-                    MotionClips[JadeStaffPolicy.ClipJadeB2], MotionClips[JadeStaffPolicy.ClipJadeB2124]);
+                var combo = JadeStudioCombo.Load(folder, _baseB1Clip, _baseB2Clip, _baseB2124Clip);
                 foreach (var clip in combo) MotionClips[clip.ClipId] = clip;
-                JadeStaffMod.Write("Studio combo 254F active: B1>B2>B2124, staff x7 > rightFoot > leftFoot");
+                _studio254fLoaded = true;
+                DateTime maxWrite = TryGetStudio254fMaxWriteUtc();
+                _studio254fUpdatedUtc = maxWrite > DateTime.MinValue ? maxWrite.ToString("O") : null;
+                JadeStaffMod.Write("Studio combo 254F active: B1>B2>B2124_Spin>B2124_Kicks, staff x7 > rightFoot > leftFoot");
             }
             catch (Exception ex)
             {
+                MotionClips.Remove(JadeStaffPolicy.ClipJadeB2124Kicks);
                 JadeStaffMod.Write("WARN Studio combo rejected, retaining base motions: " +
                     (ex is InvalidDataException ? ex.Message : ex.GetType().Name));
             }

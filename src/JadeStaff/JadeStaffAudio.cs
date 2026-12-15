@@ -117,6 +117,7 @@ namespace NRFWJadeStaff
         }
 
         private static volatile bool _enabled = JadeStaffPolicy.DefaultEnableCustomWwiseAudio;
+        private static volatile bool _b2ThrustAudio;
         private static bool _firstVoiceLogged;
         private static bool _firstVoiceEmptyLogged;
         private static bool _firstWeaponDlgLogged;
@@ -153,6 +154,12 @@ namespace NRFWJadeStaff
             new(17, WeaponChannel.MeleeAction, ActSwipeHorizontal, WeaponStaff, SpeedFast),
             new(28, WeaponChannel.MeleeAction, ActPolearmSpin, WeaponStaff, SpeedFast),
         };
+        private static readonly WeaponCue[] WeaponB2Thrust =
+        {
+            new(10, WeaponChannel.MeleeAction, ActThrust, WeaponStaff, SpeedFast),
+            new(17, WeaponChannel.MeleeAction, ActThrust, WeaponStaff, SpeedFast),
+            new(28, WeaponChannel.MeleeAction, ActThrust, WeaponStaff, SpeedFast),
+        };
 
         private static readonly VoiceCue[] VoiceB2124 =
         {
@@ -166,6 +173,29 @@ namespace NRFWJadeStaff
             new(62, WeaponChannel.MeleeAction, ActPolearmSpin, WeaponStaff, SpeedFast),
             new(74, WeaponChannel.MeleeSpecial, Sp2HLeapSpin, WeaponHalberd, SpeedFast),
             new(80, WeaponChannel.FireAndForget, FireKickFastHeavy, IsImpactClass: true),
+        };
+
+        // 4-stage Studio split: Stage 3 Spin plays only the 3 staff spins; Stage 4 Kicks owns vault + both kicks.
+        private static readonly VoiceCue[] VoiceB2124Spin =
+        {
+            new(26, VocAttackMedium, IsHeavy: false),
+        };
+        private static readonly WeaponCue[] WeaponB2124Spin =
+        {
+            new(27, WeaponChannel.MeleeAction, ActSwipeVertical, WeaponStaff, SpeedFast),
+            new(44, WeaponChannel.MeleeAction, ActSwipeHorizontal, WeaponStaff, SpeedFast),
+            new(60, WeaponChannel.MeleeAction, ActPolearmSpin, WeaponStaff, SpeedFast),
+        };
+
+        private static readonly VoiceCue[] VoiceB2124Kicks =
+        {
+            new(3, VocJumpUpMedium, IsHeavy: true),
+        };
+        private static readonly WeaponCue[] WeaponB2124Kicks =
+        {
+            new(3, WeaponChannel.MeleeSpecial, Sp2HLeapSpin, WeaponHalberd, SpeedFast),
+            // The Studio dispatcher expands FireKickFastHeavy to both rightFoot and leftFoot start frames.
+            new(6, WeaponChannel.FireAndForget, FireKickFastHeavy, IsImpactClass: true),
         };
 
         private static readonly VoiceCue[] VoiceChargeD2 =
@@ -283,6 +313,8 @@ namespace NRFWJadeStaff
 
         internal static bool IsEnabled => _enabled;
 
+        internal static void SetB2ThrustAudio(bool enabled) => _b2ThrustAudio = enabled;
+
         internal static void SetEnabled(bool enabled)
         {
             _enabled = enabled;
@@ -294,12 +326,14 @@ namespace NRFWJadeStaff
         {
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
+            _b2ThrustAudio = false;
         }
 
         internal static void Shutdown()
         {
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
+            _b2ThrustAudio = false;
             _voiceArgs4 = null;
             _weaponArgs3 = null;
             _firstVoiceLogged = false;
@@ -387,8 +421,13 @@ namespace NRFWJadeStaff
             if (curFrame <= prevFrame)
                 return;
 
-            bool Crossed(int frame) => prevFrame < frame && frame <= curFrame;
-            int Cue(int source) => studioTiming?.Studio?.CueFrames[source] ?? source;
+            bool Crossed(int frame) => frame >= 0 && prevFrame < frame && frame <= curFrame;
+            int Cue(int source)
+            {
+                var frames = studioTiming?.Studio?.CueFrames;
+                if (frames == null || frames.Length == 0) return source;
+                return source >= 0 && source < frames.Length ? frames[source] : -1;
+            }
 
             var state = GetOrCreateHeroState(hero.Pointer);
             if (state.CurrentActionGuid != actionGuid || state.CurrentReqId != reqId)
@@ -400,9 +439,10 @@ namespace NRFWJadeStaff
             }
 
             float now = Time.unscaledTime;
+            bool isStudioSplitB2124 = actionGuid == JadeStaffPolicy.ActionJadeB2124Guid && studioTiming?.Studio != null;
 
-            // 1. Voice cues (max 1 per action, except B2124 allows 2).
-            int maxVoices = actionGuid == JadeStaffPolicy.ActionJadeB2124Guid ? 2 : 1;
+            // 1. Voice cues (max 1 per action, except unsplit 3-stage fallback B2124 allows 2).
+            int maxVoices = (actionGuid == JadeStaffPolicy.ActionJadeB2124Guid && !isStudioSplitB2124) ? 2 : 1;
             if (state.VoiceCountInAction < maxVoices)
             {
                 if (actionGuid == JadeStaffPolicy.ActionJadeB2Guid)
@@ -424,7 +464,7 @@ namespace NRFWJadeStaff
                 }
                 else
                 {
-                    ReadOnlySpan<VoiceCue> voices = GetVoiceCuesForAction(actionGuid);
+                    ReadOnlySpan<VoiceCue> voices = GetVoiceCuesForAction(actionGuid, isStudioSplitB2124);
                     for (int i = 0; i < voices.Length && state.VoiceCountInAction < maxVoices; ++i)
                     {
                         var vc = voices[i];
@@ -435,7 +475,7 @@ namespace NRFWJadeStaff
             }
 
             // 2. Weapon / spatial cues.
-            ReadOnlySpan<WeaponCue> weapons = GetWeaponCuesForAction(actionGuid);
+            ReadOnlySpan<WeaponCue> weapons = GetWeaponCuesForAction(actionGuid, isStudioSplitB2124);
             for (int i = 0; i < weapons.Length; ++i)
             {
                 var wc = weapons[i];
@@ -894,11 +934,12 @@ namespace NRFWJadeStaff
             return state;
         }
 
-        private static ReadOnlySpan<VoiceCue> GetVoiceCuesForAction(long actionGuid) => actionGuid switch
+        private static ReadOnlySpan<VoiceCue> GetVoiceCuesForAction(long actionGuid, bool isStudioSplitB2124) => actionGuid switch
         {
             JadeStaffPolicy.ActionJadeB1Guid => VoiceB1,
             JadeStaffPolicy.ActionJadeB2Guid => VoiceB2,
-            JadeStaffPolicy.ActionJadeB2124Guid => VoiceB2124,
+            JadeStaffPolicy.ActionJadeB2124Guid => isStudioSplitB2124 ? VoiceB2124Spin : VoiceB2124,
+            JadeStaffPolicy.ActionJadeB2124KicksGuid => VoiceB2124Kicks,
             JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid => VoiceChargeD2,
             JadeStaffPolicy.ActionRunShadowKickGuid => VoiceShadowKick,
             JadeStaffPolicy.ActionRunFlowerGuid => VoiceSpinningBo,
@@ -912,11 +953,12 @@ namespace NRFWJadeStaff
             _ => ReadOnlySpan<VoiceCue>.Empty,
         };
 
-        private static ReadOnlySpan<WeaponCue> GetWeaponCuesForAction(long actionGuid) => actionGuid switch
+        private static ReadOnlySpan<WeaponCue> GetWeaponCuesForAction(long actionGuid, bool isStudioSplitB2124) => actionGuid switch
         {
             JadeStaffPolicy.ActionJadeB1Guid => WeaponB1,
-            JadeStaffPolicy.ActionJadeB2Guid => WeaponB2,
-            JadeStaffPolicy.ActionJadeB2124Guid => WeaponB2124,
+            JadeStaffPolicy.ActionJadeB2Guid => _b2ThrustAudio ? WeaponB2Thrust : WeaponB2,
+            JadeStaffPolicy.ActionJadeB2124Guid => isStudioSplitB2124 ? WeaponB2124Spin : WeaponB2124,
+            JadeStaffPolicy.ActionJadeB2124KicksGuid => WeaponB2124Kicks,
             JadeStaffPolicy.ActionChargeD2Guid => WeaponChargeD2,
             JadeStaffPolicy.ActionChargeEarlyGuid => WeaponEarlyRelease,
             JadeStaffPolicy.ActionRiposteGuid => WeaponRiposte,

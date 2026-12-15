@@ -21,24 +21,35 @@ namespace NRFWJadeStaff
 
     // The Studio take supplies a rigid staff transform. Telescope only the rendered
     // shaft, in action frames, so hit stop, speed changes and scrubbing stay in sync.
-    internal readonly record struct JadeStaffReach(long Action, float First, float End, int Handoff, int Total)
+    internal readonly record struct JadeStaffReach(long Action, float First, float End, int Handoff, int Total, bool HasFootHits = false)
     {
         internal static JadeStaffReach From(JadeActionTimingSpec? spec)
         {
             if (spec?.Studio == null) return default;
+            bool hasFootHits = false;
             int first = int.MaxValue, end = 0;
             foreach (var hit in spec.HitWindows)
             {
-                if (hit.Part != JadeHitPart.Staff) continue;
+                if (hit.Part != JadeHitPart.Staff)
+                {
+                    hasFootHits = true;
+                    continue;
+                }
                 first = Math.Min(first, hit.StartFrame);
                 end = Math.Max(end, hit.EndFrame + 1);
             }
-            return end == 0 ? default : new(spec.ActionGuid, first, end, spec.NextAttackStartFrame, spec.TotalFrames);
+            // Stage 4 Kicks has zero staff hits, yet owns the planted pole-vault handoff at F0..7
+            // and the mid-air fold at F7..14 -> 0.115x (feeding B1's fromFolded loop at F33).
+            if (spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid)
+                return new(spec.ActionGuid, 0, 0, spec.NextAttackStartFrame, spec.TotalFrames, HasFootHits: true);
+            return end == 0 ? default : new(spec.ActionGuid, first, end, spec.NextAttackStartFrame, spec.TotalFrames, hasFootHits);
         }
 
         // A live edit may lengthen a contact. Never shorten the full-reach interval.
         internal JadeStaffReach Include(float start, float stop) =>
-            this with { First = MathF.Min(First, start), End = MathF.Max(End, stop) };
+            Action == JadeStaffPolicy.ActionJadeB2124KicksGuid
+                ? this
+                : this with { First = MathF.Min(First, start), End = MathF.Max(End, stop) };
 
         private static float Ease(float frame, float from, float to)
         {
@@ -49,6 +60,14 @@ namespace NRFWJadeStaff
         internal WeaponPose6DoF Apply(WeaponPose6DoF pose, float frame, bool fromFolded = false)
         {
             if (Action == 0 || !pose.Visible) return pose;
+            if (Action == JadeStaffPolicy.ActionJadeB2124KicksGuid)
+            {
+                // Keep the pole planted at full 1.0x length across F0..7 (exact match with Stage 3 F90),
+                // fold as the first leg swings clear (F7..14 -> 0.115x), then recover cleanly F42..63.
+                if (frame <= 7f) return pose;
+                float kickCollapse = 0.885f * Ease(frame, 7f, 14f) * (1f - Ease(frame, Handoff + 9, Total));
+                return ApplyCollapse(pose, kickCollapse, -0.04f);
+            }
             // Guard interpolation on either side. Rapid consecutive hits stay fully extended.
             float ready = First - 2;
             float release = End + 1;
@@ -83,8 +102,9 @@ namespace NRFWJadeStaff
             }
             else if (finisher)
             {
-                // Keep the pole planted through the vault. Fold it as the first leg
-                // swings clear, then recover gradually after the second kick.
+                // In 4-stage split (HasFootHits == false), Stage 3 Spin recovers grounded at full 1.0x length.
+                if (!HasFootHits) return pose;
+                // Legacy 3-stage layout with foot hits: fold after the vault lift.
                 float lift = release + 6;
                 collapse = 0.885f * Ease(frame, lift, lift + 7) * (1 - Ease(frame, Handoff + 9, Total));
                 pivot = -0.04f;
@@ -98,6 +118,11 @@ namespace NRFWJadeStaff
                     * (1 - Ease(frame, Math.Max(Handoff, folded + 6), Total - 9));
                 if (opener) pivot = handoffPivot * (1 - Ease(frame, Handoff, Handoff + 6));
             }
+            return ApplyCollapse(pose, collapse, pivot);
+        }
+
+        private static WeaponPose6DoF ApplyCollapse(WeaponPose6DoF pose, float collapse, float pivot)
+        {
             if (collapse <= 0) return pose;
             var p = pose.LocalPosition;
             if (pivot != 0)

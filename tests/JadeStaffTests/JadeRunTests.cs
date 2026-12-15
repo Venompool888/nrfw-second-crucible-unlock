@@ -48,6 +48,8 @@ internal static class JadeRunTests
                   !kick.HitWindows[0].KnockDown, "one non-launching kick, even against a near target");
             check(kick.QueueStartFrame > 48 && kick.NextAttackStartFrame > 48 && kick.InterruptActionFrame > 48,
                 "no normal native queue while waiting for the second press");
+            check(kick.EarlyDodgeCancelFrame < 0 && follow.EarlyDodgeCancelFrame < 0,
+                "187F run kick and flower follow-up do not inherit normal-combo EarlyDodgeCancelFrame");
             check(kick.StaminaCost == 20 && follow.StaminaCost == 0 && follow.FocusCost == 0 &&
                   follow.ActionGuid != JadeStaffPolicy.ActionRuneSpinningBoGuid &&
                   JadeStaffPolicy.DefaultSpinningBoSpec.FocusCost == 40, "run extension pays no additional rune or stamina cost");

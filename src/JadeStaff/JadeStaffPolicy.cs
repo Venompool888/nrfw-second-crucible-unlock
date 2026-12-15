@@ -43,7 +43,17 @@ namespace NRFWJadeStaff
         double FallbackRootDeltaZ,
         double FallbackRootPeakY,
         JadeHitWindowSpec[] HitWindows,
-        JadeStudioTracks? Studio = null);
+        JadeStudioTracks? Studio = null,
+        int EarlyDodgeCancelFrame = -1);
+
+    internal readonly record struct JadeDefaultMovementSpec(
+        double RootMotionScale,
+        double RootMotionCrossfadeDuration,
+        bool DisableOptimalDistance,
+        double OptimalDistanceToTarget,
+        bool UseLinearRootMotionStretch,
+        double RotateToTargetAngularVelocity,
+        double DirectionControlAngularVelocity);
 
     internal enum RazorRangHoldOutcome
     {
@@ -181,7 +191,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.14";
+        internal const string Version = "0.1.0-t190.15";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -220,6 +230,7 @@ namespace NRFWJadeStaff
         internal const long ActionChargeEarlyGuid = unchecked((long)((GuidSubspaceBase + 0x001BUL) | 0xC000000000000000UL));
         internal const long ActionRiposteGuid = unchecked((long)((GuidSubspaceBase + 0x001CUL) | 0xC000000000000000UL));
         internal const long ActionRunFlowerGuid = unchecked((long)((GuidSubspaceBase + 0x001DUL) | 0xC000000000000000UL));
+        internal const long ActionJadeB2124KicksGuid = unchecked((long)((GuidSubspaceBase + 0x001EUL) | 0xC000000000000000UL));
 
         internal const long ActionRazorRang1Guid = unchecked((long)((GuidSubspaceBase + 0x0021UL) | 0xC000000000000000UL));
         internal const long ActionRazorRang2Guid = unchecked((long)((GuidSubspaceBase + 0x0022UL) | 0xC000000000000000UL));
@@ -239,6 +250,7 @@ namespace NRFWJadeStaff
             ActionJadeB1Guid,
             ActionJadeB2Guid,
             ActionJadeB2124Guid,
+            ActionJadeB2124KicksGuid,
             ActionRunShadowKickGuid,
             ActionRunFlowerGuid,
             ActionRollTripGuid,
@@ -273,6 +285,7 @@ namespace NRFWJadeStaff
             ActionJadeB1Guid,
             ActionJadeB2Guid,
             ActionJadeB2124Guid,
+            ActionJadeB2124KicksGuid,
             ActionRunShadowKickGuid,
             ActionRunFlowerGuid,
             ActionRollTripGuid,
@@ -310,6 +323,7 @@ namespace NRFWJadeStaff
         internal const string ClipJadeB1 = "jade_b1";
         internal const string ClipJadeB2 = "jade_b2";
         internal const string ClipJadeB2124 = "jade_b2124";
+        internal const string ClipJadeB2124Kicks = "jade_b2124_kicks";
         internal const string ClipRazorRang1 = "jade_razorrang_1";
         internal const string ClipRazorRang2 = "jade_razorrang_2";
         internal const string ClipRunShadowKick = "jade_run_shadow_kick";
@@ -344,6 +358,8 @@ namespace NRFWJadeStaff
         internal const long RightBladeColliderIdGuid = 4388869135888560572L;
         // Second native collider slot on the same armament. Only the foot curves use this box.
         internal const long FootColliderIdGuid = 2411375789850285290L;
+        // Third native QDB WeaponColliderID ("extendedBlade") used for per-hit thrust-tip collider overrides.
+        internal const long ThrustTipColliderIdGuid = 623318829370360859L;
         internal const long ThrowAxeProjectileTemplateGuid = 986322588293530617L;
         internal const long ThrowAxeViewDataGuid = 972739289946953892L;
         internal const long TemplateMeleeActionGuid = 2105226859076317425L;           // rune_doubleSlash 2H melee action
@@ -418,6 +434,9 @@ namespace NRFWJadeStaff
         internal const int ActionCostTypeSpecial = 11;
         internal const int ActionTypeMelee = 2;
         internal const int ActionTypeSpecial = 8;
+        internal const int ActionTypeDodge = 16;
+        internal const int ActionTypeQuickDodge = 32;
+        internal const int ActionTypeDodgeCancelMask = ActionTypeDodge | ActionTypeQuickDodge;
         internal const int ActionTypeEverything = -1;
         internal const int ActionArchetypeAoE = 1;
         internal const int ActionArchetypeCombo = 3;
@@ -525,9 +544,14 @@ namespace NRFWJadeStaff
         internal const int ChargeFullFrame = 36; // Additional 0.60 s on the hold action's clock.
         internal const double ChargeHoldMinActionSeconds = 0.15; // >= 0.15s continuous hold (~192.3ms at 0.78x B2 windup)
         internal const double ChargeWindupBaseTimeScale = 0.78; // 235.0ms wall-clock hold window prevents Gamepad light-tap misfires
-        internal const double ChargeWindupMaxTimeScale = 0.85; // cap B2 f0..f11 windup <= 0.85x even at max attack_speed_scale
+        internal const double ChargeWindupMaxTimeScale = 0.85; // cap non-Studio f0..f11 windup <= 0.85x even at max attack_speed_scale
         internal const double ChargeWindupMinTimeScale = 0.70;
-        internal const int ChargeD2IncrementalStaminaCost = 10; // B1 or B2 (18) + D2 delta (10) = 28 total stamina
+        internal const double StudioB1WindupBaseTimeScale = 1.15; // ~159ms wall-clock to F11 (immune to 60-110ms taps, crisp opener)
+        internal const double StudioB1WindupMaxTimeScale = 1.25; // ~147ms wall-clock floor even with high AttackSpeed gear
+        internal const double StudioB1WindupMinTimeScale = 0.85;
+        internal const int ChargeD2IncrementalStaminaCost = 12; // B1(12)+12=24 or B2(14)+12=26 total stamina
+        internal const double NormalComboStaminaRecoveryFreezeSeconds = 0.12; // Scimitar parity (0.10s) vs inherited 0.30s
+        internal const double ColliderExtendToOwnerRadiusMultiplier = 0.75; // Exact QDB Scimitar/chippedDaggers value
         internal const double DefaultCombatSpeedScale = 1.25;
         internal const double MinCombatSpeedScale = 0.70;
         internal const double MaxCombatSpeedScale = 1.75;
@@ -563,16 +587,48 @@ namespace NRFWJadeStaff
         internal static readonly JadeActionTimingSpec DefaultB1Spec = new(
             ClipId: ClipJadeB1, ActionGuid: ActionJadeB1Guid,
             TotalFrames: 87, StartupFrames: 14, ActiveFrames: 6, RecoveryFrames: 67,
-            QueueStartFrame: 12, NextAttackStartFrame: 29,
+            QueueStartFrame: 2, NextAttackStartFrame: 29,
             InterruptActionFrame: 30, InterruptMoveFrame: 34, InterruptAllFrame: 40,
             ProjectileSpawnFrame: -1, HoldBranchFrame: -1,
-            StaminaCost: 18, FocusCost: 0, FallbackRootDeltaZ: 0.54, FallbackRootPeakY: 0,
-            HitWindows: new[] { new JadeHitWindowSpec(14, 20, 0, -0.12, 15, 0.8, false, DamageVisualCrushLight) });
+            StaminaCost: 12, FocusCost: 0, FallbackRootDeltaZ: 0.54, FallbackRootPeakY: 0,
+            HitWindows: new[] { new JadeHitWindowSpec(14, 20, 0, -0.12, 15, 0.35, false, DamageVisualCrushLight) },
+            EarlyDodgeCancelFrame: 21);
 
         internal static bool SupportsChargeHold(long action) => action == ActionJadeB1Guid || action == ActionJadeB2Guid;
 
-        internal static long[] NormalComboActions(bool hasB1) => hasB1
-            ? new[] { ActionJadeB1Guid, ActionJadeB2Guid, ActionJadeB2124Guid }
+        internal static bool IsNormalComboActionGuid(long action) =>
+            action is ActionJadeB1Guid or ActionJadeB2Guid or ActionJadeB2124Guid or ActionJadeB2124KicksGuid;
+
+        // Clamp backward root motion by default ONLY on normal combo stages (eliminates B2 -0.100m & B2124 -0.526m backsteps).
+        // Never touches 187F running kick, ChargeHold, Parry, or RazorRang.
+        internal static bool DefaultClampBackwardRm(long action) => IsNormalComboActionGuid(action);
+
+        internal static bool TryGetDefaultMovementSpec(long actionGuid, out JadeDefaultMovementSpec spec)
+        {
+            switch (actionGuid)
+            {
+                case ActionJadeB1Guid:
+                    spec = new(1.25, 0.14, false, 1.25, true, 660.0, 270.0);
+                    return true;
+                case ActionJadeB2Guid:
+                    spec = new(1.30, 0.14, false, 1.25, true, 600.0, 270.0);
+                    return true;
+                case ActionJadeB2124Guid:
+                    spec = new(1.25, 0.14, false, 1.25, true, 600.0, 270.0);
+                    return true;
+                case ActionJadeB2124KicksGuid:
+                    spec = new(1.25, 0.14, false, 1.35, true, 600.0, 270.0);
+                    return true;
+                default:
+                    spec = default;
+                    return false;
+            }
+        }
+
+        internal static long[] NormalComboActions(bool hasB1, bool hasKicks = false) => hasB1
+            ? (hasKicks
+                ? new[] { ActionJadeB1Guid, ActionJadeB2Guid, ActionJadeB2124Guid, ActionJadeB2124KicksGuid }
+                : new[] { ActionJadeB1Guid, ActionJadeB2Guid, ActionJadeB2124Guid })
             : new[] { ActionJadeB2Guid, ActionJadeB2124Guid };
 
         internal static bool TryResolveB1(JadeMotionClip? clip, JadeMotionClip? b2, out JadeActionTimingSpec spec)
@@ -602,23 +658,24 @@ namespace NRFWJadeStaff
             StartupFrames: 12,
             ActiveFrames: 30,
             RecoveryFrames: 54,
-            QueueStartFrame: 18,
+            QueueStartFrame: 2,
             NextAttackStartFrame: 42,
             InterruptActionFrame: 43,
             InterruptMoveFrame: 49,
             InterruptAllFrame: 56,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
-            StaminaCost: 18,
+            StaminaCost: 14,
             FocusCost: 0,
             FallbackRootDeltaZ: 0.84,
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(12, 16, 0, -0.42, 10.0, 0.75, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(18, 26, 1, -0.40, 13.0, 0.85, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(30, 39, 2, -0.10, 22.0, 1.10, false, DamageVisualCrushHeavy),
-            });
+                new JadeHitWindowSpec(12, 16, 0, -0.42, 10.0, 0.32, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(18, 26, 1, -0.40, 13.0, 0.35, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(30, 39, 2, -0.10, 22.0, 0.45, false, DamageVisualCrushHeavy),
+            },
+            EarlyDodgeCancelFrame: 27);
 
         internal static readonly JadeActionTimingSpec DefaultB2124Spec = new(
             ClipId: ClipJadeB2124,
@@ -627,24 +684,51 @@ namespace NRFWJadeStaff
             StartupFrames: 30,
             ActiveFrames: 56,
             RecoveryFrames: 50,
-            QueueStartFrame: 90,
+            QueueStartFrame: 2,
             NextAttackStartFrame: 96,
             InterruptActionFrame: 96,
             InterruptMoveFrame: 102,
             InterruptAllFrame: 108,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
-            StaminaCost: 24,
+            StaminaCost: 18,
             FocusCost: 0,
             FallbackRootDeltaZ: 3.05,
             FallbackRootPeakY: 1.01,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(30, 36, 0, -0.45, 14.0, 0.90, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(46, 53, 1, -0.38, 18.0, 1.00, false, DamageVisualCrushHeavy),
-                new JadeHitWindowSpec(64, 70, 2, -0.32, 20.0, 1.05, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(30, 36, 0, -0.45, 14.0, 0.35, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(46, 53, 1, -0.38, 18.0, 0.38, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(64, 70, 2, -0.32, 20.0, 0.42, false, DamageVisualCrushLight),
                 new JadeHitWindowSpec(81, 86, 3,  0.15, 38.0, 1.45, true,  DamageVisualCrushHeavy),
-            });
+            },
+            EarlyDodgeCancelFrame: 71);
+
+        // Stage 4 of the 254F Studio normal combo (pole-vault rightFoot + leftFoot knockdown finisher, F191..254).
+        internal static readonly JadeActionTimingSpec DefaultB2124KicksSpec = new(
+            ClipId: ClipJadeB2124Kicks,
+            ActionGuid: ActionJadeB2124KicksGuid,
+            TotalFrames: 63,
+            StartupFrames: 6,
+            ActiveFrames: 27,
+            RecoveryFrames: 30,
+            QueueStartFrame: 2,
+            NextAttackStartFrame: 33,
+            InterruptActionFrame: 34,
+            InterruptMoveFrame: 39,
+            InterruptAllFrame: 45,
+            ProjectileSpawnFrame: -1,
+            HoldBranchFrame: -1,
+            StaminaCost: 16,
+            FocusCost: 0,
+            FallbackRootDeltaZ: 1.50,
+            FallbackRootPeakY: 0.95,
+            HitWindows: new[]
+            {
+                new JadeHitWindowSpec(6,  15, 0, -0.55, 20.0, 0.40, false, DamageVisualCrushLight, JadeHitPart.RightFoot),
+                new JadeHitWindowSpec(20, 32, 1, -0.30, 38.0, 1.45, true,  DamageVisualCrushHeavy, JadeHitPart.LeftFoot),
+            },
+            EarlyDodgeCancelFrame: 33);
 
         internal static readonly JadeActionTimingSpec DefaultRazorRang1Spec = new(
             ClipId: ClipRazorRang1,
@@ -984,6 +1068,9 @@ namespace NRFWJadeStaff
                 case ActionJadeB2124Guid:
                     clipId = ClipJadeB2124;
                     return true;
+                case ActionJadeB2124KicksGuid:
+                    clipId = ClipJadeB2124Kicks;
+                    return true;
                 case ActionRunShadowKickGuid:
                     clipId = ClipRunShadowKick;
                     return true;
@@ -1068,7 +1155,12 @@ namespace NRFWJadeStaff
                     new JadeTimeScaleRegionSpec(20, 39, 1.28, FPEasingInOutSine, 2, FPEasingInOutSine, 2),
                     new JadeTimeScaleRegionSpec(40, 87, 1.48, FPEasingOutQuad, 3, FPEasingLinear, 0),
                 },
-                SteeringWindows: new[] { new JadeSteeringWindowSpec(0, 11, 1.15), new JadeSteeringWindowSpec(24, 29, 0.55) }),
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 13, 1.25),
+                    new JadeSteeringWindowSpec(14, 21, 0.70),
+                    new JadeSteeringWindowSpec(22, 29, 0.85),
+                }),
             ActionJadeB2Guid => new(
                 1.38, 1.05, 2, IsChargedAttack: false, ActionArchetypeCombo,
                 TimeScaleRegions: new[]
@@ -1081,10 +1173,9 @@ namespace NRFWJadeStaff
                 },
                 SteeringWindows: new[]
                 {
-                    new JadeSteeringWindowSpec(0, 10, 1.20),
-                    new JadeSteeringWindowSpec(17, 18, 0.55),
-                    new JadeSteeringWindowSpec(27, 29, 0.85),
-                    new JadeSteeringWindowSpec(40, 42, 0.65),
+                    new JadeSteeringWindowSpec(0, 12, 1.25),
+                    new JadeSteeringWindowSpec(13, 29, 0.85),
+                    new JadeSteeringWindowSpec(30, 42, 0.80),
                 }),
             ActionJadeB2124Guid => new(
                 1.36, 1.30, 3, IsChargedAttack: false, ActionArchetypeCombo,
@@ -1098,10 +1189,24 @@ namespace NRFWJadeStaff
                 },
                 SteeringWindows: new[]
                 {
-                    new JadeSteeringWindowSpec(0, 22, 1.10),
-                    new JadeSteeringWindowSpec(38, 44, 0.75),
-                    new JadeSteeringWindowSpec(55, 62, 0.70),
-                    new JadeSteeringWindowSpec(71, 74, 0.45),
+                    new JadeSteeringWindowSpec(0, 29, 1.20),
+                    new JadeSteeringWindowSpec(30, 54, 0.85),
+                    new JadeSteeringWindowSpec(55, 72, 0.85),
+                    new JadeSteeringWindowSpec(73, 90, 0.65),
+                }),
+            ActionJadeB2124KicksGuid => new(
+                1.30, 1.35, 3, IsChargedAttack: false, ActionArchetypeCombo,
+                TimeScaleRegions: new[]
+                {
+                    new JadeTimeScaleRegionSpec(0, 6, 1.25, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(6, 20, 1.30, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(20, 33, 1.20, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(33, 63, 1.35, FPEasingLinear, 0, FPEasingInOutSine, 6),
+                },
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 16, 1.10),
+                    new JadeSteeringWindowSpec(17, 33, 0.85),
                 }),
             ActionChargeHoldGuid => new(1, 0, 0, false, ActionArchetypeUtility, UseWeaponCollider: false),
             ActionRiposteGuid => new(1.30, 1.0, 3, false, ActionArchetypeCombo,
@@ -1556,6 +1661,18 @@ namespace NRFWJadeStaff
             cancelMove = Math.Clamp(Math.Max(cancelMove, cancelAction), startup + 1, total - 1);
             cancelAll = Math.Clamp(Math.Max(cancelAll, cancelMove), startup + 1, total - 1);
             queueStart = Math.Clamp(Math.Min(queueStart, nextAtk), 1, total - 1);
+            int earlyDodge = fallback.EarlyDodgeCancelFrame;
+            if (earlyDodge > 0)
+            {
+                int minDodge = hitWindows.Length > 0 ? hitWindows[0].EndFrame + 1 : startup + 1;
+                earlyDodge = Math.Clamp(Math.Max(earlyDodge, minDodge), 1, cancelAction);
+                // Guard against landing inside an overridden hit window on custom .jmotion clips.
+                for (int i = 0; i < hitWindows.Length; ++i)
+                {
+                    if (earlyDodge >= hitWindows[i].StartFrame && earlyDodge <= hitWindows[i].EndFrame)
+                        earlyDodge = Math.Min(cancelAction, hitWindows[i].EndFrame + 1);
+                }
+            }
 
             return fallback with
             {
@@ -1571,6 +1688,7 @@ namespace NRFWJadeStaff
                 ProjectileSpawnFrame = projSpawn >= 0 ? Math.Clamp(projSpawn, 1, total - 2) : -1,
                 HoldBranchFrame = holdBranch >= 0 ? Math.Clamp(holdBranch, 2, total - 2) : -1,
                 HitWindows = hitWindows,
+                EarlyDodgeCancelFrame = earlyDodge,
             };
         }
 

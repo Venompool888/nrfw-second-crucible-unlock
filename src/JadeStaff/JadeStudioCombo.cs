@@ -7,66 +7,106 @@ using System.Text.Json;
 
 namespace NRFWJadeStaff
 {
-    // Import one complete, already retimed, 60 Hz Studio take. Only the two interrupted
-    // actions need recovery samples from the standalone clips. Never publish a partial take.
+    // Import one complete, already retimed, 60 Hz Studio take and split it into 4 controllable
+    // taps: B1 (1 hit) -> B2 (3 hits) -> B2124_Spin (3 spins + grounded tail) -> B2124_Kicks
+    // (pole-vault right + left foot knockdown finisher). Never publish a partial take.
     internal static class JadeStudioCombo
     {
         private const int Last = 254;
         private const int SourceLast = 206;
+        private const int SpinRecoveryTailFrames = 28;
         private const double Epsilon = 1e-6;
         internal const double FootHalfLength = 0.191;
 
-        // Absolute Studio frame (exclusive) and elapsed 60 Hz ticks at neutral speed.
-        // Keep the action clock shared by pose, root motion, reach, hit windows and cues.
-        private static readonly (int End, int Ticks)[] Opener = { (11, 11), (24, 10), (47, 10) };
-        private static readonly (int End, int Ticks)[] Flurry = { (58, 11), (63, 3), (71, 10), (83, 10), (101, 12) };
-        private static readonly (int End, int Ticks)[] Finish =
+        private readonly record struct CadenceSpan(int EndAbs, double Rate);
+
+        // Smooth Moon Studios pacing curves: contiguous accelerated regions use zero internal EaseIn/EaseOut
+        // because QuantumTimeScaleRegion eases against 1.00x (never between adjacent BaseLines), avoiding V-notch
+        // speed stutters at seams and handoffs. Only the unqueued recovery tail eases smoothly out to 1.00x idle.
+        private static readonly CadenceSpan[] Opener =
         {
-            (123, 19), (143, 11), // load, then drive through the first arc (peak F137)
-            (166, 17), (186, 10), // carry the middle contact into the second burst (peak F185)
-            (200, 11), (218, 14), // 195F take: brief plant, then two seven-tick kicks
+            new(11, JadeStaffPolicy.StudioB1WindupBaseTimeScale),
+            new(22, 1.45),
+            new(47, 1.55),
         };
+        private const double OpenerTailRate = 1.30;
+
+        // Chained B2 removes the <= 1.0x brake so B1 -> B2 flows without hitching.
+        private static readonly CadenceSpan[] Flurry =
+        {
+            new(63, 1.30),
+            new(81, 1.35),
+            new(101, 1.50),
+        };
+        private const double FlurryTailRate = 1.35;
+
+        // Stage 3 (3 staff spins, F101..191) accelerates cleanly into spin 1 and plants smoothly for Kicks.
+        private static readonly CadenceSpan[] Spin =
+        {
+            new(130, 1.75),
+            new(157, 1.60),
+            new(191, 1.70),
+        };
+        private const double SpinTailRate = 1.40;
+
+        // Stage 4 (pole-vault rightFoot + leftFoot knockdown finisher, F191..224 + 30F recovery tail).
+        private static readonly CadenceSpan[] Kicks =
+        {
+            new(197, 1.25),
+            new(211, 1.30),
+            new(224, 1.20),
+        };
+        private const double KicksTailRate = 1.35;
 
         internal static JadeTimeScaleRegionSpec[] ApplyCadence(JadeActionTimingSpec spec, JadeTimeScaleRegionSpec[] speed)
         {
             if (spec.Studio is not { UseComboCadence: true } studio || speed.Length == 0) return speed;
-            var spans = spec.ActionGuid switch
+            (CadenceSpan[] spans, double tailRate) = spec.ActionGuid switch
             {
-                JadeStaffPolicy.ActionJadeB1Guid => Opener,
-                JadeStaffPolicy.ActionJadeB2Guid => Flurry,
-                JadeStaffPolicy.ActionJadeB2124Guid => Finish,
+                JadeStaffPolicy.ActionJadeB1Guid => (Opener, OpenerTailRate),
+                JadeStaffPolicy.ActionJadeB2Guid => (Flurry, FlurryTailRate),
+                JadeStaffPolicy.ActionJadeB2124Guid => (Spin, SpinTailRate),
+                JadeStaffPolicy.ActionJadeB2124KicksGuid => (Kicks, KicksTailRate),
                 _ => throw new InvalidOperationException("Unknown Studio combo action"),
             };
-            // A speed override may split off the charge decision. The last region carries
-            // the effective multiplier, and the first eleven frames must stay at most 1x.
+
+            // The last region carries the effective multiplier (user config * Hero AttackSpeed * live tuning).
             double multiplier = speed[^1].BaseLine;
             var result = new JadeTimeScaleRegionSpec[spans.Length + 1];
             int start = 0;
             for (int i = 0; i < spans.Length; i++)
             {
-                int end = spans[i].End - studio.Start;
-                double rate = multiplier * (end - start) / spans[i].Ticks;
-                if (i == 0 && JadeStaffPolicy.SupportsChargeHold(spec.ActionGuid))
-                    rate = Math.Min(speed[0].BaseLine, 1);
-                result[i] = Region(start, end, Math.Clamp(rate, 0.30, 3.50));
+                int end = Math.Clamp(spans[i].EndAbs - studio.Start, start + 1, spec.TotalFrames);
+                double rate = multiplier * spans[i].Rate;
+                // Protect B1's F0..11 hold-to-charge window without braking chained B2 taps.
+                if (i == 0 && spec.ActionGuid == JadeStaffPolicy.ActionJadeB1Guid)
+                    rate = Math.Clamp(rate, JadeStaffPolicy.StudioB1WindupMinTimeScale, JadeStaffPolicy.StudioB1WindupMaxTimeScale);
+                else
+                    rate = Math.Clamp(rate, 0.30, 3.50);
+                result[i] = Region(start, end, rate, easeOutFrames: 0);
                 start = end;
             }
-            // Unqueued taps and the loop/release tail keep their original speed.
-            result[^1] = Region(start, spec.TotalFrames, multiplier);
+
+            // Unqueued recovery tail eases smoothly out to 1.00x idle at spec.TotalFrames.
+            result[^1] = Region(start, spec.TotalFrames, Math.Clamp(multiplier * tailRate, 0.30, 3.50), easeOutFrames: 6);
             return result;
 
-            static JadeTimeScaleRegionSpec Region(int from, int to, double rate) =>
-                new(from, to, rate, JadeStaffPolicy.FPEasingLinear, 0, JadeStaffPolicy.FPEasingLinear, 0);
+            static JadeTimeScaleRegionSpec Region(int from, int to, double rate, int easeOutFrames)
+            {
+                int len = Math.Max(1, to - from);
+                int eout = Math.Clamp(easeOutFrames, 0, len / 2);
+                int outMode = eout > 0 ? JadeStaffPolicy.FPEasingInOutSine : JadeStaffPolicy.FPEasingLinear;
+                return new(from, to, rate, JadeStaffPolicy.FPEasingLinear, 0, outMode, eout);
+            }
         }
 
-        // Observe the verified action clock. Times are elapsed milliseconds from the
-        // first B1 sample, including input delays and hitstop. Never infer damage or
-        // completion from an action id change. Limit output per hero and world.
+        // Observe the verified action clock across the 4-stage Studio chain. Times are elapsed
+        // milliseconds from the first B1 sample, including input delays and hitstop.
         internal sealed class CadenceTrace
         {
             private long previous, startMs;
             private int reports, firstTick, lastPose;
-            private long second, third, plant, kicks, recovery;
+            private long second, third, fourth, recovery;
             internal bool Finished => reports >= 6;
 
             internal string? Observe(long action, long timeRaw, int tick, long nowMs)
@@ -75,35 +115,40 @@ namespace NRFWJadeStaff
                 string? result = null;
                 if (action != previous)
                 {
-                    if (previous == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0)
+                    if ((previous == JadeStaffPolicy.ActionJadeB2124KicksGuid && fourth >= 0) ||
+                        (previous == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0 && action != JadeStaffPolicy.ActionJadeB2124KicksGuid))
                     {
                         reports++;
                         string next = action == JadeStaffPolicy.ActionJadeB1Guid ? "B1" : action == 0 ? "idle" : "other";
-                        result = $"Studio cadence observed ms from B1: B2={second} B2124={third} F186={plant} F200={kicks} F224={recovery}" +
+                        result = $"Studio cadence observed ms from B1: B2={second} Spin={third} Kicks={fourth} F224={recovery}" +
                             $" exit={nowMs - startMs} next={next} lastPose={lastPose} simTicks={tick - firstTick}";
                     }
                     if (action == JadeStaffPolicy.ActionJadeB1Guid)
                     {
                         startMs = nowMs;
                         firstTick = tick;
-                        second = third = plant = kicks = recovery = -1;
+                        second = third = fourth = recovery = -1;
+                        lastPose = 0;
                     }
                     else if (action == JadeStaffPolicy.ActionJadeB2Guid && previous == JadeStaffPolicy.ActionJadeB1Guid)
                         second = nowMs - startMs;
                     else if (action == JadeStaffPolicy.ActionJadeB2124Guid && previous == JadeStaffPolicy.ActionJadeB2Guid && second >= 0)
                         third = nowMs - startMs;
+                    else if (action == JadeStaffPolicy.ActionJadeB2124KicksGuid && previous == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0)
+                        fourth = nowMs - startMs;
                     else
-                        second = third = -1;
+                        second = third = fourth = -1;
                     previous = action;
                 }
 
                 if (action == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0)
                 {
-                    // The final clip starts at source F101. Keep the last actual
-                    // pose even if a fast handoff skips the exact F224 sample.
-                    lastPose = 101 + (int)Math.Floor((timeRaw + 0.5) * JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
-                    if (lastPose >= 186 && plant < 0) plant = nowMs - startMs;
-                    if (lastPose >= 200 && kicks < 0) kicks = nowMs - startMs;
+                    int localFrame = (int)Math.Floor((timeRaw + 0.5) * JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
+                    lastPose = 101 + Math.Min(localFrame, 90);
+                }
+                else if (action == JadeStaffPolicy.ActionJadeB2124KicksGuid && fourth >= 0)
+                {
+                    lastPose = 191 + (int)Math.Floor((timeRaw + 0.5) * JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
                     if (lastPose >= 224 && recovery < 0) recovery = nowMs - startMs;
                 }
                 return result;
@@ -137,7 +182,13 @@ namespace NRFWJadeStaff
             JadeMotionClip b1, JadeMotionClip b2, JadeMotionClip finisher)
         {
             var templates = new[] { b1, b2, finisher };
-            var defaults = new[] { JadeStaffPolicy.DefaultB1Spec, JadeStaffPolicy.DefaultB2Spec, JadeStaffPolicy.DefaultB2124Spec };
+            var defaults = new[]
+            {
+                JadeStaffPolicy.DefaultB1Spec,
+                JadeStaffPolicy.DefaultB2Spec,
+                JadeStaffPolicy.DefaultB2124Spec,
+                JadeStaffPolicy.DefaultB2124KicksSpec,
+            };
             for (int i = 0; i < 3; i++)
             {
                 var c = templates[i];
@@ -162,13 +213,30 @@ namespace NRFWJadeStaff
             Require(staff.GetProperty("bone").GetString() == "Root", "Studio staff space");
             var pos = Samples(staff, "positions", 3);
             var rot = Samples(staff, "rotations", 4);
-            var result = new JadeMotionClip[3];
-            for (int a = 0; a < 3; a++)
+
+            var result = new JadeMotionClip[4];
+            for (int a = 0; a < 4; a++)
             {
                 int start = map.Cuts[a], length = map.Cuts[a + 1] - start;
-                var src = templates[a];
-                int pivot = map.SourceCuts[a + 1] - map.SourceCuts[a];
-                int count = length + src.FrameCount - pivot;
+                int count;
+                if (a < 2)
+                {
+                    var src = templates[a];
+                    int pivot = map.SourceCuts[a + 1] - map.SourceCuts[a];
+                    count = length + src.FrameCount - pivot;
+                }
+                else if (a == 2)
+                {
+                    // Stage 3 (Spin) ends at F191 (pole planted) and appends a 28F grounded recovery tail
+                    // back into Studio's own neutral idle (F226..254) for unqueued taps.
+                    count = length + SpinRecoveryTailFrames + 1;
+                }
+                else
+                {
+                    // Stage 4 (Kicks) runs F191..254 directly; F224..254 is its built-in 30F recovery tail.
+                    count = length + 1;
+                }
+
                 var hips = new Vec3[count];
                 var roots = new Vec3[count];
                 var bones = new Quat[count * names.Length];
@@ -183,27 +251,50 @@ namespace NRFWJadeStaff
                         bones[i * names.Length + j] = Rotation(joints[j], f);
                 }
 
-                // A queued action takes over at length. Only an unqueued tap sees this tail.
-                for (int i = length + 1; i < count; i++)
+                // A queued action takes over at length. Only an unqueued tap sees the tail.
+                if (a < 2)
                 {
-                    int k = pivot + i - length;
-                    float t = Math.Min(1f, (i - length) / 8f);
-                    t = t * t * (3 - 2 * t);
-                    var p = src.RootPosition[k];
-                    var o = src.RootPosition[pivot];
-                    var end = roots[length];
-                    roots[i] = new(end.X + p.X - o.X, end.Y + p.Y - o.Y, end.Z + p.Z - o.Z);
-                    hips[i] = Vec3.Lerp(hips[length], src.HipsLocalPosition[k], t);
-                    weapon[i] = WeaponPose6DoF.Lerp(weapon[length], src.WeaponTrack[k], t);
-                    for (int j = 0; j < names.Length; j++)
-                        bones[i * names.Length + j] = Quat.Slerp(bones[length * names.Length + j], src.BoneLocalRotations[k * names.Length + j], t);
+                    var src = templates[a];
+                    int pivot = map.SourceCuts[a + 1] - map.SourceCuts[a];
+                    for (int i = length + 1; i < count; i++)
+                    {
+                        int k = pivot + i - length;
+                        float t = Math.Min(1f, (i - length) / 8f);
+                        t = t * t * (3 - 2 * t);
+                        var p = src.RootPosition[k];
+                        var o = src.RootPosition[pivot];
+                        var end = roots[length];
+                        roots[i] = new(end.X + p.X - o.X, end.Y + p.Y - o.Y, end.Z + p.Z - o.Z);
+                        hips[i] = Vec3.Lerp(hips[length], src.HipsLocalPosition[k], t);
+                        weapon[i] = WeaponPose6DoF.Lerp(weapon[length], src.WeaponTrack[k], t);
+                        for (int j = 0; j < names.Length; j++)
+                            bones[i * names.Length + j] = Quat.Slerp(bones[length * names.Length + j], src.BoneLocalRotations[k * names.Length + j], t);
+                    }
+                }
+                else if (a == 2)
+                {
+                    int tailSourceStart = Last - SpinRecoveryTailFrames;
+                    var plantedRoot = roots[length];
+                    for (int i = length + 1; i < count; i++)
+                    {
+                        int step = i - length;
+                        int k = Math.Min(Last, tailSourceStart + step);
+                        float t = Math.Min(1f, step / 12f);
+                        t = t * t * (3 - 2 * t);
+                        roots[i] = plantedRoot; // Flat grounded recovery (zero drift / zero backward RM).
+                        hips[i] = Vec3.Lerp(hips[length], Position(hip, k), t);
+                        var targetStaff = new WeaponPose6DoF(Position(pos, k), Rotation(rot, k), Vec3.One, true);
+                        weapon[i] = WeaponPose6DoF.Lerp(weapon[length], targetStaff, t);
+                        for (int j = 0; j < names.Length; j++)
+                            bones[i * names.Length + j] = Quat.Slerp(bones[length * names.Length + j], Rotation(joints[j], k), t);
+                    }
                 }
 
-                WeaponPose6DoF[] Foot(string side) => a == 2
+                WeaponPose6DoF[] Foot(string side) => a == 3
                     ? FootTrack(rig, side, names, hips, bones) : Array.Empty<WeaponPose6DoF>();
                 result[a] = new JadeMotionClip
                 {
-                    ClipId = src.ClipId, FrameCount = count, BoneNames = names, HipsLocalPosition = hips,
+                    ClipId = defaults[a].ClipId, FrameCount = count, BoneNames = names, HipsLocalPosition = hips,
                     RootPosition = roots, RootYawDeg = new float[count], BoneLocalRotations = bones, WeaponTrack = weapon,
                     StudioTiming = map.Spec(a, defaults[a], count - 1, Foot("R"), Foot("L")),
                 };
@@ -327,17 +418,25 @@ namespace NRFWJadeStaff
                     Require(hits[i].First <= hits[i].Last && (i == 0 || hits[i-1].Last < hits[i].First), "Studio hit order");
                 }
 
-                // F94 is a pose boundary inside a live strike. Keep F94..100 on B2 so one
-                // target cannot be damaged twice by the same swing across two action requests.
-                Cuts = new[] { 0, (int)Math.Round(Project(29)), Math.Max((int)Math.Round(Project(71)), hits[3].Last + 1), Last };
-                // A different Studio export may still be 254F. Never impose these accents
-                // or queue changes on a differently authored layout, even for just one action.
-                useComboCadence = Cuts[1] == 47 && Cuts[2] == 101 && hits.SequenceEqual(new[]
+                // F94 is a pose boundary inside a live strike; F190 is the last inclusive frame of Spin 3.
+                // Cut strictly after hits[3].Last (F101) and hits[6].Last (F191) so no swing spans two actions.
+                Cuts = new[]
+                {
+                    0,
+                    (int)Math.Round(Project(29)),
+                    Math.Max((int)Math.Round(Project(71)), hits[3].Last + 1),
+                    hits[6].Last + 1,
+                    Last,
+                };
+                // A different Studio export may still be 254F. Never impose these cadence curves
+                // on a differently authored layout, even for just one action.
+                useComboCadence = Cuts[1] == 47 && Cuts[2] == 101 && Cuts[3] == 191 && hits.SequenceEqual(new[]
                 {
                     (22, 35), (63, 69), (71, 80), (83, 100), (130, 146), (157, 166), (176, 190), (197, 206), (211, 223)
                 });
                 Require(hits[0].First > JadeStaffPolicy.ChargeHoldBranchFrame && hits[0].Last < Cuts[1] &&
                     hits[1].First - Cuts[1] > JadeStaffPolicy.ChargeHoldBranchFrame && hits[4].First > Cuts[2] &&
+                    hits[6].Last < Cuts[3] && hits[7].First > Cuts[3] &&
                     hits[^1].Last + 14 < Last, "Studio handoff");
             }
 
@@ -353,41 +452,90 @@ namespace NRFWJadeStaff
             internal JadeActionTimingSpec Spec(int a, JadeActionTimingSpec basis, int total,
                 WeaponPose6DoF[] right, WeaponPose6DoF[] left)
             {
-                int start = Cuts[a], length = Cuts[a+1] - start;
-                int Local(int source) => Math.Max(0, (int)Math.Round(Project(SourceCuts[a] + source)) - start);
-                var steering = JadeStaffPolicy.GetMoveFeelSpec(basis.ActionGuid).SteeringWindows!
-                    .Select(w => new JadeSteeringWindowSpec(Local(w.StartFrame), Local(w.EndFrame), w.PeakMultiplier)).ToArray();
-                var cues = Enumerable.Range(0, SourceCuts[a+1] - SourceCuts[a] + 1).Select(Local).ToArray();
+                int start = Cuts[a], length = Cuts[a + 1] - start;
+                int Local(int source) => Math.Max(0, (int)Math.Round(Project(SourceCuts[Math.Min(a, 2)] + source)) - start);
 
-                var windows = new JadeHitWindowSpec[a == 0 ? 1 : a == 1 ? 3 : 5];
-                for (int i = 0; i < windows.Length; i++)
+                int[] cues = a == 3
+                    ? Enumerable.Range(0, length + 1).ToArray()
+                    : Enumerable.Range(0, SourceCuts[a + 1] - SourceCuts[a] + 1)
+                        .Select(s => Math.Clamp(Local(s), 0, length))
+                        .ToArray();
+
+                int hitCount = a == 0 ? 1 : a == 1 ? 3 : a == 2 ? 3 : 2;
+                int hitOffset = a == 0 ? 0 : a == 1 ? 1 : a == 2 ? 4 : 7;
+                var windows = new JadeHitWindowSpec[hitCount];
+                for (int i = 0; i < hitCount; i++)
                 {
-                    int index = (a == 0 ? 0 : a == 1 ? 1 : 4) + i;
+                    int index = hitOffset + i;
                     var hit = basis.HitWindows[Math.Min(i, basis.HitWindows.Length - 1)];
-                    // Split the original 1.15x ender across both contacts. Only the last kick launches.
-                    if (index == 7)
-                        hit = basis.HitWindows[2] with { Part = JadeHitPart.RightFoot, DamageCompoundingMod = -0.55 };
-                    if (index == 8)
-                        hit = hit with { Part = JadeHitPart.LeftFoot, DamageCompoundingMod = -0.30 };
-                    windows[i] = hit with { SubDamageId = i, StartFrame = hits[index].First - start, EndFrame = hits[index].Last - start };
+                    windows[i] = hit with
+                    {
+                        SubDamageId = i,
+                        StartFrame = hits[index].First - start,
+                        EndFrame = hits[index].Last - start,
+                    };
                 }
 
                 int first = windows[0].StartFrame, recovery = windows[^1].EndFrame + 1;
-                int next = a == 2 ? Math.Max(recovery, Local(basis.NextAttackStartFrame)) : length;
-                int cancel = a == 2 ? next : next + 1;
-                int queue = Local(basis.QueueStartFrame);
-                if (useComboCadence)
-                    queue = Math.Min(queue, a == 2 ? windows[3].EndFrame : JadeStaffPolicy.ChargeHoldBranchFrame + 1);
-                Require(queue < next && cancel + basis.InterruptAllFrame - basis.InterruptActionFrame < total,
+                int next = a == 3 ? recovery : length;
+                int cancel = next + 1;
+                int queue = Math.Min(2, next - 1);
+                int earlyDodge = a switch
+                {
+                    0 => windows[0].EndFrame + 1,
+                    1 => windows[1].EndFrame + 1,
+                    2 => windows[1].EndFrame + 1,
+                    _ => windows[^1].EndFrame + 1,
+                };
+                int staminaCost = a == 2 ? 14 : basis.StaminaCost;
+
+                // Continuous steering windows across all active swings and both kicks (zero dead gaps).
+                JadeSteeringWindowSpec[] steering = a switch
+                {
+                    0 => new[]
+                    {
+                        new JadeSteeringWindowSpec(0, Math.Max(1, first - 1), 1.25),
+                        new JadeSteeringWindowSpec(first, windows[^1].EndFrame, 0.85),
+                        new JadeSteeringWindowSpec(windows[^1].EndFrame + 1, next, 0.90),
+                    },
+                    1 => new[]
+                    {
+                        new JadeSteeringWindowSpec(0, Math.Max(1, first - 1), 1.25),
+                        new JadeSteeringWindowSpec(first, Math.Min(next - 1, windows[1].EndFrame + 2), 0.90),
+                        new JadeSteeringWindowSpec(Math.Min(next, windows[1].EndFrame + 3), next, 0.85),
+                    },
+                    2 => new[]
+                    {
+                        new JadeSteeringWindowSpec(0, Math.Max(1, first - 1), 1.25),
+                        new JadeSteeringWindowSpec(first, windows[1].EndFrame, 0.95),
+                        new JadeSteeringWindowSpec(windows[1].EndFrame + 1, next, 0.90),
+                    },
+                    _ => new[]
+                    {
+                        new JadeSteeringWindowSpec(0, Math.Min(next - 1, windows[0].EndFrame + 1), 1.10),
+                        new JadeSteeringWindowSpec(Math.Min(next, windows[0].EndFrame + 2), next, 0.85),
+                    },
+                };
+
+                int moveOffset = Math.Max(1, basis.InterruptMoveFrame - basis.InterruptActionFrame);
+                int allOffset = Math.Max(moveOffset + 1, basis.InterruptAllFrame - basis.InterruptActionFrame);
+                Require(queue < next && earlyDodge > 0 && earlyDodge <= cancel && cancel + allOffset < total,
                     "Studio queue or cancel time");
                 return basis with
                 {
-                    TotalFrames = total, StartupFrames = first, ActiveFrames = recovery - first,
-                    RecoveryFrames = total - recovery, QueueStartFrame = queue,
-                    NextAttackStartFrame = next, InterruptActionFrame = cancel,
-                    InterruptMoveFrame = cancel + basis.InterruptMoveFrame - basis.InterruptActionFrame,
-                    InterruptAllFrame = cancel + basis.InterruptAllFrame - basis.InterruptActionFrame,
-                    HitWindows = windows, Studio = new JadeStudioTracks(start, cues, steering, right, left, useComboCadence),
+                    TotalFrames = total,
+                    StartupFrames = first,
+                    ActiveFrames = recovery - first,
+                    RecoveryFrames = total - recovery,
+                    QueueStartFrame = queue,
+                    NextAttackStartFrame = next,
+                    InterruptActionFrame = cancel,
+                    InterruptMoveFrame = cancel + moveOffset,
+                    InterruptAllFrame = cancel + allOffset,
+                    StaminaCost = staminaCost,
+                    HitWindows = windows,
+                    Studio = new JadeStudioTracks(start, cues, steering, right, left, useComboCadence),
+                    EarlyDodgeCancelFrame = earlyDodge,
                 };
             }
         }

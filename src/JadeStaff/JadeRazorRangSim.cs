@@ -145,6 +145,7 @@ namespace NRFWJadeStaff
                     StepHeroActions(__0, session, hero);
                 }
 
+                JadeLiveRuntime.TickSim(__0, session, TrackedHeroes, _actionIdx);
                 PruneDeadProjectiles(__0);
                 TickQuarantine(__0);
             }

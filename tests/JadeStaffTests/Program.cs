@@ -241,11 +241,11 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.NormalizeSkinKey("classic") == "classic", "skin normalization classic");
     Assert(JadeStaffPolicy.NormalizeSkinKey("other") == "classic", "skin normalization fallback");
 
-    // GUID uniqueness & disjointness from all external plugins (full Golden Unique 12-action / 3-rune moveset)
+    // GUID uniqueness & disjointness from all external plugins (full Golden Unique 18-action / 3-rune moveset)
     var allGuids = JadeStaffPolicy.AllCustomDynamicGuids;
-    Assert(allGuids.Length == 30, "30 custom dynamic GUIDs declared");
-    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 30 custom GUIDs are unique");
-    Assert(JadeStaffPolicy.AllCustomActionGuids.Length == 17, "17 custom actions declared");
+    Assert(allGuids.Length == 31, "31 custom dynamic GUIDs declared");
+    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 31 custom GUIDs are unique");
+    Assert(JadeStaffPolicy.AllCustomActionGuids.Length == 18, "18 custom actions declared");
     Assert(JadeStaffPolicy.AllCustomRuneItemGuids.Length == 3, "3 exclusive static runes declared");
     Assert(JadeStaffPolicy.AllRuneDescriptors.Length == 3, "3 rune descriptors declared");
     foreach (long g in allGuids)
@@ -257,8 +257,12 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.GuidSubspaceBase == 0x00004A4144450000UL, "GUID subspace uses JADE ASCII prefix");
     Assert(JadeStaffPolicy.Hooks.Length == 22 && JadeStaffPolicy.Hooks.Count(h => h.Method == "PerFormMoveHorizontal") == 1,
         "22 hooks, one native horizontal movement clamp");
+    Assert(JadeStaffPolicy.ActionTypeDodge == 16 && JadeStaffPolicy.ActionTypeQuickDodge == 32 &&
+        JadeStaffPolicy.ActionTypeDodgeCancelMask == 48 &&
+        (JadeStaffPolicy.ActionTypeDodgeCancelMask & JadeStaffPolicy.ActionTypeMelee) == 0,
+        "Dodge|QuickDodge cancel mask (48) is disjoint from Melee (2)");
 
-    // All 17 Action GUID -> Clip ID queries
+    // All 18 Action GUID -> Clip ID queries
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRunFlowerGuid, out string runFlower) &&
         runFlower == "jade_run_flower", "run extension has its own non-rune clip");
     Assert(!JadeStaffPolicy.TryGetClipIdForActionGuid(0L, out string nativeClip) && nativeClip.Length == 0,
@@ -266,6 +270,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB1Guid, out string c0) && c0 == "jade_b1", "B1 clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2Guid, out string c1) && c1 == "jade_b2", "B2 clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2124Guid, out string c2) && c2 == "jade_b2124", "B2124 clip mapping");
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB2124KicksGuid, out string c2k) && c2k == "jade_b2124_kicks", "B2124 Kicks clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRunShadowKickGuid, out string c5) && c5 == "jade_run_shadow_kick", "Run Shadow Kick clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRollTripGuid, out string c6) && c6 == "jade_roll_trip", "Roll Trip clip mapping");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionQuickstepStrikeGuid, out string c7) && c7 == "jade_quickstep_strike", "Quickstep Strike clip mapping");
@@ -287,7 +292,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
            JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.RuneStaffSlamItemGuid) &&
            !JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.WeaponItemGuid), "all 3 rune item GUIDs recognized");
 
-    // Verify all 17 custom ActionData DynamicAssetDB paths are strictly unique and disjoint from the 3 rune paths
+    // Verify all 18 custom ActionData DynamicAssetDB paths are strictly unique and disjoint from the 3 rune paths
     var actionPaths = JadeStaffPolicy.AllCustomActionGuids
         .Select(g =>
         {
@@ -295,10 +300,10 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
             return JadeStaffPolicy.GetUniqueActionAssetPath(g, clipId);
         })
         .ToArray();
-    Assert(actionPaths.Length == 17 && actionPaths.All(p => !string.IsNullOrWhiteSpace(p)),
-        "all 17 custom action DynamicAssetDB paths non-empty");
-    Assert(actionPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 17,
-        "all 17 custom action DynamicAssetDB paths strictly unique (no Plunge/Rune3 jade_staff_slam collision)");
+    Assert(actionPaths.Length == 18 && actionPaths.All(p => !string.IsNullOrWhiteSpace(p)),
+        "all 18 custom action DynamicAssetDB paths non-empty");
+    Assert(actionPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 18,
+        "all 18 custom action DynamicAssetDB paths strictly unique (no Plunge/Rune3 jade_staff_slam collision)");
     var runePaths = JadeStaffPolicy.AllRuneDescriptors.Select(d => "NRFW/JadeStaff/Rune_" + d.ClipId).ToArray();
     Assert(runePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 3 &&
            !actionPaths.Intersect(runePaths, StringComparer.OrdinalIgnoreCase).Any(),
@@ -316,16 +321,59 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     var b1 = JadeStaffPolicy.DefaultB1Spec;
     var b2 = JadeStaffPolicy.DefaultB2Spec;
     var finisher = JadeStaffPolicy.DefaultB2124Spec;
+    var kicks = JadeStaffPolicy.DefaultB2124KicksSpec;
+    Assert(JadeStaffPolicy.NormalComboActions(true, true).SequenceEqual(new[] { b1.ActionGuid, b2.ActionGuid, finisher.ActionGuid, kicks.ActionGuid }),
+        "four taps select B1, B2, B2124_Spin and B2124_Kicks in order when Studio is active");
     Assert(JadeStaffPolicy.NormalComboActions(true).SequenceEqual(new[] { b1.ActionGuid, b2.ActionGuid, finisher.ActionGuid }),
-        "three taps select B1, B2 and B2124 in order");
+        "three-stage fallback selects B1, B2 and B2124 when Studio is absent");
     Assert(JadeStaffPolicy.NormalComboActions(false).SequenceEqual(new[] { b2.ActionGuid, finisher.ActionGuid }),
         "legacy package has no invisible B1 slot");
     Assert(b1.HitWindows.Length == 1 && b1.HitWindows[0].StartFrame == 14 && b1.HitWindows[0].EndFrame == 20 &&
-        b1.QueueStartFrame == 12 && b1.NextAttackStartFrame == 29 && b1.InterruptActionFrame >= b1.NextAttackStartFrame,
-        "B1 single thrust can buffer B2 without cutting the hit short");
+        b1.QueueStartFrame == 2 && b1.EarlyDodgeCancelFrame == 21 &&
+        b1.NextAttackStartFrame == 29 && b1.InterruptActionFrame >= b1.NextAttackStartFrame,
+        "B1 opens early queue (F2) and early Dodge cancel (F21) without cutting the hit short");
+    Assert(b2.QueueStartFrame == 2 && b2.EarlyDodgeCancelFrame == 27 &&
+        finisher.QueueStartFrame == 2 && finisher.EarlyDodgeCancelFrame == 71 &&
+        kicks.QueueStartFrame == 2 && kicks.EarlyDodgeCancelFrame == 33,
+        "all normal combo specs open early AllowActionQueueing (F2) and early Dodge|QuickDodge cancel");
     Assert(JadeStaffPolicy.SupportsChargeHold(b1.ActionGuid) && JadeStaffPolicy.SupportsChargeHold(b2.ActionGuid) &&
-        !JadeStaffPolicy.SupportsChargeHold(finisher.ActionGuid) && b1.StaminaCost + JadeStaffPolicy.ChargeD2IncrementalStaminaCost == 28,
-        "first hold still branches to D2, with the same total cost");
+        !JadeStaffPolicy.SupportsChargeHold(finisher.ActionGuid) && !JadeStaffPolicy.SupportsChargeHold(kicks.ActionGuid) &&
+        b1.StaminaCost == 12 && b2.StaminaCost == 14 && finisher.StaminaCost == 18 && kicks.StaminaCost == 16 &&
+        b1.StaminaCost + JadeStaffPolicy.ChargeD2IncrementalStaminaCost == 24 &&
+        b2.StaminaCost + JadeStaffPolicy.ChargeD2IncrementalStaminaCost == 26,
+        "rebalanced stamina economy (12/14/18 fallback, 16 kicks, +12 charge delta) and charge hold support");
+    Assert(NearD(JadeStaffPolicy.NormalComboStaminaRecoveryFreezeSeconds, 0.12, 1e-6) &&
+        NearD(JadeStaffPolicy.ColliderExtendToOwnerRadiusMultiplier, 0.75, 1e-6),
+        "Scimitar-parity StaminaRecoveryFreezeTime (0.12s) and collider ExtendToOwnerRadiusMultiplier (0.75)");
+    Assert(NearD(b1.HitWindows[0].KickbackMulti, 0.35, 1e-6) &&
+        NearD(b2.HitWindows[0].KickbackMulti, 0.32, 1e-6) &&
+        NearD(b2.HitWindows[1].KickbackMulti, 0.35, 1e-6) &&
+        NearD(b2.HitWindows[2].KickbackMulti, 0.45, 1e-6) &&
+        NearD(finisher.HitWindows[0].KickbackMulti, 0.35, 1e-6) &&
+        NearD(finisher.HitWindows[1].KickbackMulti, 0.38, 1e-6) &&
+        NearD(finisher.HitWindows[2].KickbackMulti, 0.42, 1e-6) &&
+        NearD(finisher.HitWindows[3].KickbackMulti, 1.45, 1e-6) && finisher.HitWindows[3].KnockDown &&
+        NearD(kicks.HitWindows[0].KickbackMulti, 0.40, 1e-6) && !kicks.HitWindows[0].KnockDown &&
+        NearD(kicks.HitWindows[1].KickbackMulti, 1.45, 1e-6) && kicks.HitWindows[1].KnockDown,
+        "Scimitar-parity sticky kickback (0.32-0.45) on light/spin hits and heavy 1.45 knockdown on final kick");
+    foreach (long ng in new[] { b1.ActionGuid, b2.ActionGuid, finisher.ActionGuid, kicks.ActionGuid })
+    {
+        Assert(JadeStaffPolicy.IsNormalComboActionGuid(ng) && JadeStaffPolicy.DefaultClampBackwardRm(ng) &&
+            JadeStaffPolicy.TryGetDefaultMovementSpec(ng, out var mv) &&
+            mv.RootMotionScale >= 1.25 && mv.RootMotionScale <= 1.35 &&
+            NearD(mv.RootMotionCrossfadeDuration, 0.14, 1e-6) &&
+            !mv.DisableOptimalDistance &&
+            mv.OptimalDistanceToTarget >= 1.25 && mv.OptimalDistanceToTarget <= 1.35 &&
+            mv.UseLinearRootMotionStretch &&
+            mv.RotateToTargetAngularVelocity >= 540.0 && mv.RotateToTargetAngularVelocity <= 720.0,
+            "normal combo default Movement & backward-RM clamp invariants for " + ng);
+    }
+    Assert(!JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionRunShadowKickGuid) &&
+        !JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionRunFlowerGuid) &&
+        !JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionChargeHoldGuid) &&
+        !JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionParryGuid) &&
+        !JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionRazorRang1Guid),
+        "DefaultClampBackwardRm never touches 187F run, ChargeHold, Parry, or RazorRang");
     var fast = JadeStaffPolicy.ResolveTimeScaleRegions(b1, JadeStaffPolicy.GetMoveFeelSpec(b1.ActionGuid), 1.5);
     Assert(fast[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame && fast[0].BaseLine <= 0.85, "B1 charge window preserved at max speed");
 
@@ -409,6 +457,28 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         "resolved clip segments sum to 115");
     Assert(resolved.HitWindows[0].StartFrame == 14 && resolved.HitWindows[0].EndFrame == 18, "resolved clip hit 1 override");
     Assert(resolved.NextAttackStartFrame == 44 && resolved.InterruptActionFrame == 50, "resolved clip combo/cancel overrides");
+
+    // Verify ResolveTimingFromClip bumps EarlyDodgeCancelFrame out of any overridden hit window
+    var shiftedHitB2Clip = new JadeMotionClip
+    {
+        ClipId = "jade_b2",
+        FrameRate = 60f,
+        FrameCount = 96,
+        BoneNames = new[] { "spineC1_mainJoint1_JNT" },
+        HipsLocalPosition = Enumerable.Repeat(Vec3.Zero, 96).ToArray(),
+        BoneLocalRotations = Enumerable.Repeat(Quat.Identity, 96).ToArray(),
+        Events = new[]
+        {
+            new JadeMotionEvent(12, JadeMotionEventKind.HitStart, 0, 0f, "h1s"),
+            new JadeMotionEvent(16, JadeMotionEventKind.HitEnd, 0, 0f, "h1e"),
+            new JadeMotionEvent(24, JadeMotionEventKind.HitStart, 1, 0f, "h2s"),
+            new JadeMotionEvent(28, JadeMotionEventKind.HitEnd, 1, 0f, "h2e"),
+        },
+    };
+    var resolvedShifted = JadeStaffPolicy.ResolveTimingFromClip(shiftedHitB2Clip, b2);
+    Assert(resolvedShifted.EarlyDodgeCancelFrame == 29 &&
+           resolvedShifted.HitWindows.All(h => resolvedShifted.EarlyDodgeCancelFrame < h.StartFrame || resolvedShifted.EarlyDodgeCancelFrame > h.EndFrame),
+        "ResolveTimingFromClip bumps EarlyDodgeCancelFrame past overridden hit window");
 
     // Verify exact MotionRetargeter 1-based SubId + queue_b2124 + seamless_chain_frame schema
     var packerB2Clip = new JadeMotionClip
@@ -742,6 +812,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         JadeStaffPolicy.DefaultB1Spec,
         JadeStaffPolicy.DefaultB2Spec,
         JadeStaffPolicy.DefaultB2124Spec,
+        JadeStaffPolicy.DefaultB2124KicksSpec,
         JadeStaffPolicy.DefaultRunShadowKickSpec,
         JadeStaffPolicy.DefaultRollTripSpec,
         JadeStaffPolicy.DefaultQuickstepStrikeSpec,
@@ -756,8 +827,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         JadeStaffPolicy.DefaultSpinningBoSpec,
         JadeStaffPolicy.DefaultStaffSlamSpec,
     };
-    Assert(allSpecs.Length == 16 && allSpecs.Select(s => s.ActionGuid).Append(JadeStaffPolicy.ActionRunFlowerGuid)
-        .OrderBy(g => g).SequenceEqual(JadeStaffPolicy.AllCustomActionGuids.OrderBy(g => g)), "16 base specs plus Studio-only run continuation");
+    Assert(allSpecs.Length == 17 && allSpecs.Select(s => s.ActionGuid).Append(JadeStaffPolicy.ActionRunFlowerGuid)
+        .OrderBy(g => g).SequenceEqual(JadeStaffPolicy.AllCustomActionGuids.OrderBy(g => g)), "17 base specs plus Studio-only run continuation");
     foreach (var s in allSpecs)
     {
         Assert(s.StartupFrames + s.ActiveFrames + s.RecoveryFrames == s.TotalFrames,
@@ -834,6 +905,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.DefaultB1Spec.TotalFrames == 87 &&
            JadeStaffPolicy.DefaultB2Spec.TotalFrames == 96 &&
            JadeStaffPolicy.DefaultB2124Spec.TotalFrames == 136 &&
+           JadeStaffPolicy.DefaultB2124KicksSpec.TotalFrames == 63 &&
            JadeStaffPolicy.DefaultChargeD2Spec.TotalFrames == 40 &&
            JadeStaffPolicy.ChargeEarlySpec.TotalFrames == 40 &&
            JadeStaffPolicy.ChargeHoldSpec.TotalFrames == 54 &&
@@ -847,14 +919,16 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
            JadeStaffPolicy.DefaultPlungeSlamSpec.TotalFrames == 76 &&
            JadeStaffPolicy.DefaultRazorRang1Spec.TotalFrames == 72 &&
            JadeStaffPolicy.DefaultRazorRang2Spec.TotalFrames == 72,
-        "all 16 specs match the playable cuts");
+        "all 17 specs match the playable cuts");
     Assert(NearD(JadeStaffPolicy.DefaultB2Spec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.08, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultB2124Spec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 3.00, 1e-4) &&
+           NearD(JadeStaffPolicy.DefaultB2124Spec.HitWindows.Take(3).Sum(h => 1.0 + h.DamageCompoundingMod), 1.85, 1e-4) &&
+           NearD(JadeStaffPolicy.DefaultB2124KicksSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 1.15, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultSpinningBoSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.45, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultStaffSlamSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.00, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultPlungeSlamSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 1.50, 1e-4) &&
            NearD(1.0 + JadeStaffPolicy.RazorRangDamageCompoundingMod, 0.78, 1e-4),
-        "re-calibrated total damage multipliers match Halberd-parity budget");
+        "re-calibrated total damage multipliers match Halberd-parity budget (Spin 1.85 + Kicks 1.15 = 3.00)");
     Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).SturdyWindow == new JadeSturdyWindowSpec(7, 12, 25.0) &&
            JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRunShadowKickGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 18, 10.0) &&
            JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRuneSpinningBoGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 43, 15.0) &&
@@ -869,9 +943,10 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).IsChargedAttack, "Charge D2 marked IsChargedAttack");
     CombatTests.Run(Assert);
     Assert(JadeStaffPolicy.ChargeHoldSpec.StaminaCost == JadeStaffPolicy.ChargeD2IncrementalStaminaCost &&
-           JadeStaffPolicy.DefaultB2Spec.StaminaCost + JadeStaffPolicy.ChargeHoldSpec.StaminaCost == 28 &&
+           JadeStaffPolicy.DefaultB1Spec.StaminaCost + JadeStaffPolicy.ChargeHoldSpec.StaminaCost == 24 &&
+           JadeStaffPolicy.DefaultB2Spec.StaminaCost + JadeStaffPolicy.ChargeHoldSpec.StaminaCost == 26 &&
            JadeStaffPolicy.DefaultChargeD2Spec.StaminaCost == 0 && JadeStaffPolicy.ChargeEarlySpec.StaminaCost == 0,
-        "Charge D2 uses incremental stamina delta (18 B2 + 10 D2 = 28 total, no double drain)");
+        "Charge D2 uses incremental stamina delta (12 B1 / 14 B2 + 12 hold = 24 / 26 total, no double drain)");
     Assert(Near(JadeStaffPolicy.ClampAttackSpeedMultiplier(2.5f), 1.50f, 1e-4f), "attack_speed_scale upper clamp 1.50");
     Assert(Near(JadeStaffPolicy.ClampAttackSpeedMultiplier(0.2f), 0.75f, 1e-4f), "attack_speed_scale lower clamp 0.75");
     Assert(Near(JadeStaffPolicy.ClampAttackSpeedMultiplier(float.NaN), 1.0f, 1e-4f), "attack_speed_scale NaN fallback 1.0");
@@ -1052,5 +1127,6 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 }
 
 StudioComboTests.Run(Assert, AssertThrows<InvalidDataException>);
+LiveTuningTests.Run(Assert);
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;
