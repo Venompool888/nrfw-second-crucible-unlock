@@ -11,6 +11,7 @@ namespace NRFWJadeStaff
     {
         private readonly Transform _root, _left, _leftElbow, _leftHand, _right, _rightElbow, _rightHand;
         private readonly Transform? _leftFoot, _rightFoot;
+        private readonly TorsoBinding? _torso;
         private readonly float _upper, _lower;
         private readonly List<(Transform Joint, Quaternion Target)> _fingers = new();
 
@@ -39,6 +40,7 @@ namespace NRFWJadeStaff
             _rightHand = rh;
             _upper = re.localPosition.x;
             _lower = rh.localPosition.x;
+            _torso = TorsoBinding.Bind(joints, l, r);
             joints.TryGetValue("legL1_mainJoint3_JNT", out _leftFoot);
             joints.TryGetValue("legR1_mainJoint3_JNT", out _rightFoot);
 
@@ -67,6 +69,65 @@ namespace NRFWJadeStaff
             Finger("thumbR", 13, 16, 44, 29, 76);
         }
 
+        // Optional on alternate avatars. Only drive the connected playerRig chain and never
+        // rotate the pelvis itself, which also parents the animated legs.
+        private sealed class TorsoBinding
+        {
+            private readonly Transform _hips;
+            private readonly Transform[] _joints;
+            private readonly Quaternion[] _before = new Quaternion[8];
+            private readonly V _lengths;
+
+            private TorsoBinding(Transform hips, Transform[] joints, V lengths)
+                => (_hips, _joints, _lengths) = (hips, joints, lengths);
+
+            internal static TorsoBinding? Bind(Dictionary<string, Transform> nodes, Transform left, Transform right)
+            {
+                if (!nodes.TryGetValue("spineC1_mainJoint1_JNT", out var hips) ||
+                    !nodes.TryGetValue("spineC1_mainJoint2_JNT", out var waist) ||
+                    !nodes.TryGetValue("spineC1_mainJoint3_JNT", out var ribs) ||
+                    !nodes.TryGetValue("spineC1_mainJoint4_JNT", out var chest) ||
+                    !nodes.TryGetValue("spineC1_mainJoint5_JNT", out var top) ||
+                    !nodes.TryGetValue("shoulderL1_base1_JNT", out var l) ||
+                    !nodes.TryGetValue("shoulderR1_base1_JNT", out var r) ||
+                    !nodes.TryGetValue("neckC1_base1_JNT", out var neck) ||
+                    !nodes.TryGetValue("neckC1_base2_JNT", out var nape) ||
+                    !nodes.TryGetValue("headC1_base1_JNT", out var head) ||
+                    waist.parent != hips || ribs.parent != waist || chest.parent != ribs || top.parent != chest ||
+                    neck.parent != top || nape.parent != neck || head.parent != nape ||
+                    l.parent != chest || r.parent != chest || left.parent?.parent?.parent != l || right.parent?.parent?.parent != r)
+                    return null;
+                var lengths = new V(ribs.localPosition.y, chest.localPosition.y, top.localPosition.y);
+                if (!(lengths.X is > 0.05f and < 0.2f && lengths.Y is > 0.05f and < 0.2f &&
+                      lengths.Z is > 0.2f and < 0.45f)) return null;
+                return new(hips, new[] { waist, ribs, chest, l, r, neck, nape, head }, lengths);
+            }
+
+            internal bool TryWrite(JadeCarryRig rig, JadeCarryMotion motion, Quaternion root)
+            {
+                if (_hips == null) return false;
+                foreach (var joint in _joints)
+                    if (joint == null) return false;
+                float dx = rig.Position(_joints[0]).X - rig.Position(_hips).X;
+                if (!float.IsFinite(dx)) return false;
+                var p = motion.Torso(dx, _lengths);
+                void Set(int i, Q q)
+                {
+                    _before[i] = _joints[i].localRotation;
+                    _joints[i].rotation = root * new Quaternion(q.X, q.Y, q.Z, q.W);
+                }
+                Set(0, p.Waist); Set(1, p.Ribs); Set(2, p.Chest);
+                Set(3, p.LeftCollar); Set(4, p.RightCollar);
+                Set(5, p.Neck); Set(6, p.Nape); Set(7, p.Head);
+                return true;
+            }
+
+            internal void Restore()
+            {
+                for (int i = 0; i < _joints.Length; ++i) _joints[i].localRotation = _before[i];
+            }
+        }
+
         private V Position(Transform bone)
         {
             var p = _root.InverseTransformPoint(bone.position);
@@ -81,9 +142,14 @@ namespace NRFWJadeStaff
 
             float stride = _leftFoot != null && _rightFoot != null ? Position(_leftFoot).Z - Position(_rightFoot).Z : 0;
             motion.Advance(dt, speed, stride);
-            if (!motion.TrySample(Position(_left), Position(_right), _upper, _lower, out var pose)) return null;
-
             var root = _root.rotation;
+            bool posed = _torso?.TryWrite(this, motion, root) == true;
+            if (!motion.TrySample(Position(_left), Position(_right), _upper, _lower, out var pose))
+            {
+                if (posed) _torso!.Restore();
+                return null;
+            }
+
             Quaternion World(Q q) => root * new Quaternion(q.X, q.Y, q.Z, q.W);
             // Parent first. WriteBody subsequently mixes in the action at its own weight.
             _left.rotation = World(pose.Left.Upper);

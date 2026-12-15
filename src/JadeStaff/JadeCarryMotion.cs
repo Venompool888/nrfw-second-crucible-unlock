@@ -4,7 +4,7 @@ using System.Numerics;
 
 namespace NRFWJadeStaff
 {
-    // Root-space rotations. The native graph keeps the pelvis, spine, clavicles and foot contacts.
+    // Root-space rotations. The native graph keeps the pelvis, legs and foot contacts.
     internal readonly record struct JadeCarryArm(Quaternion Upper, Quaternion Forearm, Quaternion Hand)
     {
         // Share pronation with the forearm. Rolling about local X keeps the wrist and grip fixed.
@@ -19,6 +19,8 @@ namespace NRFWJadeStaff
         internal bool IsFinite => float.IsFinite(Upper.LengthSquared() + Forearm.LengthSquared() + Hand.LengthSquared());
     }
     internal readonly record struct JadeCarryPose(JadeCarryArm Left, JadeCarryArm Right, WeaponPose6DoF Staff);
+    internal readonly record struct JadeCarryTorso(Quaternion Waist, Quaternion Ribs, Quaternion Chest,
+        Quaternion LeftCollar, Quaternion RightCollar, Quaternion Neck, Quaternion Nape, Quaternion Head);
 
     internal struct JadeCarryMotion
     {
@@ -47,6 +49,38 @@ namespace NRFWJadeStaff
             _started = true;
         }
 
+        private (float Walk, float Run, float Step, float Breath) Gait()
+        {
+            float walk = Ease((_speed - 0.08f) / 1.55f);
+            float run = Ease((_speed - 2.3f) / 3.2f);
+            return (walk, run, walk * _stride, MathF.Sin(_breath) * (1 - 0.75f * walk));
+        }
+
+        internal JadeCarryTorso Torso(float waistOffsetX, Vector3 lengths)
+        {
+            var (walk, run, step, breath) = Gait();
+            float lean = 0.028f + 0.085f * walk + 0.205f * run + 0.009f * breath;
+            float turn = 0.32f - 0.12f * walk - 0.07f * run - (0.075f + 0.04f * run) * step;
+
+            // The pelvis owns the first segment. Distribute its lateral offset over the next
+            // three segments so the neck stays over the hips, with less correction at the chest.
+            // X * Z * Y keeps each segment's lateral projection independent of pitch and yaw.
+            float slope = Math.Clamp(waistOffsetX / Vector3.Dot(lengths, new(1.4f, 1.2f, 0.8f)), -0.2f, 0.2f);
+            Quaternion Segment(float pitch, float share, float twist) =>
+                Quaternion.CreateFromAxisAngle(Vector3.UnitX, pitch + lean) *
+                Quaternion.CreateFromAxisAngle(Vector3.UnitZ, MathF.Asin(share * slope)) *
+                Quaternion.CreateFromAxisAngle(Vector3.UnitY, twist * turn);
+
+            // Keep the shoulder line level while the chest turns. The right clavicle's local
+            // axes are inverted on playerRig. The head looks ahead as the runner leans forward.
+            var collar = Quaternion.CreateFromYawPitchRoll(turn, lean, 0.018f * step);
+            return new(Segment(-0.20f, 1.4f, 0.35f), Segment(-0.11f, 1.2f, 0.7f), Segment(0.23f, 0.8f, 1),
+                collar, collar * Quaternion.CreateFromAxisAngle(Vector3.UnitX, MathF.PI),
+                Quaternion.CreateFromYawPitchRoll(0.4f * turn, 0.46f + 0.6f * lean, 0),
+                Quaternion.CreateFromYawPitchRoll(0.2f * turn, 0.32f + 0.35f * lean, 0),
+                Quaternion.CreateFromYawPitchRoll(0.06f * turn, 0.04f + 0.18f * lean, 0));
+        }
+
         internal bool TrySample(Vector3 leftShoulder, Vector3 rightShoulder, float upper, float lower,
             out JadeCarryPose pose)
         {
@@ -55,18 +89,15 @@ namespace NRFWJadeStaff
                 !(leftShoulder.LengthSquared() < 6 && rightShoulder.LengthSquared() < 6))
                 return false;
 
-            float walk = Ease((_speed - 0.08f) / 1.55f);
-            float run = Ease((_speed - 2.3f) / 3.2f);
-            float step = walk * _stride;
-            float breath = MathF.Sin(_breath) * (1 - 0.75f * walk);
+            var (walk, run, step, breath) = Gait();
 
-            // Lead with an open left palm. Shorten the reach and lift the elbow into the run.
-            var guard = new Vector3(-0.27f + 0.055f * run - 0.02f * step,
-                leftShoulder.Y - 0.115f + 0.014f * breath + 0.045f * run + 0.022f * step,
-                leftShoulder.Z + 0.52f - 0.055f * walk - 0.085f * run - (0.045f + 0.025f * run) * step);
-            var left = Solve(leftShoulder, guard, new(-0.47f - 0.22f * run, -1, -0.15f),
+            // Keep the elbow down and the palm close, even when a full step turns the shoulder.
+            var guard = leftShoulder + new Vector3(-0.081f - 0.009f * step,
+                -0.052f + 0.009f * breath + 0.012f * step,
+                0.382f - 0.028f * walk - 0.034f * run - 0.021f * step);
+            var left = Solve(leftShoulder, guard, new(-0.36f - 0.06f * run, -1, -0.15f),
                 upper, lower, -1, out _, out _);
-            Vector3 fingers = Vector3.Normalize(new(-0.14f, 0.77f + 0.16f * run, 0.68f - 0.12f * run));
+            Vector3 fingers = Vector3.Normalize(new(-0.08f, 0.95f, 0.35f - 0.05f * run));
             left = left.AimHand(Frame(-fingers, new(-0.28f, 0.65f, -0.82f)));
 
             // Pin the trailing wrist behind the pelvis even as the native torso leans or twists.
