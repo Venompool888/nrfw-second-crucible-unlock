@@ -148,6 +148,7 @@ namespace NRFWJadeStaff
             var resolved = JadeStaffPolicy.ResolveTimeScaleRegions(spec, feel, globalSpeedMult);
             if (resolved == null || resolved.Length == 0) return;
 
+            resolved = JadeStudioCombo.ApplyCadence(spec, resolved);
             int maxFrames = Math.Max(1, spec.TotalFrames);
             for (int i = 0; i < resolved.Length; ++i)
             {

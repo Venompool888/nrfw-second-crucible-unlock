@@ -11,7 +11,7 @@ namespace NRFWJadeStaff
 
     internal sealed record JadeStudioTracks(
         int Start, int[] CueFrames, JadeSteeringWindowSpec[] Steering,
-        WeaponPose6DoF[] RightFoot, WeaponPose6DoF[] LeftFoot);
+        WeaponPose6DoF[] RightFoot, WeaponPose6DoF[] LeftFoot, bool UseComboCadence = false);
 
     internal sealed record JadeHitWindowSpec(
         int StartFrame,
@@ -149,7 +149,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.6";
+        internal const string Version = "0.1.0-t190.7";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -1185,7 +1185,8 @@ namespace NRFWJadeStaff
         {
             double clampedMult = Math.Clamp(globalMultiplier, 0.75, 1.50);
             int totalFrames = Math.Max(1, spec.TotalFrames);
-            // Studio already sampled the speed curve. Keep a single region even at 1x to clear template segments.
+            // Studio already includes the authored retime. Supply only the user's multiplier here.
+            // The shared timeline writer applies the matching combo cadence once, after any speed overrides.
             if (spec.Studio != null)
                 return new[] { new JadeTimeScaleRegionSpec(0, totalFrames, clampedMult, FPEasingLinear, 0, FPEasingLinear, 0) };
             if (feel.TimeScaleRegions != null && feel.TimeScaleRegions.Length > 0)

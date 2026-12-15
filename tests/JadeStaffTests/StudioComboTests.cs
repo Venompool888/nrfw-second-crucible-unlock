@@ -95,7 +95,15 @@ internal static class StudioComboTests
         check(Math.Abs(feet.RightFoot[96].LocalPosition.X + 1.72f) < 1e-5 &&
             Math.Abs(feet.LeftFoot[110].LocalPosition.X + 2.36f) < 1e-5, "Studio root-relative mirrored feet without root travel twice");
         check(!src.Any(c => c.StudioTiming != null) && src[0].HipsLocalPosition[0] == Vec3.Zero, "Studio keeps base clips intact");
+        CheckCadence(specs, check);
         CheckStaffLengths(specs, check);
+        windows[4] = windows[4] with { startFrame = 131 };
+        hitWindows[4] = hitWindows[4] with { a = Source(131) };
+        var edited = Import().Select(c => c.StudioTiming!).ToArray();
+        check(edited.All(s => !s.Studio!.UseComboCadence) && edited[0].QueueStartFrame > 12,
+            "Studio custom timing keeps the authored speed and queue for all three actions");
+        windows[4] = windows[4] with { startFrame = 130 };
+        hitWindows[4] = hitWindows[4] with { a = Source(130) };
         windows[7] = windows[7] with { target = "staff" };
         rejects(() => Import(), "Studio rejects old staff and new foot mixed pair");
         windows[7] = windows[7] with { target = "rightFoot" };
@@ -104,6 +112,78 @@ internal static class StudioComboTests
         keys[1] = keys[1] with { t = 47 };
         times[200] = times[199];
         rejects(() => Import(), "Studio rejects damaged sample times");
+    }
+
+    private static void CheckCadence(JadeActionTimingSpec[] specs, Action<bool, string> check)
+    {
+        JadeTimeScaleRegionSpec[] Schedule(JadeActionTimingSpec s, double multiplier = 1) =>
+            JadeStudioCombo.ApplyCadence(s, JadeStaffPolicy.ResolveTimeScaleRegions(
+                s, JadeStaffPolicy.GetMoveFeelSpec(s.ActionGuid), multiplier));
+        var regions = specs.Select(s => Schedule(s)).ToArray();
+        // Integrate action time only up to the next queued handoff, excluding both tap tails.
+        double Ticks(double frame)
+        {
+            double elapsed = 0;
+            for (int i = 0; i < specs.Length; i++)
+            {
+                var s = specs[i];
+                double local = Math.Min(frame - s.Studio!.Start, i == 2 ? s.TotalFrames : s.NextAttackStartFrame);
+                foreach (var r in regions[i])
+                    elapsed += Math.Max(0, Math.Min(local, r.EndFrame) - r.StartFrame) / r.BaseLine;
+            }
+            return elapsed;
+        }
+
+        // The middle contact at F157 is part of the turn between the two visible sweeps.
+        double[] accents = { 23, 63, 71, 83, 137, 185, 201.5, 217 };
+        double[] relativeSeconds = { 0, 0.40, 0.57, 0.74, 1.39, 1.89, 2.42, 2.61 };
+        for (int i = 1; i < accents.Length; i++)
+            check(Math.Abs(Ticks(accents[i]) - Ticks(accents[0]) - 60 * relativeSeconds[i]) <= 1,
+                $"Studio queued accent F{accents[i]} within one tick of the reference rhythm");
+        check(Ticks(224) >= 177 && Ticks(224) <= 185 && Math.Abs(Ticks(254) - Ticks(224) - 30) < 1e-6,
+            "Studio chains in about three seconds and retains the full release tail");
+        check(specs.Take(2).All(s => s.QueueStartFrame == JadeStaffPolicy.ChargeHoldBranchFrame + 1) &&
+            Ticks(224) - Ticks(101 + specs[2].QueueStartFrame) >= 14,
+            "Studio repeated taps can queue after charge and during the last kick");
+        double RateAt(int frame) => regions[2].Single(r => frame >= 101 + r.StartFrame && frame < 101 + r.EndFrame).BaseLine;
+        check(RateAt(137) > 1.45 * RateAt(115) && RateAt(185) > 1.45 * RateAt(157),
+            "Studio accelerates separately into each spin");
+        for (int i = 0; i < specs.Length; i++)
+        {
+            var s = specs[i];
+            var normal = regions[i];
+            var fast = Schedule(s, 1.5);
+            check(normal[0].StartFrame == 0 && normal[^1].EndFrame == s.TotalFrames &&
+                normal.All(r => r.StartFrame < r.EndFrame && r.EaseInFrames == 0 && r.EaseOutFrames == 0) &&
+                normal.Zip(normal.Skip(1)).All(p => p.First.EndFrame == p.Second.StartFrame),
+                "Studio cadence covers the timeline without holes or overlap");
+            check(fast.Zip(normal).All(p => Math.Abs(p.First.BaseLine - p.Second.BaseLine *
+                (i < 2 && p.First.StartFrame == 0 ? 1 : 1.5)) < 1e-6) && fast[^1].BaseLine == 1.5,
+                "Studio scales cadence once and leaves the charge decision at normal speed");
+            if (i < 2)
+                check(fast[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame &&
+                    normal[^1].StartFrame == s.NextAttackStartFrame && normal[^1].BaseLine == 1,
+                    "Studio preserves the hold threshold and standalone recovery");
+            foreach (double multiplier in new[] { 0.75, 1.0, 1.5 })
+            {
+                var schedule = Schedule(s, multiplier);
+                var seen = new bool[s.HitWindows.Length];
+                long dt = JadeStaffPolicy.SecondsToRawFP(1.0 / 30);
+                long time = 0;
+                for (int tick = 0; tick < 180 && time < JadeStaffPolicy.FrameToRawFP(s.NextAttackStartFrame); tick++)
+                {
+                    foreach (var h in s.HitWindows)
+                        if (time >= JadeStaffPolicy.FrameToRawFP(h.StartFrame) && time < JadeStaffPolicy.FrameToRawFP(h.EndFrame + 1))
+                            seen[h.SubDamageId] = true;
+                    var r = schedule.First(r => time < JadeStaffPolicy.FrameToRawFP(r.EndFrame));
+                    time += dt * JadeStaffPolicy.ValueToRawFP(r.BaseLine) / JadeStaffPolicy.RawFpOne;
+                }
+                check(seen.All(hit => hit), $"Studio 30 Hz samples all contacts on {s.ClipId} at {multiplier}x");
+            }
+        }
+        var legacy = JadeStaffPolicy.DefaultB2Spec;
+        var baseline = JadeStaffPolicy.ResolveTimeScaleRegions(legacy, JadeStaffPolicy.GetMoveFeelSpec(legacy.ActionGuid));
+        check(ReferenceEquals(baseline, JadeStudioCombo.ApplyCadence(legacy, baseline)), "Legacy timing stays untouched");
     }
 
     private static void CheckStaffLengths(JadeActionTimingSpec[] specs, Action<bool, string> check)

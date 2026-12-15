@@ -16,6 +16,49 @@ namespace NRFWJadeStaff
         private const double Epsilon = 1e-6;
         internal const double FootHalfLength = 0.191;
 
+        // Absolute Studio frame (exclusive) and elapsed 60 Hz ticks at neutral speed.
+        // Keep the action clock shared by pose, root motion, reach, hit windows and cues.
+        private static readonly (int End, int Ticks)[] Opener = { (11, 11), (24, 10), (47, 10) };
+        private static readonly (int End, int Ticks)[] Flurry = { (58, 11), (63, 3), (71, 10), (83, 10), (101, 12) };
+        private static readonly (int End, int Ticks)[] Finish =
+        {
+            (123, 19), (143, 11), // load, then drive through the first arc (peak F137)
+            (166, 17), (186, 10), // carry the middle contact into the second burst (peak F185)
+            (200, 30), (218, 14), // plant, then two quick kicks before the normal recovery
+        };
+
+        internal static JadeTimeScaleRegionSpec[] ApplyCadence(JadeActionTimingSpec spec, JadeTimeScaleRegionSpec[] speed)
+        {
+            if (spec.Studio is not { UseComboCadence: true } studio || speed.Length == 0) return speed;
+            var spans = spec.ActionGuid switch
+            {
+                JadeStaffPolicy.ActionJadeB1Guid => Opener,
+                JadeStaffPolicy.ActionJadeB2Guid => Flurry,
+                JadeStaffPolicy.ActionJadeB2124Guid => Finish,
+                _ => throw new InvalidOperationException("Unknown Studio combo action"),
+            };
+            // A speed override may split off the charge decision. The last region carries
+            // the effective multiplier, and the first eleven frames must stay at most 1x.
+            double multiplier = speed[^1].BaseLine;
+            var result = new JadeTimeScaleRegionSpec[spans.Length + 1];
+            int start = 0;
+            for (int i = 0; i < spans.Length; i++)
+            {
+                int end = spans[i].End - studio.Start;
+                double rate = multiplier * (end - start) / spans[i].Ticks;
+                if (i == 0 && JadeStaffPolicy.SupportsChargeHold(spec.ActionGuid))
+                    rate = Math.Min(speed[0].BaseLine, 1);
+                result[i] = Region(start, end, Math.Clamp(rate, 0.30, 3.50));
+                start = end;
+            }
+            // Unqueued taps and the loop/release tail keep their original speed.
+            result[^1] = Region(start, spec.TotalFrames, multiplier);
+            return result;
+
+            static JadeTimeScaleRegionSpec Region(int from, int to, double rate) =>
+                new(from, to, rate, JadeStaffPolicy.FPEasingLinear, 0, JadeStaffPolicy.FPEasingLinear, 0);
+        }
+
         internal static string DirectoryFor(string local) =>
             Path.Combine(local, "NRFW", "CerimStudio", "exports", "JadeStaff", "T190-254F");
 
@@ -200,6 +243,7 @@ namespace NRFWJadeStaff
 
         private sealed class Timeline
         {
+            private readonly bool useComboCadence;
             private readonly (double S, double T)[] keys;
             private readonly (int First, int Last)[] hits = new (int, int)[9];
             internal readonly int[] SourceCuts = { 0, 29, 71, SourceLast };
@@ -235,6 +279,12 @@ namespace NRFWJadeStaff
                 // F94 is a pose boundary inside a live strike. Keep F94..100 on B2 so one
                 // target cannot be damaged twice by the same swing across two action requests.
                 Cuts = new[] { 0, (int)Math.Round(Project(29)), Math.Max((int)Math.Round(Project(71)), hits[3].Last + 1), Last };
+                // A different Studio export may still be 254F. Never impose these accents
+                // or queue changes on a differently authored layout, even for just one action.
+                useComboCadence = Cuts[1] == 47 && Cuts[2] == 101 && hits.SequenceEqual(new[]
+                {
+                    (22, 35), (63, 69), (71, 80), (83, 100), (130, 146), (157, 166), (176, 190), (197, 206), (211, 223)
+                });
                 Require(hits[0].First > JadeStaffPolicy.ChargeHoldBranchFrame && hits[0].Last < Cuts[1] &&
                     hits[1].First - Cuts[1] > JadeStaffPolicy.ChargeHoldBranchFrame && hits[4].First > Cuts[2] &&
                     hits[^1].Last + 14 < Last, "Studio handoff");
@@ -274,16 +324,19 @@ namespace NRFWJadeStaff
                 int first = windows[0].StartFrame, recovery = windows[^1].EndFrame + 1;
                 int next = a == 2 ? Math.Max(recovery, Local(basis.NextAttackStartFrame)) : length;
                 int cancel = a == 2 ? next : next + 1;
-                Require(Local(basis.QueueStartFrame) < next && cancel + basis.InterruptAllFrame - basis.InterruptActionFrame < total,
+                int queue = Local(basis.QueueStartFrame);
+                if (useComboCadence)
+                    queue = Math.Min(queue, a == 2 ? windows[3].EndFrame : JadeStaffPolicy.ChargeHoldBranchFrame + 1);
+                Require(queue < next && cancel + basis.InterruptAllFrame - basis.InterruptActionFrame < total,
                     "Studio queue or cancel time");
                 return basis with
                 {
                     TotalFrames = total, StartupFrames = first, ActiveFrames = recovery - first,
-                    RecoveryFrames = total - recovery, QueueStartFrame = Local(basis.QueueStartFrame),
+                    RecoveryFrames = total - recovery, QueueStartFrame = queue,
                     NextAttackStartFrame = next, InterruptActionFrame = cancel,
                     InterruptMoveFrame = cancel + basis.InterruptMoveFrame - basis.InterruptActionFrame,
                     InterruptAllFrame = cancel + basis.InterruptAllFrame - basis.InterruptActionFrame,
-                    HitWindows = windows, Studio = new JadeStudioTracks(start, cues, steering, right, left),
+                    HitWindows = windows, Studio = new JadeStudioTracks(start, cues, steering, right, left, useComboCadence),
                 };
             }
         }
