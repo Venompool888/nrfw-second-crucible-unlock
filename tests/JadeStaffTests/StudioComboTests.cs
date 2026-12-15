@@ -112,15 +112,23 @@ internal static class StudioComboTests
         var reach = specs.Select(s => JadeStaffReach.From(s)).ToArray();
         WeaponPose6DoF At(int action, float frame) => reach[action].Apply(pose, frame - specs[action].Studio!.Start);
         bool Near(float x, float y) => MathF.Abs(x - y) < 0.0001f;
-        check(Near(At(0, 10).LocalScale.Z, 0.48f) && Near(At(1, 47).LocalScale.Z, 0.48f),
-            "Studio opener draws in, B2 starts at two-hand width");
+        check(Near(At(0, 13).LocalScale.Z, 0.36f) && At(0, 13) == At(0, 15) && At(0, 20) == pose,
+            "Studio opener holds short until five frames before full extension");
+        check(Near(At(0, 43).LocalScale.Z, 0.41f) && At(0, 43) == At(0, 47) &&
+            Near(At(1, 56).LocalScale.Z, 0.41f) && At(1, 61) == pose,
+            "Studio maintains the short two-hand grip across the B2 handoff");
+        check(At(1, 47).LocalPosition.Z < 0 && At(1, 51).LocalPosition.Z > 0,
+            "Centre follows the sliding hands before the second swing");
         check(At(0, 47) == At(1, 47) && At(1, 101) == At(2, 101), "Studio staff length and centre match at both cuts");
         var raised = At(2, 113);
-        check(Near(raised.LocalScale.Z, 0.32f) && Near(raised.LocalPosition.Z - 0.56f * raised.LocalScale.Z, -0.56f),
+        check(Near(raised.LocalScale.Z, 0.14f) && Near(raised.LocalPosition.Z - 0.67f * raised.LocalScale.Z, -0.67f),
             "Studio overhead windup preserves the rear grip");
+        check(At(2, 108) == raised && At(2, 122) == raised && At(2, 128) == pose,
+            "Overhead grip holds through F122 then opens in six frames");
         var side = reach[2].Apply(pose with { LocalRotation = new Quat(0, 0.70710678f, 0, 0.70710678f) }, 12);
-        check(Near(side.LocalPosition.X, -0.56f * 0.68f) && Near(side.LocalPosition.Z, 0), "Grip follows the rotated shaft");
-        check(At(2, 197) == pose && Near(At(2, 211).LocalScale.Z, 0.23f) && At(2, 211) == At(2, 224),
+        check(Near(side.LocalPosition.X, -0.67f * 0.86f) && Near(side.LocalPosition.Z, 0), "Grip follows the rotated shaft");
+        check(At(2, 198) == pose && Near(At(2, 205).LocalScale.Z, 0.115f) &&
+            At(2, 205) == At(2, 224) && At(2, 224) == At(2, 233),
             "Studio vault keeps support, then folds through the second kick");
         var blend = new JadePoseBlend();
         blend.Begin(At(2, 224));
@@ -146,8 +154,10 @@ internal static class StudioComboTests
                 var sample = reach[a].Apply(pose, f);
                 if (spec.HitWindows.Any(h => h.Part == JadeHitPart.Staff && f >= h.StartFrame && f <= h.EndFrame + 1))
                     full &= sample == pose;
+                // Fastest smoothstep extends 86% in 6 frames (peak 5.375% per quarter frame).
                 smooth &= sample.LocalScale.X == 1 && sample.LocalScale.Y == 1 &&
-                    MathF.Abs(sample.LocalScale.Z - prev) < 0.031f;
+                    sample.LocalScale.Z > 0 && sample.LocalScale.Z <= 1 &&
+                    MathF.Abs(sample.LocalScale.Z - prev) < 0.054f;
                 prev = sample.LocalScale.Z;
             }
             check(full, "Full staff and unchanged centre for every staff hit, including interpolation");

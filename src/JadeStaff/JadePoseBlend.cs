@@ -56,34 +56,47 @@ namespace NRFWJadeStaff
             bool opener = Action == JadeStaffPolicy.ActionJadeB1Guid;
             bool finisher = Action == JadeStaffPolicy.ActionJadeB2124Guid;
             float collapse, pivot = 0;
-            const float twoHands = 0.48f;
+            // The same grip must be sampled on both sides of the B1 -> B2 cut.
+            const float handoffScale = 0.41f, handoffPivot = -0.10f;
             if (frame < ready)
             {
-                // B1 and B2 share a compressed pose at the cut. The overhead windup
-                // is one-handed, so retract towards the rear grip instead of the midpoint.
-                float draw = finisher ? 12 : 10;
-                // Looping out of a kick already starts short. Do not flash back to
-                // full length before the opener reaches its two-handed grip.
-                float pull = Action == JadeStaffPolicy.ActionJadeB2Guid || (opener && fromFolded) ? 1 :
-                    Ease(frame, 0, Math.Min(draw, ready * 0.5f));
-                float extend = Ease(frame, Math.Max(ready * 0.5f, ready - 10), ready);
-                collapse = (finisher ? 0.68f : 1 - twoHands) * pull * (1 - extend);
-                if (finisher) pivot = -0.56f;
+                if (opener)
+                {
+                    // Hands close from F7 to F13. On a kick loop grow directly
+                    // from the folded grip without a second contraction.
+                    collapse = fromFolded ? 0.50f :
+                        0.49f * Ease(frame, 0, 7) + 0.15f * Ease(frame, 7, 13);
+                }
+                else if (finisher)
+                {
+                    // One hand on the rear grip. Hold short until the downswing.
+                    collapse = 0.86f * Ease(frame, 0, 7);
+                    pivot = -0.67f;
+                }
+                else
+                {
+                    collapse = 1 - handoffScale;
+                    pivot = handoffPivot + 0.22f * Ease(frame, 0, 4);
+                }
+                float snap = finisher ? 6 : 5;
+                collapse *= 1 - Ease(frame, Math.Max(0, ready - snap), ready);
             }
             else if (finisher)
             {
                 // Keep the pole planted through the vault. Fold it as the first leg
                 // swings clear, then recover gradually after the second kick.
                 float lift = release + 6;
-                collapse = 0.77f * Ease(frame, lift, lift + 10) * (1 - Ease(frame, Handoff + 4, Total));
+                collapse = 0.885f * Ease(frame, lift, lift + 7) * (1 - Ease(frame, Handoff + 9, Total));
+                pivot = -0.04f;
             }
             else
             {
                 // Only an unqueued tap plays past the handoff into its own recovery.
-                float folded = opener ? Math.Max(Handoff, release + 8) : release + 11;
+                float folded = release + (opener ? 6 : 8);
                 // The unqueued second swing recovers with the hands further apart.
-                collapse = (opener ? 1 - twoHands : 0.47f) * Ease(frame, release, folded)
-                    * (1 - Ease(frame, folded + 6, Total - 9));
+                collapse = (opener ? 1 - handoffScale : 0.47f) * Ease(frame, release, folded)
+                    * (1 - Ease(frame, Math.Max(Handoff, folded + 6), Total - 9));
+                if (opener) pivot = handoffPivot * (1 - Ease(frame, Handoff, Handoff + 6));
             }
             if (collapse <= 0) return pose;
             var p = pose.LocalPosition;
