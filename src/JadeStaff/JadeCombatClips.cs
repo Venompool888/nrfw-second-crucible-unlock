@@ -29,7 +29,7 @@ namespace NRFWJadeStaff
                 Compatible(d2, JadeStaffPolicy.ClipChargeD2, Apex + JadeStaffPolicy.DefaultChargeD2Spec.TotalFrames))
             {
                 clips[JadeStaffPolicy.ClipChargeHold] = Raise(d2);
-                clips[JadeStaffPolicy.ClipChargeD2] = Cut(d2, Apex, JadeStaffPolicy.DefaultChargeD2Spec);
+                clips[JadeStaffPolicy.ClipChargeD2] = Cut(d2, Apex, JadeStaffPolicy.DefaultChargeD2Spec, reference);
             }
             else
             {
@@ -115,16 +115,54 @@ namespace NRFWJadeStaff
             };
         }
 
-        private static JadeMotionClip Cut(JadeMotionClip source, int start, JadeActionTimingSpec spec)
+        private static JadeMotionClip Cut(
+            JadeMotionClip source,
+            int start,
+            JadeActionTimingSpec spec,
+            JadeMotionClip? standPose = null)
         {
             // Omit the original root curve. D2's recovery retreats and the step has
             // already begun. Both cuts use the action's own short forward movement.
+            int count = spec.TotalFrames;
+            int stride = source.BoneNames.Length;
+            var hips = source.HipsLocalPosition[start..];
+            var rots = source.BoneLocalRotations[(start * stride)..];
+            var weapon = source.WeaponTrack[start..];
+
+            // MK11 D2 ends in a deep crouch (hipY ~0.34m vs ~0.85m standing). Preserve the apex
+            // handoff and slam (relF0..19) and rise smoothly to B2's standing neutral pose over relF20..39.
+            const int riseStart = 20;
+            if (standPose != null && count > riseStart && standPose.FrameCount > 0 &&
+                standPose.HasWeaponTrack && standPose.BoneNames.Length == stride)
+            {
+                int refLast = standPose.FrameCount - 1;
+                Vec3 targetHips = standPose.HipsLocalPosition[refLast];
+                WeaponPose6DoF targetWeapon = standPose.WeaponTrack[refLast];
+                for (int i = riseStart; i < count; ++i)
+                {
+                    float t = (i - (riseStart - 1f)) / (count - riseStart);
+                    float u = t * t * (3f - 2f * t);
+                    hips[i] = Vec3.Lerp(hips[i], targetHips, u);
+                    for (int j = 0; j < stride; ++j)
+                        rots[i * stride + j] = Quat.Slerp(
+                            rots[i * stride + j],
+                            standPose.BoneLocalRotations[refLast * stride + j],
+                            u).Normalized();
+                    var w = weapon[i];
+                    weapon[i] = new WeaponPose6DoF(
+                        Vec3.Lerp(w.LocalPosition, targetWeapon.LocalPosition, u),
+                        Quat.Slerp(w.LocalRotation, targetWeapon.LocalRotation, u).Normalized(),
+                        Vec3.Lerp(w.LocalScale, targetWeapon.LocalScale, u),
+                        w.Visible && targetWeapon.Visible);
+                }
+            }
+
             return new JadeMotionClip
             {
-                ClipId = spec.ClipId, FrameCount = spec.TotalFrames, BoneNames = source.BoneNames,
-                HipsLocalPosition = source.HipsLocalPosition[start..],
-                BoneLocalRotations = source.BoneLocalRotations[(start * source.BoneNames.Length)..],
-                WeaponTrack = source.WeaponTrack[start..],
+                ClipId = spec.ClipId, FrameCount = count, BoneNames = source.BoneNames,
+                HipsLocalPosition = hips,
+                BoneLocalRotations = rots,
+                WeaponTrack = weapon,
             };
         }
     }

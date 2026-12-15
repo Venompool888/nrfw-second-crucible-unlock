@@ -150,7 +150,7 @@ namespace NRFWJadeStaff
         // cannot advance the blend independently of the sampled motion.
         private const float Handoff = 5f / 60f;
         internal const float ActionCancelRelease = 0.075f;
-        internal const float IdleRelease = 0.16f;
+        internal const float IdleRelease = 0.22f;
         internal const float GripRelease = 0.30f;
         internal const float NaturalBlendOutSeconds = 0.18f;
         private int _tick;
@@ -172,13 +172,24 @@ namespace NRFWJadeStaff
         internal bool Releasing { get; private set; }
 
         internal static bool FinishBeforeFade(JadeActionTimingSpec? spec) =>
-            spec?.Studio is { UseComboCadence: true } &&
-            spec.ActionGuid is JadeStaffPolicy.ActionJadeB2124Guid or JadeStaffPolicy.ActionJadeB2124KicksGuid;
+            spec != null &&
+            spec.ActionGuid != JadeStaffPolicy.ActionChargeHoldGuid &&
+            (spec.Studio == null || spec.Studio.UseComboCadence || JadeRun187.IsRun(spec.ActionGuid));
 
-        // Allow two frames of interpolation at the recovery boundary.
+        // Allow two frames of interpolation at protected recovery boundaries, and treat natural
+        // completions on walk-cancellable moves (past InterruptAllFrame and within 5 frames of end)
+        // as full grip-return handoffs without delaying early walk-cancels.
         internal static bool InGripRecovery(JadeMotionClip? clip, float seconds) =>
-            clip?.StudioTiming is { } spec && FinishBeforeFade(spec) &&
-            seconds * clip.FrameRate >= spec.NextAttackStartFrame - 2;
+            InGripRecovery(clip, clip?.StudioTiming, seconds);
+
+        internal static bool InGripRecovery(JadeMotionClip? clip, JadeActionTimingSpec? spec, float seconds)
+        {
+            if (clip == null || !FinishBeforeFade(spec)) return false;
+            float frame = seconds * clip.FrameRate;
+            if (spec!.InterruptMoveFrame >= spec.TotalFrames)
+                return frame >= spec.NextAttackStartFrame - 2;
+            return frame >= spec.InterruptAllFrame && seconds >= clip.DurationSeconds - 5f / clip.FrameRate;
+        }
 
         internal static float ComputeBlendOutSeconds(JadeActionTimingSpec? spec, float clipDurationSeconds, float frameRate)
         {
@@ -379,13 +390,16 @@ namespace NRFWJadeStaff
         // and preserving continuity with the caller's last blend weight.
         // Only advance the pose after the action layer returns to locomotion.
         // Never extend the simulation, reissue hits or replay audio cues.
-        internal float AdvanceRelease(float delta, JadeMotionClip? clip, ref float seconds)
+        internal float AdvanceRelease(float delta, JadeMotionClip? clip, ref float seconds) =>
+            AdvanceRelease(delta, clip, clip?.StudioTiming, ref seconds);
+
+        internal float AdvanceRelease(float delta, JadeMotionClip? clip, JadeActionTimingSpec? spec, ref float seconds)
         {
             if (clip != null)
             {
                 float step = float.IsFinite(delta) && delta > 0f ? MathF.Min(delta, 0.05f) : 0f;
                 // Once a normal fade has begun, never ramp its weight back up.
-                bool finishing = _releaseTime == 0f && InGripRecovery(clip, seconds) && seconds < clip.DurationSeconds &&
+                bool finishing = _releaseTime == 0f && InGripRecovery(clip, spec, seconds) && seconds < clip.DurationSeconds &&
                     float.IsFinite(delta) && delta >= 0f;
                 seconds = MathF.Min(clip.DurationSeconds, seconds + step);
                 if (finishing) return _releaseStartWeight; // display the final sample before starting the fade

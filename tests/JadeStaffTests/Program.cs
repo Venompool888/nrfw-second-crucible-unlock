@@ -1130,8 +1130,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(oneFrame > 0.7f && oneFrame < 1f, "one missing action frame fades instead of snapping to idle");
     Assert(blend.ReleaseWeight(0.1f) == 0, "interrupted pose fully returns to native animation");
 
-    // Dual release durations (0.16s idle vs 0.075s action cancel) and startWeight continuity (no pop 0.45 -> 1.0)
-    Assert(Near(JadePoseBlend.IdleRelease, 0.16f) && Near(JadePoseBlend.ActionCancelRelease, 0.075f) &&
+    // Dual release durations (0.22s idle vs 0.075s action cancel) and startWeight continuity (no pop 0.45 -> 1.0)
+    Assert(Near(JadePoseBlend.IdleRelease, 0.22f) && Near(JadePoseBlend.ActionCancelRelease, 0.075f) &&
         Near(JadePoseBlend.NaturalBlendOutSeconds, 0.18f),
         "JadePoseBlend release durations and natural blend-out constants verified");
     blend.BeginRelease(source, startWeight: 0.45f, duration: JadePoseBlend.IdleRelease);
@@ -1142,23 +1142,34 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     float idleDone = blend.ReleaseWeight(JadePoseBlend.IdleRelease);
     Assert(Near(idleZero, 0.45f) && idleHalf < 0.45f && Near(idleHalf, 0.225f) &&
         idleAfterCancelWindow > 0.15f && Near(idleDone, 0f),
-        "idle release preserves startWeight=0.45 continuity without popping to 1.0 and eases over 0.16s");
+        "idle release preserves startWeight=0.45 continuity without popping to 1.0 and eases over 0.22s");
 
     blend.BeginRelease(source, startWeight: 1f, duration: JadePoseBlend.IdleRelease);
     float idleAt75ms = blend.ReleaseWeight(JadePoseBlend.ActionCancelRelease);
     blend.BeginRelease(source, startWeight: 1f, duration: JadePoseBlend.ActionCancelRelease);
     float cancelAt75ms = blend.ReleaseWeight(JadePoseBlend.ActionCancelRelease);
     Assert(idleAt75ms > 0.5f && Near(cancelAt75ms, 0f),
-        "idle release (0.16s) stays smooth past 75ms while dodge/action cancel (0.075s) completes snappily");
+        "idle release (0.22s) stays smooth past 75ms while dodge/action cancel (0.075s) completes snappily");
 
-    // Per-clip adaptive BlendOutSeconds: 0.18s for Kicks/normal combos, safely clamped on short moves & ChargeHold
+    // Playable actions finish at full weight before grip return; ChargeHold and fallback specs keep bounded pre-fade
     float kicksBlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultB2124KicksSpec, 63f / 60f, 60f);
+    float d2BlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultChargeD2Spec, 40f / 60f, 60f);
+    float runKickBlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultRunShadowKickSpec, 59f / 60f, 60f);
+    float b1BlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultB1Spec, 87f / 60f, 60f);
     float holdBlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.ChargeHoldSpec, 54f / 60f, 60f);
-    float shortSpecBlendOut = JadePoseBlend.ComputeBlendOutSeconds(
-        JadeStaffPolicy.DefaultChargeD2Spec with { RecoveryFrames = 10 }, 40f / 60f, 60f);
-    Assert(Near(kicksBlendOut, 0.18f) && holdBlendOut < 0.02f &&
-        shortSpecBlendOut < 0.10f && shortSpecBlendOut > 0.08f,
-        "ComputeBlendOutSeconds gives 0.18s on Kicks and clamps <= 0.55*recoveryTail on ChargeHold/short moves");
+    float fallbackBlendOut = JadePoseBlend.ComputeBlendOutSeconds(null, 1.0f, 60f);
+    float shortFallbackBlendOut = JadePoseBlend.ComputeBlendOutSeconds(null, 0.40f, 60f);
+    Assert(Near(kicksBlendOut, 0f) && Near(d2BlendOut, 0f) && Near(runKickBlendOut, 0f) && Near(b1BlendOut, 0f) &&
+        JadePoseBlend.FinishBeforeFade(JadeStaffPolicy.DefaultChargeD2Spec) &&
+        !JadePoseBlend.FinishBeforeFade(JadeStaffPolicy.ChargeHoldSpec) &&
+        holdBlendOut < 0.02f && Near(fallbackBlendOut, 0.18f) && Near(shortFallbackBlendOut, 0.10f),
+        "FinishBeforeFade eliminates premature pre-blend on playable moves while ChargeHold/null spec stay bounded");
+
+    // Zero-cost melee follow-ups must resolve ActionCostType.Unspecified so exhausted AttackStaminaCost cannot block them
+    Assert(JadeStaffPolicy.ResolveActionCostType(false, 0, 0) == JadeStaffPolicy.ActionCostTypeUnspecified &&
+        JadeStaffPolicy.ResolveActionCostType(false, JadeStaffPolicy.DefaultB1Spec.StaminaCost, 0) == JadeStaffPolicy.ActionCostTypeMeleeAttack &&
+        JadeStaffPolicy.ResolveActionCostType(true, 0, JadeStaffPolicy.DefaultRazorRang1Spec.FocusCost) == JadeStaffPolicy.ActionCostTypeSpecial,
+        "ResolveActionCostType uses Unspecified for zero-cost follow-ups, MeleeAttack for stamina attacks, Special for runes");
 
     blend.Begin(source, resumeSeconds: 0.55f);
     Assert(Near(blend.Weight(0.55f), 0), "mid-action resume starts at last rendered pose");

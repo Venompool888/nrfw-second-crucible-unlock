@@ -71,6 +71,30 @@ internal static class JadeRunTests
                     spec.Studio!.LeftFoot.Length == spec.TotalFrames + 1 && spec.Studio.RightFoot.Length == spec.TotalFrames + 1 &&
                     regions.Length == 1 && regions[0].BaseLine == 1 && regions[0].EndFrame == spec.TotalFrames,
                     "one Studio clock, complete contact tracks for " + spec.ClipId);
+                check(spec.InterruptMoveFrame == spec.TotalFrames && spec.InterruptAllFrame == spec.TotalFrames &&
+                    JadePoseBlend.FinishBeforeFade(spec) && JadePoseBlend.ComputeBlendOutSeconds(spec, spec.TotalFrames / 60f, 60f) == 0f,
+                    spec.ClipId + " shields recovery from held-stick cutoff and finishes before fading");
+            }
+            check(JadeStaffPolicy.ResolveActionCostType(false, follow.StaminaCost, follow.FocusCost) ==
+                JadeStaffPolicy.ActionCostTypeUnspecified, "zero-cost RunFlower uses ActionCostType.Unspecified");
+            foreach (var (runClip, fromFrame) in new[] { (tap, 51), (flower, 137) })
+            {
+                foreach (int hz in new[] { 30, 60, 120 })
+                {
+                    float dt = 1f / hz, time = fromFrame / runClip.FrameRate;
+                    var blend = new JadePoseBlend();
+                    blend.BeginRelease(WeaponPose6DoF.Hidden, 1f, JadePoseBlend.GripRelease);
+                    bool full = true;
+                    for (int n = 0; n < hz && time < runClip.DurationSeconds; n++)
+                    {
+                        float prev = time;
+                        full &= blend.AdvanceRelease(dt, runClip, ref time) == 1f && time > prev;
+                    }
+                    float fade = blend.AdvanceRelease(dt, runClip, ref time);
+                    for (int n = 0; n < hz; n++) fade = blend.AdvanceRelease(dt, runClip, ref time);
+                    check(full && time == runClip.DurationSeconds && fade == 0f,
+                        $"{runClip.ClipId} at {hz} Hz plays cleanly from F{fromFrame} to final frame before fading");
+                }
             }
         }
 

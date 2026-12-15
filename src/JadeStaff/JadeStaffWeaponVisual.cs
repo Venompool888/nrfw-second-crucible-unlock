@@ -81,6 +81,8 @@ namespace NRFWJadeStaff
             internal bool AnimatorControlled;
             internal int LastAnimatorControlFrame = -1;
             internal int AppliedSkinGeneration = -1;
+            internal Quat LastAnimatorLocalRot = Quat.Identity;
+            internal bool HasAnimatorLocalRot;
 
             internal bool IsAlive =>
                 CustomRootGo != null &&
@@ -332,17 +334,30 @@ namespace NRFWJadeStaff
                     else
                     {
                         targetLocalPos = Vector3.Lerp(restLocalPos, targetLocalPos, w);
-                        targetLocalRot = Quaternion.Slerp(restLocalRot, targetLocalRot, w);
+                        if (state.HasAnimatorLocalRot)
+                        {
+                            var restQ = new Quat(restLocalRot.x, restLocalRot.y, restLocalRot.z, restLocalRot.w).Normalized();
+                            var tgtQ = new Quat(targetLocalRot.x, targetLocalRot.y, targetLocalRot.z, targetLocalRot.w).Normalized();
+                            var blendedQ = JadePoseBlend.BlendRotation(restQ, tgtQ, state.LastAnimatorLocalRot, w);
+                            targetLocalRot = new Quaternion(blendedQ.X, blendedQ.Y, blendedQ.Z, blendedQ.W);
+                        }
+                        else
+                        {
+                            targetLocalRot = Quaternion.Slerp(restLocalRot, targetLocalRot, w);
+                        }
                         pose = pose with { LocalScale = Vec3.Lerp(Vec3.One, pose.LocalScale, w) };
                     }
                 }
 
                 staffTf.localRotation = targetLocalRot;
+                var writtenRot = new Quat(targetLocalRot.x, targetLocalRot.y, targetLocalRot.z, targetLocalRot.w).Normalized();
+                state.LastAnimatorLocalRot = writtenRot;
+                state.HasAnimatorLocalRot = true;
                 // The next handoff must start from the actual hand/track blend, even on interruption.
                 pose = pose with
                 {
                     LocalPosition = new Vec3(targetLocalPos.x, targetLocalPos.y, targetLocalPos.z),
-                    LocalRotation = new Quat(targetLocalRot.x, targetLocalRot.y, targetLocalRot.z, targetLocalRot.w)
+                    LocalRotation = writtenRot
                 };
 
                 if (activeActionGuid is JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid
@@ -774,6 +789,7 @@ namespace NRFWJadeStaff
         private static void RestoreRestTransform(StaffVisualState state)
         {
             state.AnimatorControlled = false;
+            state.HasAnimatorLocalRot = false;
             if (state.CustomRoot != null)
             {
                 Transform? restParent = state.RestParent ?? state.HandRoot;

@@ -214,7 +214,7 @@ namespace NRFWJadeStaff
                 {
                     TotalFrames = TapEnd, StartupFrames = Launch, ActiveFrames = Brake + 1 - Launch,
                     RecoveryFrames = TapEnd - Brake - 1, QueueStartFrame = 49, NextAttackStartFrame = 50,
-                    InterruptActionFrame = 50, InterruptMoveFrame = 51, InterruptAllFrame = 55,
+                    InterruptActionFrame = 50, InterruptMoveFrame = TapEnd, InterruptAllFrame = TapEnd,
                     FallbackRootDeltaZ = Cap, FallbackRootPeakY = 0,
                     HitWindows = new[] { kick.HitWindows[0] with { StartFrame = Launch, EndFrame = Brake,
                         Part = JadeHitPart.LeftFoot, KnockDown = false, KickbackMulti = 0.65 } },
@@ -247,7 +247,7 @@ namespace NRFWJadeStaff
                 ClipId = JadeStaffPolicy.ClipRunFlower, ActionGuid = JadeStaffPolicy.ActionRunFlowerGuid,
                 TotalFrames = Last - Branch, StartupFrames = hits[0].StartFrame, ActiveFrames = recovery - hits[0].StartFrame,
                 RecoveryFrames = Last - Branch - recovery, QueueStartFrame = recovery - 2, NextAttackStartFrame = 131,
-                InterruptActionFrame = 131, InterruptMoveFrame = 137, InterruptAllFrame = 143,
+                InterruptActionFrame = 131, InterruptMoveFrame = Last - Branch, InterruptAllFrame = Last - Branch,
                 StaminaCost = 0, FallbackRootDeltaZ = 0, FallbackRootPeakY = 0, HitWindows = hits,
                 EarlyDodgeCancelFrame = -1,
             };

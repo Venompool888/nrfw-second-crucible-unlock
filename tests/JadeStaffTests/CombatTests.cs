@@ -63,6 +63,17 @@ internal static class CombatTests
         check(P.RiposteSpec.StaminaCost == 0 && P.RiposteSpec.FocusCost == 0 &&
               P.RiposteSpec.HitWindows.Single().DamageCompoundingMod > 0 && P.GetMoveFeelSpec(P.ActionRiposteGuid).UseWeaponCollider,
               "one damaging counter at no extra cost");
+        check(P.DefaultChargeD2Spec.InterruptMoveFrame == 40 && P.DefaultChargeD2Spec.InterruptAllFrame == 40 &&
+              P.ChargeEarlySpec.InterruptMoveFrame == 40 && P.ChargeEarlySpec.InterruptAllFrame == 40,
+              "ChargeD2 and ChargeEarly shield full 40F recovery from held-stick cutoffs while keeping F25 dodge/action cancel");
+        check(P.ResolveActionCostType(false, P.ChargeEarlySpec.StaminaCost, P.ChargeEarlySpec.FocusCost) == P.ActionCostTypeUnspecified &&
+              P.ResolveActionCostType(false, P.DefaultChargeD2Spec.StaminaCost, P.DefaultChargeD2Spec.FocusCost) == P.ActionCostTypeUnspecified &&
+              P.ResolveActionCostType(false, P.RiposteSpec.StaminaCost, P.RiposteSpec.FocusCost) == P.ActionCostTypeUnspecified,
+              "zero-cost charge release and riposte resolve ActionCostType.Unspecified");
+        check(JadePoseBlend.FinishBeforeFade(P.DefaultChargeD2Spec) &&
+              JadePoseBlend.FinishBeforeFade(P.ChargeEarlySpec) &&
+              !JadePoseBlend.FinishBeforeFade(P.ChargeHoldSpec),
+              "charge release finishes clip before grip return while ChargeHold retains bounded blend");
         foreach (long id in P.AllCustomActionGuids)
             check(P.TryGetClipIdForActionGuid(id, out var key) && key.Length > 0, "mapped action " + id);
 
@@ -103,5 +114,68 @@ internal static class CombatTests
         JadeCombatClips.Prepare(clips, root, null, _ => { });
         check(clips[P.ClipParry].FrameCount == 84 && !clips.ContainsKey(P.ClipChargeD2) && !clips.ContainsKey(P.ClipChargeHold),
               "valid gesture is independent of incompatible charge assets");
+
+        // ChargeD2 crouch-to-standing recovery blend: preserves apex handoff + active slam (relF0..19)
+        // and rises smoothly from MK11 crouch (hipY=0.340m) to B2 standing idle (hipY=0.855m) over relF20..39.
+        Quat standingRot = new Quat(0f, MathF.Sin(0.35f), 0f, MathF.Cos(0.35f)).Normalized();
+        var standingPose = new WeaponPose6DoF(new Vec3(0.18f, 1.05f, 0.22f), standingRot, new Vec3(1f, 1f, 0.85f), true);
+        var crouchClip = new JadeMotionClip
+        {
+            ClipId = P.ClipChargeD2,
+            FrameCount = 62,
+            BoneNames = new[] { "hips" },
+            HipsLocalPosition = Enumerable.Range(0, 62).Select(i => new Vec3(0f, i < 29 ? 0.90f : 0.340f, 0f)).ToArray(),
+            BoneLocalRotations = Enumerable.Repeat(Quat.Identity, 62).ToArray(),
+            WeaponTrack = Enumerable.Range(0, 62).Select(_ =>
+                new WeaponPose6DoF(new Vec3(0f, 0.259f, 0.4f), Quat.Identity, Vec3.One, true)).ToArray(),
+        };
+        var standingRef = new JadeMotionClip
+        {
+            ClipId = P.ClipJadeB2,
+            FrameCount = 96,
+            BoneNames = new[] { "hips" },
+            HipsLocalPosition = Enumerable.Repeat(new Vec3(0f, 0.855f, 0f), 96).ToArray(),
+            BoneLocalRotations = Enumerable.Repeat(standingRot, 96).ToArray(),
+            WeaponTrack = Enumerable.Repeat(standingPose, 96).ToArray(),
+        };
+        var standClips = new Dictionary<string, JadeMotionClip>
+        {
+            [P.ClipJadeB2] = standingRef,
+            [P.ClipChargeD2] = crouchClip,
+            [P.ClipQuickstepStrike] = Sample(P.ClipQuickstepStrike, 60),
+        };
+        JadeCombatClips.Prepare(standClips, root, null, _ => { });
+        var rose = standClips[P.ClipChargeD2];
+        JadeMotionFormat.Validate(rose);
+        bool monotonicRise = true;
+        for (int i = 20; i < 40; ++i)
+            if (rose.HipsLocalPosition[i].Y < rose.HipsLocalPosition[i - 1].Y - 1e-5f) monotonicRise = false;
+        float dotEnd = MathF.Abs(rose.BoneLocalRotations[39].X * standingRot.X + rose.BoneLocalRotations[39].Y * standingRot.Y +
+            rose.BoneLocalRotations[39].Z * standingRot.Z + rose.BoneLocalRotations[39].W * standingRot.W);
+        check(MathF.Abs(rose.HipsLocalPosition[0].Y - 0.90f) < 1e-5f &&
+              MathF.Abs(rose.HipsLocalPosition[19].Y - 0.340f) < 1e-5f &&
+              monotonicRise &&
+              MathF.Abs(rose.HipsLocalPosition[39].Y - 0.855f) < 1e-4f &&
+              MathF.Abs(rose.WeaponTrack[39].LocalPosition.Y - standingPose.LocalPosition.Y) < 1e-4f &&
+              dotEnd > 0.9999f,
+              "ChargeD2 smoothly rises from MK11 crouch to B2 standing neutral across relF20..39 while preserving relF0..19");
+
+        // InGripRecovery + AdvanceRelease displays full standing frame 39 before starting GripRelease fade
+        check(JadePoseBlend.InGripRecovery(rose, P.DefaultChargeD2Spec, 30f / 60f) &&
+              JadePoseBlend.InGripRecovery(rose, P.ChargeEarlySpec, 30f / 60f),
+              "ChargeD2 and ChargeEarly enter grip recovery from F30");
+        var d2Blend = new JadePoseBlend();
+        d2Blend.BeginRelease(WeaponPose6DoF.Hidden, 1f, JadePoseBlend.GripRelease);
+        float d2Time = 30f / 60f;
+        bool d2Full = true;
+        for (int n = 0; n < 60 && d2Time < rose.DurationSeconds; ++n)
+        {
+            float prev = d2Time;
+            d2Full &= d2Blend.AdvanceRelease(1f / 60f, rose, P.DefaultChargeD2Spec, ref d2Time) == 1f && d2Time > prev;
+        }
+        float d2Fade = d2Blend.AdvanceRelease(1f / 60f, rose, P.DefaultChargeD2Spec, ref d2Time);
+        for (int n = 0; n < 60; ++n) d2Fade = d2Blend.AdvanceRelease(1f / 60f, rose, P.DefaultChargeD2Spec, ref d2Time);
+        check(d2Full && d2Time == rose.DurationSeconds && d2Fade == 0f,
+              "ChargeD2 finishes displaying its standing frame before fading smoothly to native idle");
     }
 }

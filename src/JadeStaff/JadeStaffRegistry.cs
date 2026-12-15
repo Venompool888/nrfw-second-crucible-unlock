@@ -789,9 +789,7 @@ namespace NRFWJadeStaff
             copy.ActionArchetype = (ActionArchetype)(isSpecial
                 ? JadeStaffPolicy.ActionArchetypeRanged
                 : JadeStaffPolicy.ActionArchetypeCombo);
-            copy.CostType = (ActionCostType)(isSpecial
-                ? JadeStaffPolicy.ActionCostTypeSpecial
-                : JadeStaffPolicy.ActionCostTypeMeleeAttack);
+            copy.CostType = (ActionCostType)JadeStaffPolicy.ResolveActionCostType(isSpecial, spec.StaminaCost, spec.FocusCost);
             copy.UseProceduralInterrupts = false;
             copy.UseProceduralRTTMForPlayer = false;
             copy.UseProceduralAttackSections = false;
@@ -1263,6 +1261,7 @@ namespace NRFWJadeStaff
             if (resource == Il2Cpp.ResourceType.Stamina && flatAmount == 0)
             {
                 action.Cost = new MultiHeroActionCostHelper { Costs = new Il2CppReferenceArray<HeroActionCostHelper>(0) };
+                action.CostType = (ActionCostType)JadeStaffPolicy.ActionCostTypeUnspecified;
                 return;
             }
             var entries = new Il2CppSystem.Collections.Generic.List<CostEntry>();

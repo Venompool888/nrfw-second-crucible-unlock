@@ -191,7 +191,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.19";
+        internal const string Version = "0.1.0-t190.20";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -430,8 +430,13 @@ namespace NRFWJadeStaff
         internal const int ResourceTypeFocus = 3;
         internal const int CostModeFlat = 0;
 
+        internal const int ActionCostTypeUnspecified = 0;
         internal const int ActionCostTypeMeleeAttack = 8;
         internal const int ActionCostTypeSpecial = 11;
+
+        internal static int ResolveActionCostType(bool isSpecial, int staminaCost, int focusCost) =>
+            isSpecial ? ActionCostTypeSpecial
+            : (staminaCost <= 0 && focusCost <= 0 ? ActionCostTypeUnspecified : ActionCostTypeMeleeAttack);
         internal const int ActionTypeMelee = 2;
         internal const int ActionTypeSpecial = 8;
         internal const int ActionTypeDodge = 16;
@@ -869,8 +874,8 @@ namespace NRFWJadeStaff
             QueueStartFrame: 18,
             NextAttackStartFrame: 25,
             InterruptActionFrame: 25,
-            InterruptMoveFrame: 30,
-            InterruptAllFrame: 36,
+            InterruptMoveFrame: 40,
+            InterruptAllFrame: 40,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 0, // already paid on entry to the hold

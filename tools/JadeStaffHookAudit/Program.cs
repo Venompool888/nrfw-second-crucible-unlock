@@ -112,6 +112,7 @@ var expectedEnums = new[]
     ("Il2Cpp.ResourceType", "Stamina", JadeStaffPolicy.ResourceTypeStamina),
     ("Il2Cpp.ResourceType", "Focus", JadeStaffPolicy.ResourceTypeFocus),
     ("Il2Cpp.CostMode", "Flat", JadeStaffPolicy.CostModeFlat),
+    (Q + "ActionCostType", "Unspecified", JadeStaffPolicy.ActionCostTypeUnspecified),
     (Q + "ActionCostType", "MeleeAttack", JadeStaffPolicy.ActionCostTypeMeleeAttack),
     (Q + "ActionCostType", "Special", JadeStaffPolicy.ActionCostTypeSpecial),
     (Q + "ActionType", "Melee", JadeStaffPolicy.ActionTypeMelee),

@@ -87,7 +87,7 @@ internal static class StudioComboTests
             "Held movement must not end Kicks at F241 or via the catch-all at F245 before F254");
         check(specs[2].InterruptMoveFrame == 118 && specs[2].InterruptAllFrame == 118,
             "Unqueued Spin keeps all 28 recovery frames if the fourth attack cannot start");
-        foreach (var spec in specs.Skip(2))
+        foreach (var spec in specs)
             check(JadePoseBlend.ComputeBlendOutSeconds(spec, spec.TotalFrames / 60f, 60) == 0,
                 $"{spec.ClipId} must not fade its final 11 frames into the native pose before playback ends");
         check(specs[0].StaminaCost == 12 && specs[1].StaminaCost == 14 && specs[2].StaminaCost == 14 && specs[3].StaminaCost == 16,
@@ -278,8 +278,8 @@ internal static class StudioComboTests
         var interrupted = new JadePoseBlend();
         check(!JadePoseBlend.InGripRecovery(clips[2], 60f/60) &&
             JadePoseBlend.InGripRecovery(clips[2], 117f/60) && JadePoseBlend.InGripRecovery(clips[3], 61f/60) &&
-            !JadePoseBlend.InGripRecovery(clips[1], clips[1].DurationSeconds),
-            "Only late Spin and Kicks returns use the longer wrist handoff");
+            !JadePoseBlend.InGripRecovery(clips[1], 61f/60) && JadePoseBlend.InGripRecovery(clips[1], clips[1].DurationSeconds),
+            "Protected recoveries wait for their final frame; walk-cancellable B2 uses grip handoff only when naturally completed");
         float spinTime = 97f / 60;
         interrupted.BeginRelease(WeaponPose6DoF.Hidden, 1, JadePoseBlend.IdleRelease);
         interrupted.AdvanceRelease(1f / 60, clips[2], ref spinTime);
@@ -293,7 +293,8 @@ internal static class StudioComboTests
         interrupted.BeginRelease(WeaponPose6DoF.Hidden, 1, JadePoseBlend.IdleRelease);
         float previousWeight = 1;
         bool monotone = true;
-        for (int n = 0; n < 12; n++)
+        int releaseFrames = (int)MathF.Ceiling(JadePoseBlend.IdleRelease * 60f) + 1;
+        for (int n = 0; n < releaseFrames; n++)
         {
             float weight = interrupted.AdvanceRelease(1f / 60, clips[2], ref spinTime);
             monotone &= weight <= previousWeight;
