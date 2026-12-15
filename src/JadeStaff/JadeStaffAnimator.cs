@@ -38,7 +38,6 @@ namespace NRFWJadeStaff
             internal IntPtr AvatarPtr;
             internal string[] BoneNames = Array.Empty<string>();
             internal Transform? RootJnt;
-            internal Transform? KickTrailJoint;
             internal JadeCarryRig? Carry;
             internal Transform?[] Joints = Array.Empty<Transform?>();
             internal int MappedCount;
@@ -436,24 +435,15 @@ namespace NRFWJadeStaff
             state.Carrying = carry.HasValue;
             WriteBody(state, rig, hipsPos, state.SampleBuffer, weight);
 
-            // Drive Bo Staff 6DoF transform directly under root_JNT when the clip provides a WeaponTrack,
-            // and feed move-specific emerald VFX (Spinning Bo, Charge D2, Staff Slam, Shadow Kick dash trail).
+            // Keep the animated staff in skeleton root space.
             if (weaponPtr != IntPtr.Zero)
             {
-                Vector3? kickDashPos = null;
-                if (actionGuid == JadeStaffPolicy.ActionRunShadowKickGuid)
-                {
-                    Transform? kickTf = rig.KickTrailJoint ?? rig.Joints[0];
-                    if (kickTf != null)
-                        kickDashPos = kickTf.position;
-                }
-
                 state.DrivingWeapon = clip.HasWeaponTrack || actionGuid == JadeStaffPolicy.ActionRunShadowKickGuid ||
                     JadeStaffPolicy.IsJadeRazorRangActionGuid(actionGuid);
                 if (state.DrivingWeapon)
                 {
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
-                        weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid, kickDashPos, carry);
+                        weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid, carry);
                 }
                 else
                 {
@@ -677,13 +667,6 @@ namespace NRFWJadeStaff
                 }
             }
 
-            Transform? kickTrailJoint = null;
-            if (!byName.TryGetValue("legR1_mainJoint3_JNT", out kickTrailJoint) || kickTrailJoint == null)
-            {
-                if (!byName.TryGetValue("legL1_mainJoint3_JNT", out kickTrailJoint) || kickTrailJoint == null)
-                    kickTrailJoint = joints.Length > 0 ? joints[0] : null;
-            }
-
             var rig = new RigBinding
             {
                 AvatarPtr = avatarPtr,
@@ -691,7 +674,6 @@ namespace NRFWJadeStaff
                 RootJnt = primaryRootJnt,
                 Carry = primaryRootJnt.name == "root_JNT" && joints[0] != null
                     ? JadeCarryRig.Bind(primaryRootJnt, byName) : null,
-                KickTrailJoint = kickTrailJoint,
                 Joints = joints,
                 MappedCount = mapped,
             };

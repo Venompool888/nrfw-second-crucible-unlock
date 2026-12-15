@@ -59,6 +59,57 @@ namespace NRFWJadeStaff
                 new(from, to, rate, JadeStaffPolicy.FPEasingLinear, 0, JadeStaffPolicy.FPEasingLinear, 0);
         }
 
+        // Observe the verified action clock. Times are elapsed milliseconds from the
+        // first B1 sample, including input delays and hitstop. Never infer damage or
+        // completion from an action id change. Limit output per hero and world.
+        internal sealed class CadenceTrace
+        {
+            private long previous, startMs;
+            private int reports, firstTick, lastPose;
+            private long second, third, plant, kicks, recovery;
+            internal bool Finished => reports >= 6;
+
+            internal string? Observe(long action, long timeRaw, int tick, long nowMs)
+            {
+                if (Finished) return null;
+                string? result = null;
+                if (action != previous)
+                {
+                    if (previous == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0)
+                    {
+                        reports++;
+                        string next = action == JadeStaffPolicy.ActionJadeB1Guid ? "B1" : action == 0 ? "idle" : "other";
+                        result = $"Studio cadence observed ms from B1: B2={second} B2124={third} F186={plant} F200={kicks} F224={recovery}" +
+                            $" exit={nowMs - startMs} next={next} lastPose={lastPose} simTicks={tick - firstTick}";
+                    }
+                    if (action == JadeStaffPolicy.ActionJadeB1Guid)
+                    {
+                        startMs = nowMs;
+                        firstTick = tick;
+                        second = third = plant = kicks = recovery = -1;
+                    }
+                    else if (action == JadeStaffPolicy.ActionJadeB2Guid && previous == JadeStaffPolicy.ActionJadeB1Guid)
+                        second = nowMs - startMs;
+                    else if (action == JadeStaffPolicy.ActionJadeB2124Guid && previous == JadeStaffPolicy.ActionJadeB2Guid && second >= 0)
+                        third = nowMs - startMs;
+                    else
+                        second = third = -1;
+                    previous = action;
+                }
+
+                if (action == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0)
+                {
+                    // The final clip starts at source F101. Keep the last actual
+                    // pose even if a fast handoff skips the exact F224 sample.
+                    lastPose = 101 + (int)Math.Floor((timeRaw + 0.5) * JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
+                    if (lastPose >= 186 && plant < 0) plant = nowMs - startMs;
+                    if (lastPose >= 200 && kicks < 0) kicks = nowMs - startMs;
+                    if (lastPose >= 224 && recovery < 0) recovery = nowMs - startMs;
+                }
+                return result;
+            }
+        }
+
         internal static string DirectoryFor(string local) =>
             Path.Combine(local, "NRFW", "CerimStudio", "exports", "JadeStaff", "T190-254F");
 

@@ -20,15 +20,11 @@ namespace NRFWJadeStaff
     //   patching template prefab WeaponData.Id to WeaponItemGuid (same proven pattern as Nunchaku / PlagueWhip)
     // - Hides all template weapon renderers across Right/Left weapon transforms (restored cleanly on unequip/cleanup)
     // - Clones template URP weapon sharedMaterial and swaps BaseColor / Normal / Emissive / _Specular textures
-    // - Attaches emerald (#7cebb3 -> #24eb77) ±1.40m dual-tip + Shadow Kick dash LineRenderer ribbon trails (zero stubs)
     // - Syncs WeaponEnchantmentEffect MaterialPropertyBlock so elemental weapon buffs render natively
     // - Supports drift-free 6DoF weapon track takeover by reparenting directly to root_JNT during custom actions
     internal static unsafe class JadeStaffWeaponVisual
     {
         private const string CustomStaffRootName = "NRFW_JadeStaffRoot";
-        private static readonly Color EmeraldStartColor = new Color(0.486f, 0.922f, 0.702f, 0.92f); // #7cebb3
-        private static readonly Color EmeraldMidColor = new Color(0.141f, 0.922f, 0.467f, 0.65f);   // #24eb77
-        private static readonly Color EmeraldEndColor = new Color(0.000f, 0.439f, 0.220f, 0.00f);   // #007038 transparent
 
         private static bool _hooksInstalled;
         private static int _itemCompIdx = -1;
@@ -67,10 +63,6 @@ namespace NRFWJadeStaff
             internal Material? TemplateMaterial;
             internal readonly List<Material> OwnedMaterials = new();
 
-            internal JadeEmeraldRibbonTrail? TipTrailA;
-            internal JadeEmeraldRibbonTrail? TipTrailB;
-            internal JadeEmeraldRibbonTrail? KickDashTrail;
-            internal Material? TrailMaterial;
             internal Vector3 TipLocalA;
             internal Vector3 TipLocalB;
 
@@ -89,8 +81,6 @@ namespace NRFWJadeStaff
             internal bool AnimatorControlled;
             internal int LastAnimatorControlFrame = -1;
             internal int AppliedSkinGeneration = -1;
-            internal long LastTrailActionGuid;
-            internal bool LastPoseVisible;
 
             internal bool IsAlive =>
                 CustomRootGo != null &&
@@ -159,15 +149,6 @@ namespace NRFWJadeStaff
 
                 DestroyOwnedMaterials();
 
-                try { TipTrailA?.Dispose(); } catch { }
-                try { TipTrailB?.Dispose(); } catch { }
-                try { KickDashTrail?.Dispose(); } catch { }
-                if (TrailMaterial != null)
-                {
-                    try { UnityObject.Destroy(TrailMaterial); } catch { }
-                    TrailMaterial = null;
-                }
-
                 View = null;
                 Hero = null;
                 HandRoot = null;
@@ -180,16 +161,11 @@ namespace NRFWJadeStaff
                 StaffFilter = null;
                 StaffRenderer = null;
                 TemplateMaterial = null;
-                TipTrailA = null;
-                TipTrailB = null;
-                KickDashTrail = null;
                 PrimaryOriginalRenderer = null;
                 SharedMpb = null;
                 HadPropertyBlock = false;
                 AnimatorControlled = false;
                 LastAnimatorControlFrame = -1;
-                LastTrailActionGuid = 0;
-                LastPoseVisible = false;
             }
         }
 
@@ -320,14 +296,13 @@ namespace NRFWJadeStaff
         }
 
         // Called inside MoonAnimator evaluation window to drive the Bo Staff directly under root_JNT
-        // (immune to PostprocessChain hand-socket drag!) with move-specific emerald VFX profiles.
+        // to avoid PostprocessChain hand-socket drag.
         internal static WeaponPose6DoF ApplyAnimatorWeaponPose(
             IntPtr heroWeaponViewPtr,
             Transform rootJnt,
             WeaponPose6DoF pose,
             float blendWeight,
             long activeActionGuid = 0,
-            Vector3? kickDashWorldPos = null,
             WeaponPose6DoF? carry = null)
         {
             if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null ||
@@ -339,24 +314,6 @@ namespace NRFWJadeStaff
 
             state.AnimatorControlled = true;
             state.LastAnimatorControlFrame = Time.frameCount;
-
-            // Mandatory anti-streaking rule: immediately clear ribbon sample history whenever
-            // the active action segment switches or staff visibility toggles (hide <-> show).
-            bool actionSwitched = activeActionGuid != state.LastTrailActionGuid;
-            bool visibilityToggled = pose.Visible != state.LastPoseVisible;
-            if (actionSwitched || visibilityToggled)
-            {
-                state.TipTrailA?.Clear();
-                state.TipTrailB?.Clear();
-                if (actionSwitched)
-                    state.KickDashTrail?.Clear();
-                state.LastTrailActionGuid = activeActionGuid;
-                state.LastPoseVisible = pose.Visible;
-            }
-
-            ResolveMoveTrailProfile(activeActionGuid, out float widthScale, out float brightness, out float lifetime, out bool emitKickTrail);
-            state.TipTrailA?.ApplyProfile(widthScale, brightness, lifetime);
-            state.TipTrailB?.ApplyProfile(widthScale, brightness, lifetime);
 
             if (pose.Visible)
             {
@@ -406,116 +363,9 @@ namespace NRFWJadeStaff
             if (state.StaffRenderer != null)
                 state.StaffRenderer.enabled = pose.Visible;
 
-            bool emitStaffTrail = activeActionGuid != 0 && widthScale > 0f && pose.Visible && blendWeight > 0.25f;
-            UpdateTipTrails(state, emitStaffTrail);
-
-            if (state.KickDashTrail != null)
-            {
-                float now = Time.unscaledTime;
-                if (emitKickTrail && blendWeight > 0.20f)
-                {
-                    Vector3 dashPos = kickDashWorldPos ?? rootJnt.TransformPoint(new Vector3(0f, 0.85f, 0.25f));
-                    state.KickDashTrail.ApplyProfile(1.25f, 1.55f);
-                    state.KickDashTrail.Sample(dashPos, now, emitting: true);
-                }
-                else
-                {
-                    state.KickDashTrail.Sample(Vector3.zero, now, emitting: false);
-                }
-            }
-
             if (pose.Visible)
                 SyncMeleeTrailLocators(state);
             return pose;
-        }
-
-        // Per-move emerald ribbon profiles (widthScale / brightness / lifetime in seconds) calibrated
-        // for the 2.88m halberd-matched staff with ±1.40m dual-tip anchors.
-        private static void ResolveMoveTrailProfile(
-            long actionGuid,
-            out float widthScale,
-            out float brightness,
-            out float lifetime,
-            out bool emitKickTrail)
-        {
-            emitKickTrail = false;
-            switch (actionGuid)
-            {
-                case JadeStaffPolicy.ActionJadeB1Guid:
-                    widthScale = 1.35f;
-                    brightness = 1.65f;
-                    lifetime = 0.095f;
-                    return;
-                case JadeStaffPolicy.ActionJadeB2Guid:
-                    widthScale = 1.65f;
-                    brightness = 1.85f;
-                    lifetime = 0.135f;
-                    return;
-                case JadeStaffPolicy.ActionJadeB2124Guid:
-                    widthScale = 1.95f;
-                    brightness = 2.25f;
-                    lifetime = 0.165f;
-                    return;
-                case JadeStaffPolicy.ActionChargeHoldGuid:
-                case JadeStaffPolicy.ActionParryGuid:
-                    widthScale = 0f;
-                    brightness = 0f;
-                    lifetime = 0.05f;
-                    return;
-                case JadeStaffPolicy.ActionChargeEarlyGuid:
-                case JadeStaffPolicy.ActionChargeD2Guid:
-                    widthScale = 2.15f;
-                    brightness = 2.55f;
-                    lifetime = 0.185f;
-                    return;
-                case JadeStaffPolicy.ActionRunShadowKickGuid:
-                    widthScale = 0.85f;
-                    brightness = 1.10f;
-                    lifetime = 0.080f;
-                    emitKickTrail = true;
-                    return;
-                case JadeStaffPolicy.ActionRollTripGuid:
-                    widthScale = 1.75f;
-                    brightness = 1.95f;
-                    lifetime = 0.145f;
-                    return;
-                case JadeStaffPolicy.ActionQuickstepStrikeGuid:
-                    widthScale = 1.45f;
-                    brightness = 1.90f;
-                    lifetime = 0.105f;
-                    return;
-                case JadeStaffPolicy.ActionRiposteGuid:
-                    widthScale = 1.20f;
-                    brightness = 1.65f;
-                    lifetime = 0.095f;
-                    return;
-                case JadeStaffPolicy.ActionRuneSpinningBoGuid:
-                    widthScale = 1.85f;
-                    brightness = 2.15f;
-                    lifetime = 0.125f;
-                    return;
-                case JadeStaffPolicy.ActionRuneStaffSlamGuid:
-                case JadeStaffPolicy.ActionPlungeSlamGuid:
-                    widthScale = 2.30f;
-                    brightness = 2.70f;
-                    lifetime = 0.195f;
-                    return;
-                case JadeStaffPolicy.ActionRazorRang1Guid:
-                    widthScale = 1.25f;
-                    brightness = 1.75f;
-                    lifetime = 0.110f;
-                    return;
-                case JadeStaffPolicy.ActionRazorRang2Guid:
-                    widthScale = 1.50f;
-                    brightness = 2.05f;
-                    lifetime = 0.130f;
-                    return;
-                default:
-                    widthScale = 1.00f;
-                    brightness = 1.00f;
-                    lifetime = 0.140f;
-                    return;
-            }
         }
 
         internal static void ReleaseAnimatorWeaponPose(IntPtr heroWeaponViewPtr)
@@ -625,20 +475,13 @@ namespace NRFWJadeStaff
 
                 if (!state.AnimatorControlled)
                 {
-                    bool sheathed = TryReadIsSheathed(__instance);
-                    bool attacking = false;
                     try
                     {
                         var melee = __instance.MeleeEffects;
-                        if (melee != null)
-                        {
-                            if (!melee.IsBlunt) melee.IsBlunt = true;
-                            attacking = melee.AttackActive || melee.CollisionActive;
-                        }
+                        if (melee != null && !melee.IsBlunt) melee.IsBlunt = true;
                     }
                     catch { }
 
-                    UpdateTipTrails(state, attacking && !sheathed);
                     SyncMeleeTrailLocators(state);
                 }
 
@@ -761,7 +604,6 @@ namespace NRFWJadeStaff
                 mr.receiveShadows = true;
 
                 ApplyBundleToState(state, bundle, JadeStaffAssets.SkinGeneration);
-                AttachEmeraldTrails(state, rootGo.layer);
 
                 // Hide template weapon renderers only after custom mesh + materials succeed.
                 for (int i = 0; i < state.HiddenRenderers.Count; ++i)
@@ -837,7 +679,7 @@ namespace NRFWJadeStaff
                 ilMats[i] = mats[i];
             state.StaffRenderer.sharedMaterials = ilMats;
 
-            // Compute rest grip orientation & ±1.40m dual-tip ribbon anchors aligned to shipped 2H halberds:
+            // Compute rest grip orientation & ±1.40m native melee locators aligned to shipped 2H halberds:
             // - All 16 shipped 2H halberds run strictly coaxial along +Y through weaponRoot (0,0,0) with zero X/Z tilt.
             // - Staff mesh is symmetric along Z (-1.440..+1.440m, 2.880m total); -90 deg X maps +Z to weaponRoot +Y.
             // - RestLocalPosition (0, +0.42, 0) puts grip ratio at 35.4% (matching crimsonPoleaxe 35.3%),
@@ -874,261 +716,6 @@ namespace NRFWJadeStaff
             }
 
             state.AppliedSkinGeneration = skinGen;
-        }
-
-        private static void AttachEmeraldTrails(StaffVisualState state, int layer)
-        {
-            if (state.CustomRoot == null) return;
-
-            state.TrailMaterial = CreateEmeraldTrailMaterial(JadeStaffAssets.StaffTrailTexture);
-            state.TipTrailA = JadeEmeraldRibbonTrail.Create(
-                state.CustomRoot, "NRFW_JadeTrailTipA", state.TrailMaterial, layer,
-                lifetime: 0.22f, startWidth: 0.11f, endWidth: 0.01f);
-            state.TipTrailB = JadeEmeraldRibbonTrail.Create(
-                state.CustomRoot, "NRFW_JadeTrailTipB", state.TrailMaterial, layer,
-                lifetime: 0.22f, startWidth: 0.11f, endWidth: 0.01f);
-            state.KickDashTrail = JadeEmeraldRibbonTrail.Create(
-                state.CustomRoot, "NRFW_JadeShadowKickTrail", state.TrailMaterial, layer,
-                lifetime: 0.18f, startWidth: 0.24f, endWidth: 0.02f, minDist: 0.035f);
-        }
-
-        internal static Material? CreateEmeraldTrailMaterial(Texture2D? trailTexture)
-        {
-            Shader? shader = Shader.Find("Universal Render Pipeline/Particles/Unlit")
-                ?? Shader.Find("Particles/Standard Unlit")
-                ?? Shader.Find("Sprites/Default")
-                ?? Shader.Find("Universal Render Pipeline/Unlit");
-            if (shader == null) return null;
-
-            var mat = new Material(shader) { hideFlags = HideFlags.DontSave };
-            if (trailTexture != null)
-            {
-                try { mat.mainTexture = trailTexture; } catch { }
-                try { if (mat.HasProperty("_BaseMap")) mat.SetTexture("_BaseMap", trailTexture); } catch { }
-                try { if (mat.HasProperty("_MainTex")) mat.SetTexture("_MainTex", trailTexture); } catch { }
-            }
-            try { if (mat.HasProperty("_BaseColor")) mat.SetColor("_BaseColor", EmeraldStartColor); } catch { }
-            try { if (mat.HasProperty("_Color")) mat.SetColor("_Color", EmeraldStartColor); } catch { }
-            return mat;
-        }
-
-        internal sealed class JadeEmeraldRibbonTrail
-        {
-            private const int MaxSamples = 24;
-            private readonly GameObject _go;
-            private readonly LineRenderer _lr;
-            private readonly float _defaultLifetime;
-            private float _lifetime;
-            private readonly float _minDistSq;
-            private readonly float _baseStartWidth;
-            private readonly float _baseEndWidth;
-            private readonly List<(Vector3 Pos, float Time)> _samples = new(MaxSamples);
-            private bool _wasEmitting;
-            private float _lastWidthScale = 1.0f;
-            private float _lastBrightness = 1.0f;
-
-            private JadeEmeraldRibbonTrail(
-                GameObject go,
-                LineRenderer lr,
-                float lifetime,
-                float minDist,
-                float baseStartWidth,
-                float baseEndWidth)
-            {
-                _go = go;
-                _lr = lr;
-                _defaultLifetime = lifetime;
-                _lifetime = lifetime;
-                _minDistSq = minDist * minDist;
-                _baseStartWidth = baseStartWidth;
-                _baseEndWidth = baseEndWidth;
-            }
-
-            internal static JadeEmeraldRibbonTrail? Create(
-                Transform parent,
-                string name,
-                Material? trailMaterial,
-                int layer,
-                float lifetime = 0.22f,
-                float startWidth = 0.11f,
-                float endWidth = 0.01f,
-                float minDist = 0.04f)
-            {
-                var go = new GameObject(name) { hideFlags = HideFlags.DontSave };
-                go.layer = layer;
-                Transform tf = go.transform;
-                tf.SetParent(parent);
-                tf.localPosition = Vector3.zero;
-                tf.localRotation = Quaternion.identity;
-                tf.localScale = Vector3.one;
-
-                var lr = go.AddComponent(Il2CppType.Of<LineRenderer>())?.TryCast<LineRenderer>();
-                if (lr == null)
-                {
-                    UnityObject.Destroy(go);
-                    return null;
-                }
-
-                lr.useWorldSpace = true;
-                lr.loop = false;
-                lr.startWidth = startWidth;
-                lr.endWidth = endWidth;
-                lr.numCornerVertices = 2;
-                lr.numCapVertices = 2;
-                lr.shadowCastingMode = ShadowCastingMode.Off;
-                lr.receiveShadows = false;
-                lr.startColor = EmeraldStartColor;
-                lr.endColor = EmeraldEndColor;
-                lr.positionCount = 0;
-                lr.enabled = false;
-
-                try
-                {
-                    var grad = new Gradient();
-                    var colorKeys = new Il2CppStructArray<GradientColorKey>(3);
-                    colorKeys[0] = new GradientColorKey(EmeraldStartColor, 0.0f);
-                    colorKeys[1] = new GradientColorKey(EmeraldMidColor, 0.45f);
-                    colorKeys[2] = new GradientColorKey(EmeraldEndColor, 1.0f);
-
-                    var alphaKeys = new Il2CppStructArray<GradientAlphaKey>(3);
-                    alphaKeys[0] = new GradientAlphaKey(0.92f, 0.0f);
-                    alphaKeys[1] = new GradientAlphaKey(0.60f, 0.45f);
-                    alphaKeys[2] = new GradientAlphaKey(0.0f, 1.0f);
-
-                    grad.SetKeys(colorKeys, alphaKeys);
-                    lr.colorGradient = grad;
-                }
-                catch { }
-
-                if (trailMaterial != null)
-                    lr.sharedMaterial = trailMaterial;
-
-                return new JadeEmeraldRibbonTrail(go, lr, lifetime, minDist, startWidth, endWidth);
-            }
-
-            internal void ApplyProfile(float widthScale, float brightness, float lifetime = -1f)
-            {
-                if (_lr == null) return;
-                _lifetime = lifetime > 0.01f ? System.Math.Clamp(lifetime, 0.04f, 0.50f) : _defaultLifetime;
-
-                float ws = System.Math.Clamp(widthScale, 0.25f, 3.0f);
-                float br = System.Math.Clamp(brightness, 0.5f, 3.0f);
-                if (MathF.Abs(ws - _lastWidthScale) < 0.01f && MathF.Abs(br - _lastBrightness) < 0.01f)
-                    return;
-
-                _lastWidthScale = ws;
-                _lastBrightness = br;
-
-                _lr.startWidth = _baseStartWidth * ws;
-                _lr.endWidth = _baseEndWidth * ws;
-
-                Color startCol = new Color(
-                    MathF.Min(2.2f, EmeraldStartColor.r * br),
-                    MathF.Min(2.2f, EmeraldStartColor.g * br),
-                    MathF.Min(2.2f, EmeraldStartColor.b * br),
-                    MathF.Min(1.0f, EmeraldStartColor.a * MathF.Min(1.1f, br)));
-                Color midCol = new Color(
-                    MathF.Min(2.2f, EmeraldMidColor.r * br),
-                    MathF.Min(2.2f, EmeraldMidColor.g * br),
-                    MathF.Min(2.2f, EmeraldMidColor.b * br),
-                    MathF.Min(1.0f, EmeraldMidColor.a * MathF.Min(1.15f, br)));
-
-                _lr.startColor = startCol;
-                _lr.endColor = EmeraldEndColor;
-
-                try
-                {
-                    var grad = new Gradient();
-                    var colorKeys = new Il2CppStructArray<GradientColorKey>(3);
-                    colorKeys[0] = new GradientColorKey(startCol, 0.0f);
-                    colorKeys[1] = new GradientColorKey(midCol, 0.45f);
-                    colorKeys[2] = new GradientColorKey(EmeraldEndColor, 1.0f);
-
-                    var alphaKeys = new Il2CppStructArray<GradientAlphaKey>(3);
-                    alphaKeys[0] = new GradientAlphaKey(startCol.a, 0.0f);
-                    alphaKeys[1] = new GradientAlphaKey(midCol.a, 0.45f);
-                    alphaKeys[2] = new GradientAlphaKey(0.0f, 1.0f);
-
-                    grad.SetKeys(colorKeys, alphaKeys);
-                    _lr.colorGradient = grad;
-                }
-                catch { }
-            }
-
-            internal void Sample(Vector3 worldPos, float nowTime, bool emitting)
-            {
-                if (_lr == null) return;
-
-                if (emitting && !_wasEmitting)
-                    _samples.Clear();
-                _wasEmitting = emitting;
-
-                for (int i = _samples.Count - 1; i >= 0; --i)
-                {
-                    if (nowTime - _samples[i].Time > _lifetime)
-                        _samples.RemoveAt(i);
-                }
-
-                if (emitting)
-                {
-                    if (_samples.Count == 0 || (worldPos - _samples[0].Pos).sqrMagnitude >= _minDistSq)
-                    {
-                        _samples.Insert(0, (worldPos, nowTime));
-                        if (_samples.Count > MaxSamples)
-                            _samples.RemoveAt(_samples.Count - 1);
-                    }
-                    else
-                    {
-                        _samples[0] = (worldPos, nowTime);
-                    }
-                }
-
-                int count = _samples.Count;
-                if (count < 2)
-                {
-                    if (_lr.enabled)
-                    {
-                        _lr.positionCount = 0;
-                        _lr.enabled = false;
-                    }
-                    return;
-                }
-
-                if (!_lr.enabled) _lr.enabled = true;
-                _lr.positionCount = count;
-                for (int i = 0; i < count; ++i)
-                    _lr.SetPosition(i, _samples[i].Pos);
-            }
-
-            internal void Clear()
-            {
-                _samples.Clear();
-                _wasEmitting = false;
-                if (_lr != null)
-                {
-                    try
-                    {
-                        _lr.positionCount = 0;
-                        _lr.enabled = false;
-                    }
-                    catch { }
-                }
-            }
-
-            internal void Dispose()
-            {
-                _samples.Clear();
-                if (_go != null)
-                {
-                    try
-                    {
-                        _go.SetActive(false);
-                        _go.transform.SetParent(null);
-                        UnityObject.Destroy(_go);
-                    }
-                    catch { }
-                }
-            }
         }
 
         private static void CollectTemplateRenderers(HeroWeaponView view, Transform handRoot, StaffVisualState state)
@@ -1191,8 +778,6 @@ namespace NRFWJadeStaff
         private static void RestoreRestTransform(StaffVisualState state)
         {
             state.AnimatorControlled = false;
-            state.LastTrailActionGuid = 0;
-            state.LastPoseVisible = false;
             if (state.CustomRoot != null)
             {
                 Transform? restParent = state.RestParent ?? state.HandRoot;
@@ -1204,23 +789,9 @@ namespace NRFWJadeStaff
             }
             if (state.StaffRenderer != null && !state.StaffRenderer.enabled)
                 state.StaffRenderer.enabled = true;
-            state.TipTrailA?.ApplyProfile(1.0f, 1.0f, 0.14f);
-            state.TipTrailB?.ApplyProfile(1.0f, 1.0f, 0.14f);
-            state.TipTrailA?.Clear();
-            state.TipTrailB?.Clear();
-            state.KickDashTrail?.Clear();
         }
 
-        private static void UpdateTipTrails(StaffVisualState state, bool emitting)
-        {
-            if (state.CustomRoot == null) return;
-            float now = Time.unscaledTime;
-            if (state.TipTrailA != null)
-                state.TipTrailA.Sample(state.CustomRoot.TransformPoint(state.TipLocalA), now, emitting);
-            if (state.TipTrailB != null)
-                state.TipTrailB.Sample(state.CustomRoot.TransformPoint(state.TipLocalB), now, emitting);
-        }
-
+        // Align only the native melee anchors. Do not add a renderer or change enchantments.
         private static void SyncMeleeTrailLocators(StaffVisualState state)
         {
             if (state.HandRoot == null || state.CustomRoot == null) return;
@@ -1487,12 +1058,6 @@ namespace NRFWJadeStaff
             {
                 return null;
             }
-        }
-
-        private static bool TryReadIsSheathed(HeroWeaponView view)
-        {
-            try { return view.IsSheated; }
-            catch { return false; }
         }
     }
 }

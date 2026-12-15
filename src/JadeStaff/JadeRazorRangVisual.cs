@@ -16,7 +16,6 @@ namespace NRFWJadeStaff
     // ProjectileView lifecycle pattern, keyed by ProjectileView.Pointer for safe pooling & twin throws):
     // - Hides template PhysicalModel mesh renderers on release
     // - Attaches expanded 3-blade glaive Mesh + cloned URP weapon material (with emerald emissive glow)
-    // - Attaches dual rim emerald LineRenderer ribbon trails using external glaive_trail mask when present
     // - Spins around +Y at 1800 deg/s during flight
     // - Plays native Wwise orbit -> straight flight audio on the projectile's independent SoundHost
     // - Cleanly destroys all custom nodes, stops active sounds & restores template renderers on stop/unbind/pool return
@@ -42,10 +41,6 @@ namespace NRFWJadeStaff
             internal MeshFilter? GlaiveFilter;
             internal MeshRenderer? GlaiveRenderer;
             internal Material? TemplateMaterial;
-            internal Material? TrailMaterial;
-            internal JadeStaffWeaponVisual.JadeEmeraldRibbonTrail? RimTrailA;
-            internal JadeStaffWeaponVisual.JadeEmeraldRibbonTrail? RimTrailB;
-            internal float RimRadius = 0.26f;
             internal readonly List<Material> OwnedMaterials = new();
             internal readonly List<Renderer> HiddenPhysicalRenderers = new();
             internal Quaternion BaseAlignRotation = Quaternion.identity;
@@ -98,17 +93,6 @@ namespace NRFWJadeStaff
                 catch { }
 
                 DestroyOwnedMaterials();
-
-                try { RimTrailA?.Dispose(); } catch { }
-                try { RimTrailB?.Dispose(); } catch { }
-                RimTrailA = null;
-                RimTrailB = null;
-
-                if (TrailMaterial != null)
-                {
-                    try { UnityObject.Destroy(TrailMaterial); } catch { }
-                    TrailMaterial = null;
-                }
 
                 View = null;
                 VisualHost = null;
@@ -303,12 +287,6 @@ namespace NRFWJadeStaff
                     float dt = float.IsFinite(__3) && __3 > 0f ? __3 : Time.deltaTime;
                     state.SpinAngleDeg = (state.SpinAngleDeg + dt * (float)JadeStaffPolicy.RazorRangSpinDegPerSec) % 360.0f;
                     host.transform.localRotation = Quaternion.Euler(0.0f, state.SpinAngleDeg, 0.0f) * state.BaseAlignRotation;
-
-                    float now = Time.unscaledTime;
-                    if (state.RimTrailA != null)
-                        state.RimTrailA.Sample(host.transform.TransformPoint(new Vector3(state.RimRadius, 0f, 0f)), now, emitting: true);
-                    if (state.RimTrailB != null)
-                        state.RimTrailB.Sample(host.transform.TransformPoint(new Vector3(-state.RimRadius, 0f, 0f)), now, emitting: true);
                 }
             }
             catch (Exception e)
@@ -447,32 +425,13 @@ namespace NRFWJadeStaff
 
             ApplyGlaiveBundle(state, bundle, JadeStaffAssets.SkinGeneration);
 
-            // Attach dual rim emerald ribbon trails (LineRenderer-backed, zero stripped stubs) at opposite blade tips.
-            float radius = MathF.Max(0.22f, MathF.Max(sz.X, sz.Z) * 0.45f * bundle.Scale);
-            state.RimRadius = radius;
-            state.TrailMaterial = JadeStaffWeaponVisual.CreateEmeraldTrailMaterial(
-                JadeStaffAssets.GlaiveTrailTexture ?? JadeStaffAssets.StaffTrailTexture);
-
-            state.RimTrailA = JadeStaffWeaponVisual.JadeEmeraldRibbonTrail.Create(
-                hostTf, "NRFW_RazorRangTrailA", state.TrailMaterial, layer,
-                lifetime: 0.18f, startWidth: 0.09f, endWidth: 0.005f, minDist: 0.03f);
-            state.RimTrailB = JadeStaffWeaponVisual.JadeEmeraldRibbonTrail.Create(
-                hostTf, "NRFW_RazorRangTrailB", state.TrailMaterial, layer,
-                lifetime: 0.18f, startWidth: 0.09f, endWidth: 0.005f, minDist: 0.03f);
-
-            float now = Time.unscaledTime;
-            state.RimTrailA?.Sample(hostTf.TransformPoint(new Vector3(radius, 0f, 0f)), now, emitting: true);
-            state.RimTrailB?.Sample(hostTf.TransformPoint(new Vector3(-radius, 0f, 0f)), now, emitting: true);
-
             if (!_firstAttachLogged)
             {
                 _firstAttachLogged = true;
                 string shaderName = state.TemplateMaterial?.shader != null ? state.TemplateMaterial.shader.name : "(fallback)";
                 JadeStaffMod.Write("razor-rang visual attached: skin=" + bundle.SkinId +
                     " hiddenRenderers=" + state.HiddenPhysicalRenderers.Count +
-                    " shader=" + shaderName +
-                    " radius=" + radius.ToString("0.00") +
-                    " trailMat=" + (state.TrailMaterial != null));
+                    " shader=" + shaderName);
             }
         }
 

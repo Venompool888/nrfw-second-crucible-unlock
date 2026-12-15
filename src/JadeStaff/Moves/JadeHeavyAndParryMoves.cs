@@ -194,8 +194,15 @@ namespace NRFWJadeStaff
                     td.StateInfos[0].SegmentIndex = 0;
 
                 if (spec.ActionGuid == JadeStaffPolicy.ActionJadeB2Guid ||
-                    spec.ActionGuid == JadeStaffPolicy.ActionJadeB1Guid)
+                    spec.ActionGuid == JadeStaffPolicy.ActionJadeB1Guid ||
+                    spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124Guid)
                 {
+                    if (spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124Guid && spec.Studio is { UseComboCadence: true } studio)
+                    {
+                        foreach (var region in resolved)
+                            if (studio.Start + region.StartFrame == 186 && studio.Start + region.EndFrame == 200)
+                                JadeStaffMod.Write(FormattableString.Invariant($"Studio cadence applied F186-200 ticks={14 / region.BaseLine:F2}"));
+                    }
                     double r0 = resolved[0].BaseLine;
                     double r1 = resolved.Length > 1 ? resolved[1].BaseLine : r0;
                     JadeStaffMod.Write("timeScaleRegions active clip=" + spec.ClipId +

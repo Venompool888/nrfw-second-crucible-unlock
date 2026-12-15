@@ -78,7 +78,7 @@ namespace NRFWJadeStaff
 
     // Runtime external asset loader for NRFWJadeStaff.
     // Reads manifest.json, 60Hz .jmotion clips, dual-skin .jmesh geometry, PBR PNG maps,
-    // 256x256 UI icon PNGs, and VFX trail masks from an external directory outside the repo.
+    // 256x256 UI icon PNGs from an external directory outside the repo.
     internal static class JadeStaffAssets
     {
         private static readonly object Sync = new();
@@ -106,8 +106,6 @@ namespace NRFWJadeStaff
         private static Sprite? _weaponIconSprite;
         private static Texture2D? _runeIconTex;
         private static Sprite? _runeIconSprite;
-        private static Texture2D? _staffTrailTex;
-        private static Texture2D? _glaiveTrailTex;
         private static Texture2D? _spinningBoIconTex;
         private static Sprite? _spinningBoIconSprite;
         private static Texture2D? _staffSlamIconTex;
@@ -215,24 +213,6 @@ namespace NRFWJadeStaff
                 if (sprite != null) UnityObject.Destroy(sprite);
                 if (texture != null) UnityObject.Destroy(texture);
                 return (null, null);
-            }
-        }
-
-        internal static Texture2D? StaffTrailTexture
-        {
-            get
-            {
-                EnsureUnityVfxLoaded();
-                return _staffTrailTex;
-            }
-        }
-
-        internal static Texture2D? GlaiveTrailTexture
-        {
-            get
-            {
-                EnsureUnityVfxLoaded();
-                return _glaiveTrailTex;
             }
         }
 
@@ -438,10 +418,6 @@ namespace NRFWJadeStaff
             {
                 if (manifest.VfxTextures != null)
                 {
-                    if (manifest.VfxTextures.TryGetValue("staff_trail", out var staffRel) && !string.IsNullOrWhiteSpace(staffRel))
-                        _staffTrailTex = LoadTexturePng(rootDir!, staffRel, linear: false, clamp: true);
-                    if (manifest.VfxTextures.TryGetValue("glaive_trail", out var glaiveRel) && !string.IsNullOrWhiteSpace(glaiveRel))
-                        _glaiveTrailTex = LoadTexturePng(rootDir!, glaiveRel, linear: false, clamp: true);
                     if (manifest.VfxTextures.TryGetValue(JadeStaffPolicy.IconKeySpinningBo, out var spinIconRel) && !string.IsNullOrWhiteSpace(spinIconRel))
                         (_spinningBoIconTex, _spinningBoIconSprite) = LoadIconSprite(rootDir!, spinIconRel, JadeStaffPolicy.IconKeySpinningBo);
                     if (manifest.VfxTextures.TryGetValue(JadeStaffPolicy.IconKeyStaffSlam, out var slamIconRel) && !string.IsNullOrWhiteSpace(slamIconRel))
@@ -450,7 +426,7 @@ namespace NRFWJadeStaff
             }
             catch (Exception e)
             {
-                JadeStaffMod.Write("WARN vfx trail texture load failed (" + e.GetType().Name + ": " + e.Message + ")");
+                JadeStaffMod.Write("WARN rune icon load failed (" + e.GetType().Name + ": " + e.Message + ")");
             }
         }
 
@@ -948,8 +924,6 @@ namespace NRFWJadeStaff
 
         private static void DestroyUnityVfxAssets()
         {
-            if (_staffTrailTex != null) { try { UnityObject.Destroy(_staffTrailTex); } catch { } _staffTrailTex = null; }
-            if (_glaiveTrailTex != null) { try { UnityObject.Destroy(_glaiveTrailTex); } catch { } _glaiveTrailTex = null; }
             if (_spinningBoIconSprite != null) { try { UnityObject.Destroy(_spinningBoIconSprite); } catch { } _spinningBoIconSprite = null; }
             if (_spinningBoIconTex != null) { try { UnityObject.Destroy(_spinningBoIconTex); } catch { } _spinningBoIconTex = null; }
             if (_staffSlamIconSprite != null) { try { UnityObject.Destroy(_staffSlamIconSprite); } catch { } _staffSlamIconSprite = null; }

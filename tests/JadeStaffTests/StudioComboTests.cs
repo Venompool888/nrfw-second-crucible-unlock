@@ -189,6 +189,43 @@ internal static class StudioComboTests
                 check(seen.All(hit => hit), $"Studio 30 Hz samples all contacts on {s.ClipId} at {multiplier}x");
             }
         }
+        var trace = new JadeStudioCombo.CadenceTrace();
+        const long one = JadeStaffPolicy.ActionJadeB1Guid, two = JadeStaffPolicy.ActionJadeB2Guid,
+            three = JadeStaffPolicy.ActionJadeB2124Guid;
+        string? Observe(long action, int tick, int local = 0) =>
+            trace.Observe(action, JadeStaffPolicy.FrameToRawFP(local), tick, 3000 + (long)Math.Round(tick * 1000.0 / 60));
+        Observe(one, 0);
+        Observe(two, 31);
+        Observe(three, 77);
+        Observe(three, 134, 85);
+        Observe(three, 135, 86);
+        Observe(three, 145, 99);
+        Observe(three, 164, 122);
+        var loop = Observe(one, 165);
+        check(loop != null && loop.Contains("F186=2233 F200=2417 F224=-1") &&
+            loop.Contains("exit=2750 next=B1 lastPose=223 simTicks=165"),
+            "Studio trace captures a direct loop without inventing an unobserved F224");
+        Observe(two, 196);
+        Observe(three, 242);
+        Observe(three, 330, 123);
+        Observe(three, 359, 152);
+        var release = Observe(0, 360);
+        check(release != null && release.Contains("F224=2750 exit=3250 next=idle lastPose=253 simTicks=195"),
+            "Studio trace times release from the new B1 after a loop");
+        Observe(two, 382);
+        Observe(three, 428);
+        check(Observe(0, 456) == null, "Studio trace ignores sequences without B1");
+        for (int n = 0; n < 5; n++)
+        {
+            int t = 500 + n * 120;
+            Observe(one, t);
+            Observe(two, t + 31);
+            Observe(three, t + 77);
+            var stopped = Observe(99, t + 90);
+            check(n < 4 ? stopped?.Contains("F224=-1 exit=1500 next=other") == true : stopped == null,
+                "Studio trace bounds reports and shows interruptions");
+        }
+
         var legacy = JadeStaffPolicy.DefaultB2Spec;
         var baseline = JadeStaffPolicy.ResolveTimeScaleRegions(legacy, JadeStaffPolicy.GetMoveFeelSpec(legacy.ActionGuid));
         check(ReferenceEquals(baseline, JadeStudioCombo.ApplyCadence(legacy, baseline)), "Legacy timing stays untouched");

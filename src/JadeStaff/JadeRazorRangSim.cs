@@ -31,6 +31,7 @@ namespace NRFWJadeStaff
         private static readonly ConcurrentDictionary<ulong, bool> StraightPhaseFlags = new();
         private static readonly Dictionary<ulong, long> Quarantine = new();
         private static readonly HashSet<long> LoggedFirstActions = new();
+        private static readonly Dictionary<ulong, JadeStudioCombo.CadenceTrace> ComboTraces = new();
         private static readonly List<EntityRef> TrackedHeroes = new();
         private static readonly List<RazorRangSoftLockCandidate> SoftLockCandidateBuffer = new(32);
         private static Il2CppSystem.Collections.Generic.List<EntityRef>? _entityScanBuffer;
@@ -87,6 +88,7 @@ namespace NRFWJadeStaff
             StraightPhaseFlags.Clear();
             Quarantine.Clear();
             LoggedFirstActions.Clear();
+            ComboTraces.Clear();
             TrackedHeroes.Clear();
             SoftLockCandidateBuffer.Clear();
             _entityScanBuffer?.Clear();
@@ -174,6 +176,19 @@ namespace NRFWJadeStaff
 
             long activeActionGuid = ac->ActionLayerData.Id.Value;
 
+            // Only verified, offline samples from the matching Studio take. Reuse the existing
+            // action observation hook and leave all simulation state untouched.
+            if (session.B2124Spec.Studio is { UseComboCadence: true })
+            {
+                if (!ComboTraces.TryGetValue(hero.Raw, out var trace) && activeActionGuid == JadeStaffPolicy.ActionJadeB1Guid)
+                    ComboTraces[hero.Raw] = trace = new JadeStudioCombo.CadenceTrace();
+                if (trace != null && !trace.Finished)
+                {
+                    var row = trace.Observe(activeActionGuid, ac->ActionCtx.Time.RawValue, f.Number, Environment.TickCount64);
+                    if (row != null) JadeStaffMod.Write(row);
+                }
+            }
+
             // Throttled first-occurrence diagnostic telemetry (1 line per custom action/rune per world).
             if (activeActionGuid != 0 &&
                 JadeStaffPolicy.TryGetClipIdForActionGuid(activeActionGuid, out string activeClip) &&
@@ -186,7 +201,7 @@ namespace NRFWJadeStaff
                     if (fc != null)
                         focusNow = fc->m_amount.RawValue / (double)JadeStaffPolicy.RawFpOne;
                 }
-                JadeStaffMod.Write("action FIRST HIT clip=" + activeClip +
+                JadeStaffMod.Write("action FIRST SEEN clip=" + activeClip +
                                    " guid=0x" + unchecked((ulong)activeActionGuid).ToString("X16") +
                                    " focus=" + focusNow.ToString("0.0"));
             }
