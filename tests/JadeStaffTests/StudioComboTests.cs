@@ -34,6 +34,7 @@ internal static class StudioComboTests
             Bind(foot + "toesJoint_JNT", foot + "ankle_JNT", z: 0.14f);
             Bind(foot + "tipJoint_JNT", foot + "toesJoint_JNT", z: 0.06f);
         }
+        names.Add("armR1_mainJoint3_JNT");
         while (names.Count < 21) names.Add("joint" + names.Count);
 
         var frames = Enumerable.Range(0, 255).ToArray();
@@ -98,14 +99,43 @@ internal static class StudioComboTests
             specs[2].EarlyDodgeCancelFrame == 66 && specs[3].EarlyDodgeCancelFrame == 33,
             "Studio opens early Dodge|QuickDodge cancel at F36 / F34 / F66 / F33");
 
-        // Stage 3 Spin recovery tail safety: flat roots (zero drift), visible staff, ends at Studio F254 idle
+        // Leg-only bindings keep the original fallback. A complete grip chain
+        // must affect only the unqueued part of Spin, never the fourth action.
         var spinClip = clips[2];
         check(spinClip.FrameCount == 119 &&
             spinClip.RootPosition.Skip(90).All(r => r == spinClip.RootPosition[90]) &&
             spinClip.WeaponTrack.All(w => w.Visible) &&
             spinClip.HipsLocalPosition[^1] == clips[3].HipsLocalPosition[^1] &&
             spinClip.WeaponTrack[^1] == clips[3].WeaponTrack[^1],
-            "Stage 3 Spin unqueued recovery tail has flat root motion, visible staff, and blends to neutral Studio F254 idle");
+            "Without hand bindings the original planted tail remains playable");
+        var legRig = rig;
+        Bind("armL1_hand_weapon_socket", "armL1_mainJoint3_JNT", x: .12f);
+        Bind("armR1_mainJoint3_JNT", "holder", x: .12f);
+        Bind("holder", hip);
+        rig = JsonSerializer.SerializeToElement(new { bones = bindings });
+        var guard = Import();
+        SpinRecoveryTests.CheckClock(guard[2], check);
+        check(guard[2].TwoHandedRecovery && guard.Count(c => c.TwoHandedRecovery) == 1 &&
+            guard[2].WeaponTrack[^1].LocalPosition.Z == JadeSpinRecovery.RestGrip &&
+            guard[2].RootPosition.SequenceEqual(spinClip.RootPosition) &&
+            guard[2].WeaponTrack.Take(91).SequenceEqual(spinClip.WeaponTrack.Take(91)) &&
+            guard[3].WeaponTrack.SequenceEqual(clips[3].WeaponTrack) &&
+            guard[3].BoneLocalRotations.SequenceEqual(clips[3].BoneLocalRotations),
+            "Spin stop preserves the complete motor curve, all hits, the shared plant and the full kick take");
+        foreach (var broken in new object[] {
+            new { name = "holder", position = new float[3] },
+            new { name = "holder", parent = hip, position = new float[1] },
+            new { name = "holder", parent = hip, position = new float[3], rotation = new float[4] },
+            new { name = "holder", parent = "holder", position = new float[3], rotation = new[] { 0, 0, 0, 1 } },
+        })
+        {
+            rig = JsonSerializer.SerializeToElement(new { bones = bindings.SkipLast(1).Append(broken) });
+            var fallback = Import();
+            check(!fallback[2].TwoHandedRecovery && fallback[2].WeaponTrack.SequenceEqual(spinClip.WeaponTrack) &&
+                fallback[3].WeaponTrack.SequenceEqual(clips[3].WeaponTrack), "Optional broken hand binding keeps all four taps");
+        }
+        rig = legRig;
+        SpinRecoveryTests.CheckReturn(check);
 
         var absolute = specs.SelectMany(s => s.HitWindows.Select(h => (s.Studio!.Start + h.StartFrame, s.Studio.Start + h.EndFrame)));
         check(absolute.SequenceEqual(new[] { (22,35),(63,69),(71,80),(83,100),(130,146),(157,166),(176,190),(197,206),(211,223) }),
@@ -207,6 +237,7 @@ internal static class StudioComboTests
             var realB2124 = JadeMotionFormat.ReadFile(Path.Combine(assetsDir, "motions", "jade_b2124.jmotion"));
             var realCombo = JadeStudioCombo.Load(JadeStudioCombo.DirectoryFor(local), realB1, realB2, realB2124);
             CheckRecovery(realCombo, check);
+            SpinRecoveryTests.Replay(realCombo[2], JadeStudioCombo.DirectoryFor(local), check);
             check(realCombo.Length == 4 && realCombo.All(c => c.StudioTiming?.Studio?.UseComboCadence == true),
                 "Local real Studio 254F export loads cleanly into 4 stages with cadence active");
             for (int i = 0; i < 4; i++)

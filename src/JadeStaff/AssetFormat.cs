@@ -457,6 +457,7 @@ namespace NRFWJadeStaff
     {
         // Runtime-only Studio overlay. The legacy .jmotion wire format stays unchanged.
         internal JadeActionTimingSpec? StudioTiming { get; init; }
+        internal bool TwoHandedRecovery { get; init; }
         public string ClipId { get; init; } = "";
         public float FrameRate { get; init; } = 60f;
         public int FrameCount { get; init; }

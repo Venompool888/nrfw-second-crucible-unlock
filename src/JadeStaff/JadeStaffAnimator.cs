@@ -35,6 +35,7 @@ namespace NRFWJadeStaff
             internal IntPtr AvatarPtr;
             internal string[] BoneNames = Array.Empty<string>();
             internal Transform? RootJnt;
+            internal Transform? LeftGrip;
             internal Transform?[] Joints = Array.Empty<Transform?>();
             internal int MappedCount;
         }
@@ -386,7 +387,7 @@ namespace NRFWJadeStaff
                 JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame,
                     holdingInput, clip.StudioTiming);
 
-            float renderTime = state.Blend.SampleTime(tick, actionTimeSec, alpha);
+            float renderTime = state.Blend.SampleTime(tick, actionTimeSec, alpha, clip);
             float poseTime = state.Blend.TargetPoseTime(renderTime);
             clip.Sample(
                 poseTime,
@@ -583,13 +584,15 @@ namespace NRFWJadeStaff
                         LocalRotation = JadePoseBlend.StaffRotation(lastClip.WeaponTrack, state.LastClipTime * lastClip.FrameRate)
                     };
 
+                bool returning = state.ReleaseUsesGripReturn && state.LastClipTime >= lastClip.DurationSeconds;
+                var nativeGrip = returning && lastClip.TwoHandedRecovery && state.DrivingWeapon
+                    ? JadeStaffWeaponVisual.NativeGripRotation(state.LastWeaponViewPtr, rig.RootJnt) : null;
                 WriteBody(state, rig, hipsPos, state.SampleBuffer, weight);
                 // A hidden throw track still owns the renderer until this fade ends.
                 if (state.LastWeaponViewPtr != IntPtr.Zero && state.DrivingWeapon)
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
                         state.LastWeaponViewPtr, rig.RootJnt, weaponPose, weight, lastActionGuid,
-                        state.ReleaseUsesGripReturn && state.LastClipTime >= lastClip.DurationSeconds
-                            ? state.Blend : null);
+                        returning ? state.Blend : null, nativeGrip, rig.LeftGrip);
                 if (state.RecoveryReports < 8 && beforeRelease < lastClip.DurationSeconds &&
                     state.LastClipTime >= lastClip.DurationSeconds && state.ReleaseUsesGripReturn)
                 {
@@ -729,9 +732,11 @@ namespace NRFWJadeStaff
                 }
             }
 
+            byName.TryGetValue("armL1_hand_weapon_socket", out var leftGrip);
             var rig = new RigBinding
             {
                 AvatarPtr = avatarPtr,
+                LeftGrip = leftGrip,
                 BoneNames = names,
                 RootJnt = primaryRootJnt,
                 Joints = joints,

@@ -287,6 +287,17 @@ namespace NRFWJadeStaff
             }
         }
 
+        // Sample the polearm target before WriteBody rotates the wrist. Reading it
+        // only afterwards would apply the wrist turn twice during a two-hand catch.
+        internal static Quat? NativeGripRotation(IntPtr view, Transform root)
+        {
+            if (!StatesByView.TryGetValue(view, out var state) || !state.IsAlive) return null;
+            var parent = state.RestParent ?? state.HandRoot;
+            if (parent == null) return null;
+            var q = Quaternion.Inverse(root.rotation) * (parent.rotation * state.RestLocalRotation);
+            return new Quat(q.x, q.y, q.z, q.w).Normalized();
+        }
+
         // Called inside MoonAnimator evaluation window to drive the Bo Staff directly under root_JNT
         // to avoid PostprocessChain hand-socket drag.
         internal static WeaponPose6DoF ApplyAnimatorWeaponPose(
@@ -295,7 +306,9 @@ namespace NRFWJadeStaff
             WeaponPose6DoF pose,
             float blendWeight,
             long activeActionGuid = 0,
-            JadePoseBlend? returningGrip = null)
+            JadePoseBlend? returningGrip = null,
+            Quat? nativeGrip = null,
+            Transform? leftGrip = null)
         {
             if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null ||
                 !StatesByView.TryGetValue(heroWeaponViewPtr, out var state) || state == null || !state.IsAlive)
@@ -327,7 +340,15 @@ namespace NRFWJadeStaff
                     {
                         var socket = new WeaponPose6DoF(new Vec3(restLocalPos.x, restLocalPos.y, restLocalPos.z),
                             new Quat(restLocalRot.x, restLocalRot.y, restLocalRot.z, restLocalRot.w), Vec3.One, true);
-                        pose = returningGrip.ReturnToGrip(socket, pose, w);
+                        if (nativeGrip is { } direction)
+                        {
+                            var palm = rootJnt.InverseTransformPoint(restRef.position);
+                            var support = leftGrip != null ? rootJnt.InverseTransformPoint(leftGrip.position) : palm;
+                            pose = returningGrip.ReturnToGrip(socket, pose, w, new JadeGuardTarget(direction,
+                                new Vec3(palm.x, palm.y, palm.z), new Vec3(support.x, support.y, support.z)));
+                        }
+                        else
+                            pose = returningGrip.ReturnToGrip(socket, pose, w);
                         targetLocalPos = new Vector3(pose.LocalPosition.X, pose.LocalPosition.Y, pose.LocalPosition.Z);
                         targetLocalRot = new Quaternion(pose.LocalRotation.X, pose.LocalRotation.Y, pose.LocalRotation.Z, pose.LocalRotation.W);
                     }
@@ -705,7 +726,7 @@ namespace NRFWJadeStaff
                     ? MathF.Min(1.24f, rawHalfLen - 0.035f)
                     : MathF.Max(0.45f, rawHalfLen * 0.97f));
             float restGripY = rawHalfLen >= 1.38f
-                ? 0.42f
+                ? JadeSpinRecovery.RestGrip
                 : (rawHalfLen >= 1.20f ? 0.26f : 0.12f);
 
             state.ModelScale = bundle.Scale;

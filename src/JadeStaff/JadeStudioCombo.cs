@@ -231,8 +231,7 @@ namespace NRFWJadeStaff
                 }
                 else if (a == 2)
                 {
-                    // Stage 3 (Spin) ends at F191 (pole planted) and appends a 28F grounded recovery tail
-                    // back into Studio's own neutral idle (F226..254) for unqueued taps.
+                    // Stage 3 branches at the plant. Only an unqueued tap sees the 28F recovery.
                     count = length + SpinRecoveryTailFrames + 1;
                 }
                 else
@@ -245,6 +244,7 @@ namespace NRFWJadeStaff
                 var roots = new Vec3[count];
                 var bones = new Quat[count * names.Length];
                 var weapon = new WeaponPose6DoF[count];
+                bool twoHandedRecovery = false;
                 for (int i = 0; i <= length; i++)
                 {
                     int f = start + i;
@@ -279,13 +279,21 @@ namespace NRFWJadeStaff
                 {
                     int tailSourceStart = Last - SpinRecoveryTailFrames;
                     var plantedRoot = roots[length];
-                    for (int i = length + 1; i < count; i++)
+                    Array.Fill(roots, plantedRoot, length + 1, SpinRecoveryTailFrames);
+                    if (map.UseComboCadence)
+                    {
+                        hips[^1] = Position(hip, Last);
+                        for (int j = 0; j < names.Length; j++)
+                            bones[(count - 1) * names.Length + j] = Rotation(joints[j], Last);
+                        twoHandedRecovery = JadeSpinRecovery.TryBake(rig, names, length, hips, bones, weapon);
+                    }
+                    // Preserve the previous sampler for custom timing and rigs without the grip chain.
+                    for (int i = length + 1; !twoHandedRecovery && i < count; i++)
                     {
                         int step = i - length;
                         int k = Math.Min(Last, tailSourceStart + step);
                         float t = Math.Min(1f, step / 12f);
                         t = t * t * (3 - 2 * t);
-                        roots[i] = plantedRoot; // Flat grounded recovery (zero drift / zero backward RM).
                         hips[i] = Vec3.Lerp(hips[length], Position(hip, k), t);
                         var targetStaff = new WeaponPose6DoF(Position(pos, k), Rotation(rot, k), Vec3.One, true);
                         weapon[i] = WeaponPose6DoF.Lerp(weapon[length], targetStaff, t);
@@ -301,6 +309,7 @@ namespace NRFWJadeStaff
                     ClipId = defaults[a].ClipId, FrameCount = count, BoneNames = names, HipsLocalPosition = hips,
                     RootPosition = roots, RootYawDeg = new float[count], BoneLocalRotations = bones, WeaponTrack = weapon,
                     StudioTiming = map.Spec(a, defaults[a], count - 1, Foot("R"), Foot("L")),
+                    TwoHandedRecovery = twoHandedRecovery,
                 };
                 JadeMotionFormat.Validate(result[a]);
             }
@@ -389,7 +398,7 @@ namespace NRFWJadeStaff
 
         private sealed class Timeline
         {
-            private readonly bool useComboCadence;
+            internal bool UseComboCadence { get; }
             private readonly (double S, double T)[] keys;
             private readonly (int First, int Last)[] hits = new (int, int)[9];
             internal readonly int[] SourceCuts = { 0, 29, 71, SourceLast };
@@ -434,7 +443,7 @@ namespace NRFWJadeStaff
                 };
                 // A different Studio export may still be 254F. Never impose these cadence curves
                 // on a differently authored layout, even for just one action.
-                useComboCadence = Cuts[1] == 47 && Cuts[2] == 101 && Cuts[3] == 191 && hits.SequenceEqual(new[]
+                UseComboCadence = Cuts[1] == 47 && Cuts[2] == 101 && Cuts[3] == 191 && hits.SequenceEqual(new[]
                 {
                     (22, 35), (63, 69), (71, 80), (83, 100), (130, 146), (157, 166), (176, 190), (197, 206), (211, 223)
                 });
@@ -525,7 +534,7 @@ namespace NRFWJadeStaff
                 int allOffset = Math.Max(moveOffset + 1, basis.InterruptAllFrame - basis.InterruptActionFrame);
                 // Held movement (including a walk after exhaustion) is not a successful
                 // combo handoff. Let the two finishers recover unless a real action takes over.
-                bool finishRecovery = useComboCadence && a >= 2;
+                bool finishRecovery = UseComboCadence && a >= 2;
                 Require(queue < next && earlyDodge > 0 && earlyDodge <= cancel && cancel + allOffset < total,
                     "Studio queue or cancel time");
                 return basis with
@@ -541,7 +550,7 @@ namespace NRFWJadeStaff
                     InterruptAllFrame = finishRecovery ? total : cancel + allOffset,
                     StaminaCost = staminaCost,
                     HitWindows = windows,
-                    Studio = new JadeStudioTracks(start, cues, steering, right, left, useComboCadence),
+                    Studio = new JadeStudioTracks(start, cues, steering, right, left, UseComboCadence),
                     EarlyDodgeCancelFrame = earlyDodge,
                 };
             }

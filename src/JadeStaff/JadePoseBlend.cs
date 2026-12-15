@@ -144,6 +144,8 @@ namespace NRFWJadeStaff
         }
     }
 
+    internal readonly record struct JadeGuardTarget(Quat Rotation, Vec3 Palm, Vec3 Support);
+
     internal sealed class JadePoseBlend
     {
         // All segment weights are in action time, so a repeated render or hit stop
@@ -154,7 +156,7 @@ namespace NRFWJadeStaff
         internal const float GripRelease = 0.30f;
         internal const float NaturalBlendOutSeconds = 0.18f;
         private int _tick;
-        private float _previous, _current;
+        private float _previous, _current, _displayed;
         private bool _hasTime;
         private float _releaseTime;
         private float _releaseStartWeight = 1f;
@@ -227,31 +229,60 @@ namespace NRFWJadeStaff
         // The wrist is itself blending back to locomotion. Fade one fixed
         // hand-relative offset, not a fresh shortest arc from the moving socket
         // to the final root-space pose (which flips when the wrist passes 180°).
-        internal WeaponPose6DoF ReturnToGrip(WeaponPose6DoF socket, WeaponPose6DoF end, float weight)
+        internal WeaponPose6DoF ReturnToGrip(WeaponPose6DoF socket, WeaponPose6DoF end, float weight,
+            JadeGuardTarget? guard = null)
         {
             static Q Rotation(Quat q) => new(q.X, q.Y, q.Z, q.W);
             static Quat ToQuat(Q q) => new(q.X, q.Y, q.Z, q.W);
             static V Position(Vec3 v) => new(v.X, v.Y, v.Z);
             static Vec3 ToVec(V v) => new(v.X, v.Y, v.Z);
-            var hand = Rotation(socket.LocalRotation);
+            var hand = Rotation(guard?.Rotation ?? socket.LocalRotation);
             if (_gripOffset == null)
             {
                 var inverse = Q.Inverse(hand);
-                _gripOffset = new WeaponPose6DoF(
-                    ToVec(V.Transform(Position(end.LocalPosition) - Position(socket.LocalPosition), inverse)),
+                var offsetPosition = guard is { } grip
+                    ? V.Transform(Position(end.LocalPosition) - Position(grip.Palm), Q.Inverse(Rotation(end.LocalRotation)))
+                    : V.Transform(Position(end.LocalPosition) - Position(socket.LocalPosition), inverse);
+                _gripOffset = new WeaponPose6DoF(ToVec(offsetPosition),
                     ToQuat(inverse * Rotation(end.LocalRotation)).Normalized(), end.LocalScale, true);
             }
             var offset = _gripOffset.Value;
             float w = Math.Clamp(weight, 0, 1);
             var rotation = ToQuat(hand * Rotation(Quat.Slerp(Quat.Identity, offset.LocalRotation, w))).Normalized();
+            V center;
+            if (guard is { } target)
+            {
+                // Blend lever arms in staff space. Its centre must orbit the displayed
+                // palm, even when the wrist rolls almost 180 degrees on the way back.
+                var pivot = Position(target.Palm);
+                // Keep the catch on the support palm as the elbows unfold. A missing,
+                // crossed or distant hand must not redirect the shaft. Ease the
+                // constraint away at both endpoints, leaving the native socket exact.
+                var span = Position(target.Support) - pivot;
+                float length = span.Length();
+                if (length is > .2f and < 1.2f)
+                {
+                    var axis = V.Transform(V.UnitZ, Rotation(rotation));
+                    var aim = span / length;
+                    float dot = V.Dot(axis, aim);
+                    if (dot > .5f)
+                    {
+                        var swing = Q.Normalize(new Q(V.Cross(axis, aim), 1 + dot));
+                        float strength = Smooth((dot - .5f) * 3) * Smooth(10 * MathF.Min(w, 1 - w)) *
+                            Smooth(5 * MathF.Min(length - .2f, 1.2f - length));
+                        rotation = ToQuat(Q.Slerp(Q.Identity, swing, strength) * Rotation(rotation)).Normalized();
+                    }
+                }
+                var rest = V.Transform(Position(socket.LocalPosition) - pivot, Q.Inverse(Rotation(socket.LocalRotation)));
+                center = pivot + V.Transform(V.Lerp(rest, Position(offset.LocalPosition), w), Rotation(rotation));
+            }
+            else
+                center = Position(socket.LocalPosition) + V.Transform(Position(offset.LocalPosition) * w, hand);
             if (GripSamples > 0)
                 _minGripDot = MathF.Min(_minGripDot, MathF.Abs(Dot(_lastGripRotation, rotation)));
             _lastGripRotation = rotation;
             GripSamples++;
-            return new WeaponPose6DoF(
-                ToVec(Position(socket.LocalPosition) + V.Transform(Position(offset.LocalPosition) * w, hand)),
-                rotation,
-                Vec3.Lerp(socket.LocalScale, offset.LocalScale, w), true);
+            return new WeaponPose6DoF(ToVec(center), rotation, Vec3.Lerp(socket.LocalScale, offset.LocalScale, w), true);
         }
 
         // B2 starts from neutral. Let B1 keep retracting while B2 reaches a
@@ -336,18 +367,35 @@ namespace NRFWJadeStaff
                 Vec3.Lerp(Source.LocalScale, pose.LocalScale, weight), true);
         }
 
-        // Only the displayed skeleton and prop use interpolation. Bound the lag to
-        // one 60 Hz sample even on dropped frames or very fast actions.
-        internal float SampleTime(int tick, float seconds, float alpha)
+        // Only the displayed skeleton and prop use interpolation. Keep the
+        // one-key bound through every hit. After the Spin branch point interpolate
+        // one whole simulation tick, including accelerated fractional keys.
+        internal float SampleTime(int tick, float seconds, float alpha, JadeMotionClip? clip = null)
         {
-            if (!_hasTime || tick < _tick || seconds < _current || !float.IsFinite(alpha))
+            bool reset = !_hasTime || tick < _tick || seconds < _current || !float.IsFinite(alpha);
+            if (reset)
                 _previous = seconds;
             else if (tick != _tick)
-                _previous = seconds - MathF.Min(1f / 60f, (seconds - _current) / (tick - _tick));
+            {
+                bool recovery = clip?.TwoHandedRecovery == true && clip.StudioTiming is { } spec &&
+                    _current * clip.FrameRate >= spec.NextAttackStartFrame;
+                float maxStep = (recovery ? 3.5f : 1f) / 60f;
+                _previous = seconds - MathF.Min(maxStep, (seconds - _current) / (tick - _tick));
+            }
+            float sample = float.IsFinite(alpha) ? _previous + (seconds - _previous) * Math.Clamp(alpha, 0, 1) : seconds;
+            // A catch-up tick after a hitch can span most of the branch. Limit only
+            // its visual tail. A real cancel or chain begins a fresh clock in Begin.
+            if (!reset && clip?.TwoHandedRecovery == true && clip.StudioTiming is { } spin)
+            {
+                float plant = spin.NextAttackStartFrame / clip.FrameRate;
+                float limit = MathF.Max(_displayed, plant) + 4 / clip.FrameRate;
+                sample = MathF.Min(sample, limit);
+            }
+            _displayed = sample;
             _hasTime = true;
             _tick = tick;
             _current = seconds;
-            return float.IsFinite(alpha) ? _previous + (seconds - _previous) * Math.Clamp(alpha, 0, 1) : seconds;
+            return sample;
         }
 
         internal static Quat StaffRotation(WeaponPose6DoF[] track, float frame)
@@ -403,6 +451,8 @@ namespace NRFWJadeStaff
                     float.IsFinite(delta) && delta >= 0f;
                 seconds = MathF.Min(clip.DurationSeconds, seconds + step);
                 if (finishing) return _releaseStartWeight; // display the final sample before starting the fade
+                if (clip.TwoHandedRecovery && delta > step && float.IsFinite(delta))
+                    delta = step;
             }
             return ReleaseWeight(delta);
         }
