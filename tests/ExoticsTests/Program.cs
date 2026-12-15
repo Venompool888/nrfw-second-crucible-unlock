@@ -48,6 +48,7 @@ internal static class Program
         TestPlagueWhipRestorationPolicy();
         TestPlagueWhipPhysicsSolver();
         TestJawGutterRestorationPolicy();
+        TestDanglingDynamicColliderPolicy();
 
         Console.WriteLine(_failed == 0
             ? $"ALL PASS (ExoticsTests: {_passed}/{_passed})"
@@ -751,5 +752,17 @@ internal static class Program
         }
         Check(!hasJg && hasSkull && hasWhip,
             "EnableJawGutterRestoration=false excludes jawGutter from Fillmore vendor items while keeping other exotics");
+    }
+
+    private static void TestDanglingDynamicColliderPolicy()
+    {
+        Check(ExoticsPolicy.ShouldRestoreDanglingDynamicCollider(ExoticsPolicy.PlagueWhipRuntimeColliderGuid, foundInDynamicDb: false),
+            "negative dynamic WeaponCollider missing from Session 2 DynamicAssetDB triggers restore");
+        Check(!ExoticsPolicy.ShouldRestoreDanglingDynamicCollider(ExoticsPolicy.PlagueWhipRuntimeColliderGuid, foundInDynamicDb: true),
+            "negative dynamic WeaponCollider present in current DynamicAssetDB is preserved");
+        Check(!ExoticsPolicy.ShouldRestoreDanglingDynamicCollider(0L, foundInDynamicDb: false),
+            "default zero WeaponCollider does not trigger restore");
+        Check(!ExoticsPolicy.ShouldRestoreDanglingDynamicCollider(123456789L, foundInDynamicDb: false),
+            "positive static WeaponCollider does not trigger restore");
     }
 }

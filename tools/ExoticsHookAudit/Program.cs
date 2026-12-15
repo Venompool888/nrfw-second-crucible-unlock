@@ -293,6 +293,7 @@ var expectedCalls = new[]
     ("Il2Cpp.WeaponStaticDataAsset", "set_Moveset", "Void", false, new[] { "Il2Cpp.WeaponStaticDataAsset+MovesetLabel" }),
     (Q + "WeaponStaticData", "set_BackstabClass", "Void", false, new[] { Q + "WeaponClass" }),
     (Q + "WeaponStaticData", "set_DefaultDamageVisualType", "Void", false, new[] { Q + "DamageVisualType" }),
+    (Q + "WeaponStaticData", "get_WeaponCollider", Q + "AssetRefWeaponColliderData", false, Array.Empty<string>()),
     (Q + "WeaponStaticData", "set_WeaponCollider", "Void", false, new[] { Q + "AssetRefWeaponColliderData" }),
     (Q + "WeaponColliderData", "get_Colliders", Arrays + "Il2CppReferenceArray`1<" + Q + "WeaponColliderData+WeaponCollider>", false, Array.Empty<string>()),
     (Q + "WeaponColliderData+WeaponCollider", "set_Extents", "Void", false, new[] { "Il2CppPhoton.Deterministic.FPVector3" }),

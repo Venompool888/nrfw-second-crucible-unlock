@@ -765,6 +765,14 @@ namespace NRFWExotics
         internal static bool ShouldScaleWhipBladeCollider(long colliderIdGuid) =>
             colliderIdGuid == WeaponColliderBladeIdGuid;
 
+        /// <summary>
+        /// Static QDB WeaponStaticData persists across main-menu re-entry in the same process.
+        /// If a static weapon still references a dynamic-namespace (&lt; 0) collider not in this
+        /// session's DynamicAssetDB, it must be restored before RuntimeContentValidation.ValidateAssets runs.
+        /// </summary>
+        internal static bool ShouldRestoreDanglingDynamicCollider(long currentColliderGuid, bool foundInDynamicDb) =>
+            currentColliderGuid < 0 && !foundInDynamicDb;
+
         internal static float ComputeWhipEnchantmentLocalCenterY(float segmentLength) =>
             segmentLength * 0.5f;
 
