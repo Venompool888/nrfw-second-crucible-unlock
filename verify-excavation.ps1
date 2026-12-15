@@ -1,5 +1,5 @@
-# Build all 21 plugins (3 core + mode + 17 overlays), run 24 pure-managed suites and the mode DLL PE check,
-# 18 PE metadata Hook Audits, and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
+# Build all plugins and run pure-managed suites, the mode DLL PE check, PE metadata hook audits
+# and ExcavationIcfAudit (ICF RVA uniqueness + IL2CPP safety gate).
 # No installation, no hash enforcement, no game launch.
 [CmdletBinding()]
 param([string]$Dotnet = '')
@@ -32,7 +32,7 @@ $plugins = @(
     'src/BowgunRepair/BowgunRepair.csproj',
     'src/Necromancy/Necromancy.csproj',
     'src/ExcavationMode/ExcavationMode.csproj',
-    # 17 independent excavation overlays
+    # Independent excavation overlays
     'src/WorldExtras/WorldExtras.csproj',
     'src/Stealth/Stealth.csproj',
     'src/Arsenal/Arsenal.csproj',
@@ -160,4 +160,4 @@ foreach ($relDll in $allPluginDlls) {
 }
 RunSdk $icfArgs
 
-"PASS: $($plugins.Count) plugin builds (3 core + mode + 17 overlays), $($tests.Count) excavation pure-managed test suites, mode DLL PE metadata check, $($audits.Count) PE hook audits, and ExcavationIcfAudit across all $($allPluginDlls.Count) plugins (no hash enforcement, no game launch)."
+"PASS: $($plugins.Count) plugin builds (3 core + mode + $($plugins.Count - 4) overlays), $($tests.Count) excavation pure-managed test suites, mode DLL PE metadata check, $($audits.Count) PE hook audits, and ExcavationIcfAudit across all $($allPluginDlls.Count) plugins (no hash enforcement, no game launch)."

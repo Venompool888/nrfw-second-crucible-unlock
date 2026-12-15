@@ -1035,6 +1035,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeRuneArt.Render("missing") == null, "unknown rune never falls through to the first icon");
 }
 
+CarryTests.Run(Assert);
 StudioComboTests.Run(Assert, AssertThrows<InvalidDataException>);
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;
