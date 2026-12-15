@@ -69,6 +69,7 @@ namespace NRFWJadeStaff
             internal float LastWeight;
             internal bool ReleaseAdvancesClip;
             internal bool ReleaseFromFolded;
+            internal int RecoveryReports;
 
             internal void Snapshot(int count, float resumeSeconds = 0)
             {
@@ -526,16 +527,16 @@ namespace NRFWJadeStaff
                 state.Blend.BeginRelease(state.LastAppliedWeapon, 1f, JadePoseBlend.ActionCancelRelease);
             }
 
-            float weight = state.Blend.ReleaseWeight(deltaTime);
+            var advancingClip = state.ReleaseAdvancesClip ? state.LastClip : null;
+            float beforeRelease = state.LastClipTime;
+            float weight = state.Blend.AdvanceRelease(deltaTime, advancingClip, ref state.LastClipTime);
             if (weight <= 0.001f) return false;
 
             long lastActionGuid = state.Cues.Action;
-            if (state.ReleaseAdvancesClip && state.LastClip is { } lastClip &&
+            if (advancingClip is { } lastClip &&
                 rig.Joints.Length == lastClip.BoneNames.Length)
             {
                 state.EnsureBuffers(rig.Joints.Length);
-                float safeDt = float.IsFinite(deltaTime) && deltaTime > 0f ? MathF.Min(deltaTime, 0.05f) : 0f;
-                state.LastClipTime = MathF.Min(lastClip.DurationSeconds, state.LastClipTime + safeDt);
                 lastClip.Sample(
                     state.LastClipTime,
                     state.SampleBuffer,
@@ -557,6 +558,12 @@ namespace NRFWJadeStaff
                 if (state.LastWeaponViewPtr != IntPtr.Zero && state.DrivingWeapon)
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
                         state.LastWeaponViewPtr, rig.RootJnt, weaponPose, weight, lastActionGuid);
+                if (state.RecoveryReports < 8 && beforeRelease < lastClip.DurationSeconds &&
+                    state.LastClipTime >= lastClip.DurationSeconds && JadePoseBlend.FinishBeforeFade(lastClip.StudioTiming))
+                {
+                    state.RecoveryReports++;
+                    JadeStaffMod.Write($"recovery pose clip={lastClip.ClipId} frame={lastClip.FrameCount - 1} weight={weight:F3}");
+                }
                 return true;
             }
 

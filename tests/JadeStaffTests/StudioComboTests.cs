@@ -87,6 +87,9 @@ internal static class StudioComboTests
             "Held movement must not end Kicks at F241 or via the catch-all at F245 before F254");
         check(specs[2].InterruptMoveFrame == 118 && specs[2].InterruptAllFrame == 118,
             "Unqueued Spin keeps all 28 recovery frames if the fourth attack cannot start");
+        foreach (var spec in specs.Skip(2))
+            check(JadePoseBlend.ComputeBlendOutSeconds(spec, spec.TotalFrames / 60f, 60) == 0,
+                $"{spec.ClipId} must not fade its final 11 frames into the native pose before playback ends");
         check(specs[0].StaminaCost == 12 && specs[1].StaminaCost == 14 && specs[2].StaminaCost == 14 && specs[3].StaminaCost == 16,
             "Studio 4-stage stamina costs are 12 / 14 / 14 / 16");
         check(specs.All(s => s.QueueStartFrame == 2),
@@ -165,6 +168,7 @@ internal static class StudioComboTests
 
         CheckCadence(specs, check);
         CheckStaffLengths(specs, check);
+        CheckRecovery(clips, check);
 
         // Custom-timing export disables curated cadence while preserving 4-stage import and early queue
         windows[4] = windows[4] with { startFrame = 131 };
@@ -175,6 +179,8 @@ internal static class StudioComboTests
         check(edited[2].InterruptMoveFrame == 97 && edited[2].InterruptAllFrame == 103 &&
             edited[3].InterruptMoveFrame == 50 && edited[3].InterruptAllFrame == 54,
             "Custom timing retains the original movement and general cancel offsets");
+        check(edited.All(s => JadePoseBlend.ComputeBlendOutSeconds(s, s.TotalFrames / 60f, 60) > 0),
+            "Custom timing keeps its natural blend-out");
         var editedSpeed = JadeStaffPolicy.ResolveTimeScaleRegions(edited[0], JadeStaffPolicy.GetMoveFeelSpec(edited[0].ActionGuid));
         check(ReferenceEquals(editedSpeed, JadeStudioCombo.ApplyCadence(edited[0], editedSpeed)),
             "Studio custom timing leaves authored speed unchanged in ApplyCadence");
@@ -200,6 +206,7 @@ internal static class StudioComboTests
             var realB2 = JadeMotionFormat.ReadFile(Path.Combine(assetsDir, "motions", "jade_b2.jmotion"));
             var realB2124 = JadeMotionFormat.ReadFile(Path.Combine(assetsDir, "motions", "jade_b2124.jmotion"));
             var realCombo = JadeStudioCombo.Load(JadeStudioCombo.DirectoryFor(local), realB1, realB2, realB2124);
+            CheckRecovery(realCombo, check);
             check(realCombo.Length == 4 && realCombo.All(c => c.StudioTiming?.Studio?.UseComboCadence == true),
                 "Local real Studio 254F export loads cleanly into 4 stages with cadence active");
             for (int i = 0; i < 4; i++)
@@ -233,6 +240,62 @@ internal static class StudioComboTests
             }
             Console.WriteLine("Studio 254F local export validated across all 4 stages.");
         }
+    }
+
+    private static void CheckRecovery(JadeMotionClip[] clips, Action<bool, string> check)
+    {
+        static bool Close(Vec3 a, Vec3 b) => MathF.Abs(a.X - b.X) < 1e-4f &&
+            MathF.Abs(a.Y - b.Y) < 1e-4f && MathF.Abs(a.Z - b.Z) < 1e-4f;
+        static bool SameRotation(Quat a, Quat b) =>
+            MathF.Abs(a.X*b.X + a.Y*b.Y + a.Z*b.Z + a.W*b.W) > 0.9999f;
+        foreach (var (index, lastDisplayed) in new[] { (2, 117), (2, 97), (3, 50), (3, 62) })
+        {
+            var clip = clips[index];
+            var bones = new Quat[clip.BoneNames.Length];
+            foreach (int hz in new[] { 30, 60, 120 })
+            {
+                float dt = 1f / hz, time = lastDisplayed / clip.FrameRate;
+                var blend = new JadePoseBlend();
+                blend.BeginRelease(WeaponPose6DoF.Hidden, 1, JadePoseBlend.IdleRelease);
+                bool full = true;
+                for (int n = 0; n < hz && time < clip.DurationSeconds; n++)
+                {
+                    float previous = time;
+                    full &= blend.AdvanceRelease(dt, clip, ref time) == 1 && time > previous;
+                }
+                clip.Sample(time, bones, out var hips, out _, out _, out var staff);
+                float fade = blend.AdvanceRelease(dt, clip, ref time);
+                check(full && time == clip.DurationSeconds && fade > 0 && fade < 1 &&
+                    Close(hips, clip.HipsLocalPosition[^1]) && Close(staff.LocalPosition, clip.WeaponTrack[^1].LocalPosition) &&
+                    SameRotation(staff.LocalRotation, clip.WeaponTrack[^1].LocalRotation) &&
+                    bones.Select((q,j) => SameRotation(q, clip.BoneLocalRotations[(clip.FrameCount - 1) * bones.Length + j])).All(b => b),
+                    $"{clip.ClipId} at {hz} Hz shows full end pose from F{lastDisplayed} before the idle fade");
+                for (int n = 0; n < hz; n++) fade = blend.AdvanceRelease(dt, clip, ref time);
+                check(fade == 0, "Completed recovery releases the native pose");
+            }
+        }
+
+        var interrupted = new JadePoseBlend();
+        float spinTime = 97f / 60;
+        interrupted.BeginRelease(WeaponPose6DoF.Hidden, 1, JadePoseBlend.IdleRelease);
+        interrupted.AdvanceRelease(1f / 60, clips[2], ref spinTime);
+        float atDodge = spinTime;
+        interrupted.BeginRelease(WeaponPose6DoF.Hidden, 1, JadePoseBlend.ActionCancelRelease);
+        check(interrupted.AdvanceRelease(JadePoseBlend.ActionCancelRelease, null, ref spinTime) == 0 &&
+            spinTime == atDodge, "A real native action stops visual follow-through immediately");
+
+        // A fade that started before recovery must not revive when it crosses F88.
+        spinTime = 85f / 60;
+        interrupted.BeginRelease(WeaponPose6DoF.Hidden, 1, JadePoseBlend.IdleRelease);
+        float previousWeight = 1;
+        bool monotone = true;
+        for (int n = 0; n < 12; n++)
+        {
+            float weight = interrupted.AdvanceRelease(1f / 60, clips[2], ref spinTime);
+            monotone &= weight <= previousWeight;
+            previousWeight = weight;
+        }
+        check(monotone && previousWeight == 0, "An early interruption cannot re-enter full-weight recovery");
     }
 
     private static void CheckCadence(JadeActionTimingSpec[] specs, Action<bool, string> check)

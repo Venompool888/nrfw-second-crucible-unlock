@@ -64,7 +64,7 @@ namespace NRFWJadeStaff
             {
                 // Keep the pole planted at full 1.0x length across F0..7 (exact match with Stage 3 F90),
                 // fold as the first leg swings clear (F7..14 -> 0.115x), stay folded through B1 loop (F33),
-                // then finish unfolding cleanly across F38..52 (prior to movement cancel F50 / natural BlendOut F52).
+                // then finish unfolding across F38..52, before the final handoff to native locomotion.
                 if (frame <= 7f) return pose;
                 float unfoldStart = Handoff + 5;
                 float unfoldEnd = MathF.Max(unfoldStart + 1f, Total - 11);
@@ -163,8 +163,13 @@ namespace NRFWJadeStaff
         internal WeaponPose6DoF Source { get; private set; }
         internal bool Releasing { get; private set; }
 
+        internal static bool FinishBeforeFade(JadeActionTimingSpec? spec) =>
+            spec?.Studio is { UseComboCadence: true } &&
+            spec.ActionGuid is JadeStaffPolicy.ActionJadeB2124Guid or JadeStaffPolicy.ActionJadeB2124KicksGuid;
+
         internal static float ComputeBlendOutSeconds(JadeActionTimingSpec? spec, float clipDurationSeconds, float frameRate)
         {
+            if (FinishBeforeFade(spec)) return 0f;
             if (!float.IsFinite(clipDurationSeconds) || clipDurationSeconds <= 1e-4f) return 0f;
             float fps = float.IsFinite(frameRate) && frameRate > 1e-3f ? frameRate : JadeStaffPolicy.TargetFramerate;
             float maxByTail = spec != null
@@ -326,6 +331,24 @@ namespace NRFWJadeStaff
         // On cancellation action time no longer advances. Return control to the
         // live native pose in render time, retaining the last pose across short gaps
         // and preserving continuity with the caller's last blend weight.
+        // Only advance the pose after the action layer returns to locomotion.
+        // Never extend the simulation, reissue hits or replay audio cues.
+        internal float AdvanceRelease(float delta, JadeMotionClip? clip, ref float seconds)
+        {
+            if (clip != null)
+            {
+                float step = float.IsFinite(delta) && delta > 0f ? MathF.Min(delta, 0.05f) : 0f;
+                var spec = clip.StudioTiming;
+                // Allow two frames of render interpolation at the recovery boundary.
+                // Once a normal fade has begun, never ramp its weight back up.
+                bool finishing = _releaseTime == 0f && FinishBeforeFade(spec) && seconds < clip.DurationSeconds &&
+                    seconds * clip.FrameRate >= spec!.NextAttackStartFrame - 2 && float.IsFinite(delta) && delta >= 0f;
+                seconds = MathF.Min(clip.DurationSeconds, seconds + step);
+                if (finishing) return _releaseStartWeight; // display the final sample before starting the fade
+            }
+            return ReleaseWeight(delta);
+        }
+
         internal float ReleaseWeight(float delta)
         {
             Releasing = true;
