@@ -11,6 +11,7 @@ import {
   type WeaponBlueprint,
   type WeaponSlotId,
 } from './weapon.ts';
+import { mountMode } from './loadout.ts';
 import { category, motionTitle, slotMotion } from './library.ts';
 import { Inputs } from './MotionLibrary.tsx';
 
@@ -24,6 +25,7 @@ type AttachmentProps = {
 };
 function Attachment({ catalog, value: a, change, tracks, duration, primary }: AttachmentProps) {
   const label = primary ? '主武器' : '副武器';
+  const mount = catalog.weapons.find(w=>w.id===a.gearId)?.mount;
   const patch = (changes: Partial<WeaponAttachment>) => change({ ...a, ...changes });
   return (
     <div className="mount">
@@ -40,13 +42,8 @@ function Attachment({ catalog, value: a, change, tracks, duration, primary }: At
           const gear = catalog.weapons.find((w) => w.id === e.target.value);
           patch({
             gearId: gear?.id || '',
-            mode: !gear
-              ? 'hidden'
-              : a.mode !== 'hidden'
-                ? a.mode
-                : !primary || gear.hand === 'left'
-                  ? 'leftHand'
-                  : 'rightHand',
+            mode: gear ? mountMode(gear,!primary || gear.hand==='left') : 'hidden',
+            companionKey: undefined,
           });
         }}
       >
@@ -70,11 +67,12 @@ function Attachment({ catalog, value: a, change, tracks, duration, primary }: At
             })
           }
         >
-          <option value="track6dof" disabled={!tracks.length}>
+          {(mount==='skin' || mount==='head') && <option value="equipped">{mount==='head'?'头部挂点':'骨骼随动'}</option>}
+          <option value="track6dof" disabled={!tracks.length || mount==='skin'}>
             6DoF 伴随轨
           </option>
-          <option value="rightHand">右手挂点</option>
-          <option value="leftHand">左手挂点</option>
+          <option value="rightHand" disabled={mount==='skin'}>右手挂点</option>
+          <option value="leftHand" disabled={mount==='skin'}>左手挂点</option>
           <option value="hidden">隐藏</option>
         </select>
       </label>
@@ -125,7 +123,7 @@ function Attachment({ catalog, value: a, change, tracks, duration, primary }: At
                   step={0.05}
                   min={i === 0 ? 0.1 : 0}
                   max={i === 0 ? 3 : duration}
-                  value={a[key]}
+                  value={Number(a[key].toFixed(3))}
                   onChange={(e) =>
                     patch({
                       [key]: Math.max(
@@ -151,6 +149,7 @@ type Props = {
   selectSlot: (slot: WeaponSlotId) => void;
   primary: WeaponAttachment;
   secondary: WeaponAttachment;
+  autoEquip: () => void;
   setPrimary: (a: WeaponAttachment) => void;
   setSecondary: (a: WeaponAttachment) => void;
   tracks: string[];
@@ -214,9 +213,10 @@ export function WorkshopPanel(p: Props) {
         {['调帧', '挂载', '槽位'].map((v, i) => {
           const Icon = [SlidersHorizontal, Swords, Layers3][i];
           return (
-            <button key={v} aria-pressed={tab === i} onClick={() => setTab(i)}>
+            <button key={v} aria-label={i===1?'挂载':undefined} aria-pressed={tab === i} onClick={() => setTab(i)}>
               <Icon />
               {v}
+              {i === 1 && !p.chaining && <small>{[p.primary,p.secondary].filter(a=>a.mode!=='hidden').length}</small>}
               {i === 2 && <small>{count}</small>}
             </button>
           );
@@ -235,6 +235,7 @@ export function WorkshopPanel(p: Props) {
               <p>当前角色包没有独立挂件，可直接预览和编排动作。</p>
             ) : (
               <>
+                <div className="equipBar"><span>双视图同步</span><button className="miniBtn" onClick={p.autoEquip}>按招式配装</button></div>
                 <Attachment {...attachment} primary value={p.primary} change={p.setPrimary} />
                 <Attachment {...attachment} primary={false} value={p.secondary} change={p.setSecondary} />
               </>

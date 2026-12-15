@@ -70,15 +70,7 @@ function velocityPeaks(speeds, times) {
     .map((i) => times[i]);
 }
 
-export async function archiveReader(path, body, bindings) {
-  // readBinary intentionally disallows external buffers and network requests.
-  const doc = await new NodeIO().readBinary(await readFile(path));
-  const animations = new Map(
-    doc
-      .getRoot()
-      .listAnimations()
-      .map((a) => [a.getName(), a]),
-  );
+function rigPose(body, bindings) {
   const parents = new Map();
   for (const node of body.nodes) for (const i of node.children ?? []) parents.set(i, node.name);
   const nodes = body.nodes.map((n, i) => ({ ...n, position: n.translation, parent: parents.get(i) }));
@@ -101,6 +93,32 @@ export async function archiveReader(path, body, bindings) {
     }
     j.relative = j.source.rest.clone().invert().multiply(ref);
   }
+  return { source, player, targets, srcHips, hips, scale };
+}
+
+// Invert the same basis change used to retarget a joint. A prop expressed
+// in the original joint's coordinates then follows its Cerim counterpart.
+export function attachmentBones(body, bindings) {
+  const { player } = rigPose(body, bindings);
+  const map = {};
+  for (const [target, source, roll] of joints) {
+    const j = player.get(target);
+    map[source] = { target, rotation: j.relative.clone().invert().toArray() };
+    if (roll) map[roll] = map[source];
+  }
+  return map;
+}
+
+export async function archiveReader(path, body, bindings) {
+  // readBinary intentionally disallows external buffers and network requests.
+  const doc = await new NodeIO().readBinary(await readFile(path));
+  const animations = new Map(
+    doc
+      .getRoot()
+      .listAnimations()
+      .map((a) => [a.getName(), a]),
+  );
+  const { source, player, targets, srcHips, hips, scale } = rigPose(body, bindings);
   return (code, info) => {
     const animation = animations.get(info.name);
     if (!animation) throw Error('Unknown clip');

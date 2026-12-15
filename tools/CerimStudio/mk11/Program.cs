@@ -29,6 +29,12 @@ internal static class Program
         {
             if (args[0] == "--self-test")
                 return RunSelfTests();
+            if (args[0] is "--preview-index" or "--preview-link")
+            {
+                var opt = ParseOpts(args, 1);
+                return PreviewLinks.Run(args[0], RequirePath(opt, "mk11-game-dir"),
+                    RequireArg(opt, "char"), opt.GetValueOrDefault("link"));
+            }
             if (args[0] == "--inspect")
                 return InspectCharacter(ParseOpts(args, 1));
             if (args[0] == "--export-studio")
@@ -49,6 +55,7 @@ internal static class Program
     {
         Console.WriteLine("CerimStudio Mk11StudioTool (T-191 generic offline exporter)");
         Console.WriteLine("  --self-test");
+        Console.WriteLine("  --preview-index --char <CODE> --mk11-game-dir <dir>");
         Console.WriteLine("  --inspect --char <CODE> --mk11-game-dir <dir> --mk11-archive-dir <dir>");
         Console.WriteLine("  --export-studio --char <CODE> --mk11-game-dir <dir> --mk11-archive-dir <dir> --cerim-bindings <file> --out <dir> [--gears <csv>] [--filter <regex>] [--all-anims] [--tex-max-res 512]");
     }
@@ -517,6 +524,12 @@ internal static class Program
             ("Specialmoves", "Spear_Chain", false),
             ("Specialmoves", "Spear_Kunai", false),
         });
+        Check(PreviewLinks.Allowed("RAN","BackPunch_2_2ndSpec_Miss") &&
+              PreviewLinks.Allowed("RAN","BackPunch_2_2ndSpec_Hit") &&
+              !PreviewLinks.Allowed("RAN","BackPunch_2_2ndSpec_Hit_Victim"), "linked intermediate sequence");
+        Check(PreviewLinks.Allowed("KAN","BackKick_3"), "linked opener");
+        Check(PreviewLinks.Allowed("MIL","BackKick_3_2ndFrontKick") && PreviewLinks.Allowed("MIL","BackPunch_3_2ndFrontKick"), "linked endings");
+        Check(!PreviewLinks.Allowed("KIT","Stance") && !PreviewLinks.Allowed("MIL","../unknown"), "reject unrelated preview bindings");
         Check(pairs["Attacks.BackPunch_1"].SequenceEqual(new[] { "Attacks.BackPunch_1_Katana" }),
             "Companion pairing keeps Hips follow-ups separate and pairs only direct prop tracks");
         Check(pairs["Attacks.BackPunch_1_2ndBackKick"].SequenceEqual(new[] { "Attacks.BackPunch_1_2ndBackKick_Katana" }),

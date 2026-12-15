@@ -1,4 +1,4 @@
-import { AnimationClip, Quaternion, Vector3 } from 'three';
+import { AnimationClip, Quaternion, Vector3, QuaternionKeyframeTrack, VectorKeyframeTrack } from 'three';
 import {
   sampleQuatTrack,
   sampleVec3Track,
@@ -10,6 +10,39 @@ import {
 } from './weapon.ts';
 
 export type LoadedMove = { clip: AnimationClip; meta: Mk11MotionMeta };
+
+// Resolve local preview offsets against this actor's unanimated bind pose.
+// The same source frames drive the retargeter and the reference viewport.
+export function linkedReference(
+  name: string,
+  meta: Mk11MotionMeta | undefined,
+  bind: Map<string, { quaternion: Quaternion; position: Vector3 }>,
+) {
+  const view =
+    meta?.linkedViews?.[name] ??
+    (meta?.viewOffsets && meta.rootMotion
+      ? { times: meta.rootMotion.times, offsets: meta.viewOffsets }
+      : undefined);
+  if (!view) return;
+  const tracks = [];
+  for (const [path, data] of Object.entries(view.offsets)) {
+    const [bone, property] = path.split('.');
+    const rest = bind.get(bone);
+    if (!rest) continue;
+    const values: number[] = [];
+    if (property === 'quaternion') {
+      const q = new Quaternion();
+      for (let i = 0; i < data.length; i += 4)
+        q.fromArray(data, i).premultiply(rest.quaternion).normalize().toArray(values, i);
+      tracks.push(new QuaternionKeyframeTrack(path, view.times, values));
+    } else if (property === 'position') {
+      const p = new Vector3();
+      for (let i = 0; i < data.length; i += 3) p.fromArray(data, i).add(rest.position).toArray(values, i);
+      tracks.push(new VectorKeyframeTrack(path, view.times, values));
+    }
+  }
+  if (tracks.length) return new AnimationClip(name, view.times.at(-1)!, tracks);
+}
 const fps = 60;
 const frames = (c: AnimationClip) => Math.max(1, Math.round(c.duration * fps));
 
@@ -41,7 +74,7 @@ function handoff(a: AnimationClip, b: AnimationClip, peaks: number[]) {
       error = d;
     }
   }
-  // A substitute normal often matches the *rest* pose at the very end.
+  // Some poses match only after the source clip returns to rest.
   // Avoid waiting for a full recovery between strikes in that case.
   if (cut > limit * 0.84 || error > 2) {
     const active = peaks.find((v) => v * fps >= 6 && v * fps < limit * 0.65);
@@ -139,30 +172,18 @@ function companions(parts: LoadedMove[], segments: KomboSegment[]) {
   return result;
 }
 
-export function composeKombo(move: Mk11MotionInfo, parts: LoadedMove[], alternate?: LoadedMove): LoadedMove {
+export function composeKombo(move: Mk11MotionInfo, parts: LoadedMove[]): LoadedMove {
   if (
     !move.parts?.length ||
     move.parts.length !== parts.length ||
     parts.some((part) => part.meta.char !== parts[0].meta.char)
   )
     throw Error('连段来源不完整');
-  let note = move.sequenceNote;
-  let opener = move.parts[0];
-  // A few command labels conflict with the follow-up's animation family.
-  // Change the opener only when the family AND a near-exact pose agree.
-  if (
-    move.openerCandidate &&
-    alternate &&
-    parts[1] &&
-    alternate.meta.char === parts[0].meta.char &&
-    handoff(parts[0].clip, parts[1].clip, parts[0].meta.peaks ?? []).error > 2 &&
-    handoff(alternate.clip, parts[1].clip, alternate.meta.peaks ?? []).error < 0.05
-  ) {
-    parts = [alternate, ...parts.slice(1)];
-    opener = move.openerCandidate;
-    note = '档案起手标注冲突，按续招首帧匹配起手 ' + opener.inputs?.join(',');
-  }
+  // Keep the source command's opener even if a different command
+  // happens to reach a similar pose at its cut point.
+  const note = move.sequenceNote;
   const sequence: KomboSegment[] = [];
+  const linkedViews: NonNullable<Mk11MotionMeta['linkedViews']> = {};
   const peaks: number[] = [],
     times: number[] = [],
     positions: number[] = [];
@@ -174,11 +195,13 @@ export function composeKombo(move: Mk11MotionInfo, parts: LoadedMove[], alternat
     maxDisplacement = 0,
     approximate = false;
   for (const [i, { clip, meta }] of parts.entries()) {
+    if (meta.viewOffsets && meta.rootMotion)
+      linkedViews[move.parts[i].name] = { times: meta.rootMotion.times, offsets: meta.viewOffsets };
     const next = parts[i + 1];
     const { cut, error } = next ? handoff(clip, next.clip, meta.peaks ?? []) : { cut: frames(clip), error: 0 };
     const endFrame = cursor + cut;
     sequence.push({
-      name: i === 0 ? opener.name : move.parts[i].name,
+      name: move.parts[i].name,
       startFrame: cursor,
       endFrame,
       blendFrames: Math.min(cut, blend),
@@ -219,6 +242,7 @@ export function composeKombo(move: Mk11MotionInfo, parts: LoadedMove[], alternat
       fps,
       frames: cursor + 1,
       sequence,
+      linkedViews,
       peaks,
       rootMotion: { times, positions },
       rootDisplacementZ: base.z,

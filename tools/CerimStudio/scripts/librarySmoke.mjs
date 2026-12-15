@@ -290,6 +290,20 @@ export async function librarySmoke(page, base, prior) {
   if (process.env.STUDIO_SMOKE_ROSTER === '1') {
     // Exercise a real selection and two live WebGL canvases for every local
     // archive entry, including the late-loading references and disposal path.
+    const bothEquipped = async (code, count = 0) => {
+      await page.waitForFunction(
+        ({ code, count }) => {
+          const gears = [...document.querySelectorAll('.view canvas')].map((v) => v.dataset.gear);
+          return (
+            gears.length === 2 &&
+            gears[0]?.startsWith(code + '_') &&
+            gears[0] === gears[1] &&
+            (!count || gears[0].split(' ').length === count)
+          );
+        },
+        { code, count },
+      );
+    };
     for (const c of index.characters.filter((c) => c.portrait)) {
       await change(c.code);
       await page.waitForSelector('.refCanvas canvas');
@@ -305,10 +319,49 @@ export async function librarySmoke(page, base, prior) {
         await page.locator('.partStrip button').nth(1).click();
         await page.waitForSelector('.refEmpty', { state: 'hidden' });
         assert.equal(await page.locator('.message').count(), 0);
+        await bothEquipped(c.code);
         await category.selectOption('');
       }
       console.log('PASS · preview', c.code, c.moveCount);
     }
+    await change('RAN');
+    await moves.fill('→2134');
+    await page.locator('.moveRow .take').first().click();
+    await wait();
+    assert.deepEqual(await page.locator('.partStrip small').allTextContents(), ['F0', 'F23', 'F40', 'F116']);
+    for (const i of [4, 2, 3, 1]) {
+      await button('跳到第' + i + '段').click();
+      await page.waitForSelector('.refEmpty', { state: 'hidden' });
+      await bothEquipped('RAN');
+    }
+    await moves.fill('');
+    for (const [code, command, start, gear] of [
+      ['KAN', '→43', 26, 'KAN_GEAR_C_'],
+      ['MIL', '→23', 19, 'MIL_GEAR_C_'],
+      ['MIL', '→43', 31, 'MIL_GEAR_C_'],
+      ['KIT', '→222', 19, 'KIT_GEAR_B_'],
+    ]) {
+      await change(code);
+      await moves.fill(command);
+      if (code === 'KIT') {
+        assert.equal(await page.locator('.missingMove .take').count(), 0);
+        await page.locator('.missingMove button').click();
+      } else await page.locator('.moveRow .take').first().click();
+      await wait();
+      assert.deepEqual(await page.locator('.partStrip small').allTextContents(), ['F0', 'F' + start]);
+      await button('跳到第2段').click();
+      await page.waitForSelector('.refEmpty', { state: 'hidden' });
+      await bothEquipped(code, code === 'KAN' ? 1 : 2);
+      assert.equal(await field('当前帧').inputValue(), String(start));
+      assert((await page.locator('.refCanvas canvas').getAttribute('data-gear')).startsWith(gear));
+      await moves.fill('');
+    }
+    await button('挂载').click();
+    await page.getByLabel('副武器驱动方式').selectOption('hidden');
+    await bothEquipped('KIT', 1);
+    await button('按招式配装').click();
+    await bothEquipped('KIT', 2);
+    console.log('PASS · exact linked originals / explicit input prefix / two synchronized gear slots');
   }
   console.log(
     'PASS · library routes / chooser / command search / retiming / per-character slots / import / responsive layout',

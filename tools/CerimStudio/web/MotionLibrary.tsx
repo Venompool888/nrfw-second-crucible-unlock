@@ -302,6 +302,13 @@ export const MotionLibrary = memo(function MotionLibrary({
         {filtered.map((m) => {
           const id = favoriteKey(m),
             liked = stars.has(id);
+          if(m.missingPart) {
+            const full=m.moveListId==='kit_attack2towards_2_2' && commands.find(v=>v.moveListId==='kit_attack2towards_2_2_2' && !v.missingPart);
+            return <div className="moveRow missingMove" key={id}>
+              <strong>{motionTitle(m)}</strong><small>{m.missingPart}</small>
+              {full && <button className="miniBtn" onClick={()=>onMotion(full)}>播放完整指令 →2222</button>}
+            </div>
+          }
           const chosen = active && (raw ? m.id === active.id : motionKey(m) === motionKey(active));
           return (
             <div className={'moveRow' + (chosen ? ' selected' : '')} key={id}>
@@ -317,9 +324,8 @@ export const MotionLibrary = memo(function MotionLibrary({
                   <small>
                     {raw && m.moveCategory === 'kombo' ? '连段原片' : category(m)}
                     <i /> {m.parts ? m.parts.length + ' 段' : m.frames + ' F'}
-                    {m.sequenceNote
-                      ? ' · ' + (m.sequenceNote.includes('共用') ? '共用' : '近似')
-                      : m.weaponTrackKeys.length > 0 && ' · 持械'}
+                    {m.sequenceNote ? ' · 共用' : m.parts?.some(p=>p.linked) ? ' · 原始段'
+                      : (m.weaponTrackKeys.length > 0 || !!m.companions?.length) && ' · 持械'}
                   </small>
                 </div>
                 <Inputs move={m} />

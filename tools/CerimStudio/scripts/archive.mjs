@@ -1,8 +1,10 @@
 // A read-only local library, separate from Vite's publicDir and fs.allow.
 // Requests only select exact, pre-registered resources. Never resolve request paths.
 import { closeSync, createReadStream, openSync, readFileSync, readSync, realpathSync } from 'node:fs';
-import { basename, join, sep } from 'node:path';
-import { archiveReader } from './archiveRig.mjs';
+import { join, sep } from 'node:path';
+import { archiveReader, attachmentBones } from './archiveRig.mjs';
+import { previewLinks } from './previewLinks.mjs';
+import { rosterGear } from './equipment.mjs';
 
 const prefix = '/__studio/';
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
@@ -42,6 +44,7 @@ function label(m) {
 }
 
 export function openArchive(base) {
+  const links = previewLinks(base);
   const routes = new Map(),
     characters = [],
     unavailable = [];
@@ -88,7 +91,7 @@ export function openArchive(base) {
         if (
           !portrait &&
           (!rel.startsWith(assetPrefix) ||
-            !/^(meshes|gear|anims)\/[\w.-]+\.glb$/.test(rel.slice(assetPrefix.length)))
+            !/^(meshes|gear|anims|weapons)\/[\w.-]+\.glb$/.test(rel.slice(assetPrefix.length)))
         )
           return;
         const file = safeFile(root, rel);
@@ -121,15 +124,7 @@ export function openArchive(base) {
           /* use the archive */
         }
       }
-      const weapons = [...(pack?.weapons ?? [])];
-      for (const g of gear)
-        for (const item of g.items ?? []) {
-          if (item.isSkinned || !item.glb || !item.handSide) continue;
-          const id = basename(item.glb, '.glb');
-          if (weapons.some((w) => w.id === id)) continue;
-          const src = asset(item.glb);
-          if (src) weapons.push({ id, name: item.nameZh || id, url: src, slot: g.slotId, hand: item.handSide });
-        }
+      const weapons = rosterGear(person, asset, pack?.weapons);
       const motions = [...(pack?.motions ?? [])];
       const byName = new Map();
       for (const m of motions) if (!byName.has(m.name) || m.inMoveList) byName.set(m.name, m);
@@ -169,14 +164,58 @@ export function openArchive(base) {
           },
         });
       }
+      const row = links.rows?.[code];
+      for (const { name, frames, duration } of row?.linked ?? []) {
+        const render = links.local(code, name);
+        if (!render || byName.has(name)) continue;
+        const sourceAnim = 'Attacks.' + name;
+        const info = {
+          id: 'linked_' + name,
+          name,
+          sourceAnim,
+          category: 'Attacks',
+          frames,
+          duration,
+          fps: 60,
+          url: url + 'local/' + name + '.json',
+          archive: true,
+          linked: true,
+          peaks: [],
+          weaponTrackKeys: (row.props?.[sourceAnim] ?? []).map((k) => sourceAnim + '_' + k),
+        };
+        byName.set(name, info);
+        routes.set(info.url, { render });
+        motions.push(info);
+      }
+      const props = new Map();
+      for (const [key, names] of Object.entries(row?.props ?? {})) {
+        const name = key.slice(key.indexOf('.') + 1);
+        if (!props.has(name) || key.startsWith('Attacks.')) props.set(name, names);
+      }
+      for (const m of motions) m.companions = props.get(m.name);
       // Several commands can legitimately share a clip. Keep every command,
       // without duplicating the underlying animation or its editable slot ID.
       const moves = [];
       for (const [i, m] of sheet.moves.entries()) {
-        const clip = byName.get(m.animName);
+        // These two commands dispatch through Atk2Towards3Chores and
+        // Atk4Towards3Chores. The root function also mentions a victory walk.
+        const exact =
+          m.id === 'mil_attack2towards_3'
+            ? 'BackPunch_3_2ndFrontKick'
+            : m.id === 'mil_attack4towards_3'
+              ? 'BackKick_3_2ndFrontKick'
+              : null;
+        const clip = (exact && byName.get(exact)) || byName.get(m.animName);
         if (!clip) continue;
         const entry = {
           ...clip,
+          leadIn: m.id === 'kan_attack4towards_3' ? byName.get('BackKick_3') : undefined,
+          // The 1+3 grab starts in the clip labeled Miss. Its contact
+          // frame enters Hit, which leads directly into the final kick.
+          through:
+            m.id === 'ran_attack2towards_1n3_4'
+              ? ['BackPunch_2_2ndSpec_Miss', 'BackPunch_2_2ndSpec_Hit'].map((n) => byName.get(n) ?? null)
+              : undefined,
           inMoveList: true,
           moveListId: m.id,
           moveOrder: i,
@@ -187,7 +226,8 @@ export function openArchive(base) {
           weaponSlot: m.weaponSlot,
         };
         moves.push(entry);
-        if (!clip.inMoveList) Object.assign(clip, entry);
+        if (!clip.inMoveList && !(m.category === 'kombo' && /^(Stance|EndOfRound)/i.test(clip.name)))
+          Object.assign(clip, entry);
       }
       if (!motions.length) throw Error('No playable clips');
       const catalog = {
@@ -197,6 +237,7 @@ export function openArchive(base) {
         charNameZh: person.nameZh,
         reference,
         weapons,
+        attachmentBones: attachmentBones(header(bodyFile), readJson(join(base, 'work/bindings.json'))),
         motions,
         moves,
       };

@@ -1,7 +1,9 @@
 import {
-  Box3, Box3Helper, Euler, Group, Mesh, Object3D, Quaternion, Vector3,
+  Box3, Box3Helper, Euler, Group, Mesh, Object3D, SkinnedMesh, Quaternion, Vector3,
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { bindWearable } from './wearable.ts';
 import { joints, type Correction } from './clips.ts';
 
 export type WeaponSlotId =
@@ -25,7 +27,7 @@ export const WEAPON_SLOTS: { id: WeaponSlotId; label: string; group: string }[] 
   { id: 'rune4', label: '符文 4', group: '符文' },
 ];
 
-export type WeaponAttachMode = 'track6dof' | 'rightHand' | 'leftHand' | 'hidden';
+export type WeaponAttachMode = 'track6dof' | 'rightHand' | 'leftHand' | 'equipped' | 'hidden';
 
 export type WeaponAttachment = {
   gearId: string;
@@ -70,7 +72,17 @@ export type WeaponBlueprint = {
   slots: Partial<Record<WeaponSlotId, SlotAssignment>>;
 };
 
+type Grip = { pos: number[]; rotation: number[]; scale: number[] };
+export type AttachmentBones = Record<string, { target: string; rotation: number[] }>;
+
 export type Mk11WeaponInfo = {
+  rank?: number;
+  match?: string;
+  mount?: 'palm' | 'skin' | 'head';
+  paired?: boolean;
+  offhandUrl?: string;
+  right?: Grip;
+  left?: Grip;
   id: string;
   name: string;
   url: string;
@@ -82,8 +94,12 @@ export type Mk11WeaponInfo = {
 };
 
 export type Mk11MotionInfo = {
+  leadIn?: Mk11MotionInfo;
+  through?: (Mk11MotionInfo|null)[];
+  linked?: boolean;
+  missingPart?: string;
+  companions?: string[];
   parts?: Mk11MotionInfo[];
-  openerCandidate?: Mk11MotionInfo;
   sequenceNote?: string;
   archive?: boolean;
   id: string;
@@ -123,6 +139,7 @@ export type Mk11Catalog = {
   charName?: string;
   charNameZh?: string;
   reference?: Mk11RefUrls;
+  attachmentBones?: AttachmentBones;
   weapons: Mk11WeaponInfo[];
   motions: Mk11MotionInfo[];
   moves?: Mk11MotionInfo[];
@@ -183,6 +200,8 @@ export type KomboSegment = {
   blendFrames: number;
 };
 export type Mk11MotionMeta = {
+  viewOffsets?: Record<string,number[]>;
+  linkedViews?: Record<string,{ times:number[];offsets:Record<string,number[]> }>;
   sequence?: KomboSegment[];
   sequenceNote?: string;
   char: string;
@@ -345,7 +364,7 @@ export function sampleChainSegment(chain: ChainTimeline, globalTime: number): {
 }
 
 const VALID_SLOTS = new Set<string>(WEAPON_SLOTS.map(s => s.id));
-const VALID_MODES = new Set<string>(['track6dof', 'rightHand', 'leftHand', 'hidden']);
+const VALID_MODES = new Set<string>(['track6dof', 'rightHand', 'leftHand', 'equipped', 'hidden']);
 
 export function serializeBlueprint(bp: WeaponBlueprint): string {
   return JSON.stringify(bp, null, 2);
@@ -443,16 +462,23 @@ export function sampleQuatTrack(times: number[], values: number[], t: number, ou
 export type WeaponRigConfig = {
   primary?: WeaponAttachment;
   secondary?: WeaponAttachment;
-  weaponUrlById: Record<string, string>;
+  models: Map<string, Mk11WeaponInfo>;
+  attachmentBones?: AttachmentBones;
   weaponTracks?: Record<string, Mk11WeaponTrack>;
   hitWindow?: { start: number; end: number; show: boolean };
 };
 
-export function createWeaponRig(actor: Object3D) {
+export function createWeaponRig(actor: Object3D, reference = false) {
   const loader = new GLTFLoader();
   const meshCache = new Map<string, Promise<Group>>();
-  const rightHand = actor.getObjectByName('armR1_mainJoint3_JNT') ?? actor;
-  const leftHand = actor.getObjectByName('armL1_mainJoint3_JNT') ?? actor;
+  const bones = new Map<string,Object3D>();
+  actor.traverse(n=>{ if(n.name && !bones.has(n.name)) bones.set(n.name,n); });
+  const wearables: Array<(() => void) | undefined> = [];
+  const palm = (side:'Right'|'Left')=>{
+    const mid=bones.get(reference ? side+'HandMiddle1' : 'middle'+side[0]+'1_base1_SKN');
+    return mid ? mid.position.clone().multiplyScalar(.5) : new Vector3();
+  };
+  const palms = [palm('Right'),palm('Left')];
 
   const slotNodes = [new Group(), new Group()];
   const innerNodes = [new Group(), new Group()];
@@ -467,12 +493,13 @@ export function createWeaponRig(actor: Object3D) {
   hitHelper.visible = false;
   actor.add(hitHelper);
 
-  let currentConfig: WeaponRigConfig = { weaponUrlById: {} };
+  let currentConfig: WeaponRigConfig = { models: new Map() };
   const loadedUrls: [string, string] = ['', ''];
   let disposed = false;
 
   function releaseMesh(p: Promise<Group>) {
     void p.then(g => g.traverse(n => {
+      if (n instanceof SkinnedMesh) n.skeleton.dispose();
       if (!(n instanceof Mesh)) return;
       n.geometry.dispose();
       for (const m of Array.isArray(n.material) ? n.material : [n.material]) {
@@ -505,31 +532,61 @@ export function createWeaponRig(actor: Object3D) {
     return p;
   }
 
-  function applyAttachmentSlot(slotIdx: number, att: WeaponAttachment | undefined, urlById: Record<string, string>) {
-    const outer = slotNodes[slotIdx];
-    const inner = innerNodes[slotIdx];
-    const url = att && att.mode !== 'hidden' ? (urlById[att.gearId] ?? '') : '';
+  function clearSlot(idx:number) {
+    loadedUrls[idx]='';
+    wearables[idx]=undefined;
+    innerNodes[idx].traverse(obj=>{if(obj instanceof SkinnedMesh) obj.skeleton.dispose();});
+    innerNodes[idx].clear();
+    slotNodes[idx].visible=false;
+  }
 
-    if (!att || att.mode === 'hidden' || !url) {
-      outer.visible = false;
+  function applyAttachmentSlot(idx: number, att?: WeaponAttachment) {
+    const outer = slotNodes[idx];
+    const inner = innerNodes[idx];
+    const info=att && currentConfig.models.get(att.gearId);
+    if (!att || !info || att.mode==='hidden') {
+      clearSlot(idx);
       return;
     }
 
-    const parent = att.mode === 'rightHand' ? rightHand : att.mode === 'leftHand' ? leftHand : actor;
-    if (outer.parent !== parent) parent.add(outer);
+    const tracked=att.mode==='track6dof' && !reference;
+    const skin=info.mount==='skin';
+    const head=info.mount==='head' && att.mode==='equipped';
+    const left=att.mode==='leftHand' || (att.mode==='track6dof' && info.hand==='left');
+    const other=left !== (info.hand==='left');
+    const url=(other && info.offhandUrl) || info.url;
+    const bone=head?'Head':left?'LeftHand':'RightHand';
+    const mapping=currentConfig.attachmentBones?.[bone];
+    const name=reference?bone:mapping?.target ?? (head?'headC1_base1_JNT':left?'armL1_mainJoint3_JNT':'armR1_mainJoint3_JNT');
+    const parent=tracked || skin ? actor : bones.get(name);
+    if (!parent) { clearSlot(idx); return; }
+    if (outer.parent!==parent) parent.add(outer);
 
-    if (loadedUrls[slotIdx] !== url) {
-      loadedUrls[slotIdx] = url;
-      while (inner.children.length) inner.remove(inner.children[0]);
-      void loadWeaponUrl(url).then(proto => {
-        if (disposed || loadedUrls[slotIdx] !== url) return;
-        while (inner.children.length) inner.remove(inner.children[0]);
-        inner.add(proto.clone(true));
-      }).catch(() => {
-        meshCache.delete(url);
-        if (loadedUrls[slotIdx] === url) loadedUrls[slotIdx] = '';
-      });
+    outer.position.set(0,0,0);
+    outer.quaternion.identity();
+    outer.scale.setScalar(1);
+    const grip=other ? info.left : info.right;
+    if(!skin && !tracked && grip) {
+      if(!reference && mapping) outer.quaternion.fromArray(mapping.rotation);
+      outer.position.fromArray(grip.pos).applyQuaternion(outer.quaternion);
+      if(!head) outer.position.add(palms[+left]);
+      outer.quaternion.multiply(new Quaternion().setFromEuler(new Euler(...grip.rotation)));
+      outer.scale.fromArray(grip.scale);
     }
+
+    if(loadedUrls[idx]===url) return;
+    clearSlot(idx);
+    loadedUrls[idx]=url;
+    const pending=loadWeaponUrl(url);
+    void pending.then(proto=>{
+      if(disposed || loadedUrls[idx]!==url || meshCache.get(url)!==pending || inner.children.length) return;
+      const model=skin ? cloneSkeleton(proto) : proto.clone(true);
+      inner.add(model);
+      if(skin) wearables[idx]=bindWearable(model,actor,bones,reference ? undefined : currentConfig.attachmentBones);
+    }).catch(()=>{
+      if(meshCache.get(url)===pending) meshCache.delete(url);
+      if(loadedUrls[idx]===url) clearSlot(idx);
+    });
   }
 
   const eulerTmp = new Euler();
@@ -538,22 +595,18 @@ export function createWeaponRig(actor: Object3D) {
 
   return {
     setConfig(cfg: WeaponRigConfig) {
-      if (cfg.weaponUrlById !== currentConfig.weaponUrlById) {
-        const keep = new Set(Object.values(cfg.weaponUrlById));
-        for (const [url,promise] of meshCache) if (!keep.has(url)) {
-          for (const i of [0,1]) if (loadedUrls[i]===url) {
-            loadedUrls[i]='';
-            innerNodes[i].clear();
-          }
+      if(cfg.models!==currentConfig.models) {
+        const keep=new Set([...cfg.models.values()].flatMap(w=>[w.url,w.offhandUrl]));
+        for (const [url,promise] of meshCache) if(!keep.has(url)) {
           meshCache.delete(url);
           releaseMesh(promise);
         }
       }
-      currentConfig = cfg;
-      applyAttachmentSlot(0, cfg.primary, cfg.weaponUrlById);
-      applyAttachmentSlot(1, cfg.secondary, cfg.weaponUrlById);
+      currentConfig=cfg;
+      applyAttachmentSlot(0,cfg.primary);
+      applyAttachmentSlot(1,cfg.secondary);
     },
-    update(time: number) {
+    update(time: number, canvas?: HTMLCanvasElement) {
       const pairs: [WeaponAttachment | undefined, number][] = [
         [currentConfig.primary, 0],
         [currentConfig.secondary, 1],
@@ -561,7 +614,7 @@ export function createWeaponRig(actor: Object3D) {
       for (const [att, idx] of pairs) {
         const outer = slotNodes[idx];
         const inner = innerNodes[idx];
-        const url = att ? (currentConfig.weaponUrlById[att.gearId] ?? '') : '';
+        const url = inner.children.length && loadedUrls[idx];
         if (!att || att.mode === 'hidden' || !url || time < att.showStart - 1e-4 || time > att.showEnd + 1e-4) {
           outer.visible = false;
           continue;
@@ -570,15 +623,16 @@ export function createWeaponRig(actor: Object3D) {
         if (att.mode === 'track6dof') {
           const track = att.companionKey ? currentConfig.weaponTracks?.[att.companionKey] : undefined;
           if (track && track.times.length && (!track.spans || track.spans.some(([a,b])=>time>=a && time<b))) {
-            outer.position.copy(sampleVec3Track(track.times, track.positions, time, posTmp));
-            outer.quaternion.copy(sampleQuatTrack(track.times, track.rotations, time, quatTmp));
+            // Stored tracks are already retargeted to the player skeleton.
+            // Preserve the original actor's own grip and the same visibility.
+            if (!reference) {
+              outer.position.copy(sampleVec3Track(track.times, track.positions, time, posTmp));
+              outer.quaternion.copy(sampleQuatTrack(track.times, track.rotations, time, quatTmp));
+            }
           } else {
             outer.visible = false;
             continue;
           }
-        } else {
-          outer.position.set(0, 0, 0);
-          outer.quaternion.identity();
         }
         inner.position.set(att.pos[0], att.pos[1], att.pos[2]);
         eulerTmp.set(
@@ -590,6 +644,12 @@ export function createWeaponRig(actor: Object3D) {
         inner.quaternion.setFromEuler(eulerTmp);
         const sc = Number.isFinite(att.scale) && att.scale > 0.05 ? att.scale : 1;
         inner.scale.setScalar(sc);
+        wearables[idx]?.();
+      }
+
+      if(canvas) {
+        const gear = [currentConfig.primary,currentConfig.secondary].map((a,i)=>slotNodes[i].visible ? a?.gearId : '').filter(Boolean).join(' ');
+        if(canvas.dataset.gear!==gear) canvas.dataset.gear=gear;
       }
 
       const hw = currentConfig.hitWindow;
@@ -607,6 +667,8 @@ export function createWeaponRig(actor: Object3D) {
     },
     dispose() {
       disposed = true;
+      slotNodes.forEach((outer,i)=>{clearSlot(i); outer.removeFromParent();});
+      hitHelper.removeFromParent();
       meshCache.forEach(releaseMesh);
       meshCache.clear();
       hitHelper.geometry.dispose();

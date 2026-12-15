@@ -11,6 +11,9 @@ import { score, shoulderBeats } from '../web/score.ts';
 import { bakeMotion, initialTiming, moveMarker, addRegion } from '../web/timing.ts';
 import { commandList, matchesMove, matchesCharacter, slotMotion } from '../web/library.ts';
 import { composeKombo, expandSlot, spliceClips } from '../web/kombo.ts';
+import { autoLoadout, extendPreview, outdatedPreview } from '../web/loadout.ts';
+import { bindWearable } from '../web/wearable.ts';
+import { Bone } from 'three';
 import { openArchive } from './archive.mjs';
 import {
   advanceClip, buildChainTimeline, computeEffectiveDuration, defaultAttachment, formatInputToken,
@@ -222,7 +225,46 @@ console.log('PASS · sound cues / ground holds / ball visibility / retimed shoul
   assert.deepEqual(commands[5].parts.map(p=>p.id),['raw0','raw4','raw5']);
   assert.notEqual(commands[2].url,attacks[2].url);
   assert.equal(attacks[2].parts,undefined);
+  const missing={...attacks[2],name:'EndOfRound_Winner_Walkaway_4'};
+  assert(commandList({charCode:'TST',motions:[attacks[0],missing,attacks[5]]})[1].missingPart,
+    'a placeholder must never pick a normal or a longer command');
+  assert(commandList({charCode:'TST',motions:[attacks[1]]})[0].missingPart,
+    'a command without an opener may not silently start with the end clip');
   assert.equal(slotMotion(lib,{clipId:'a',moveListId:'a2'}),same);
+  assert(!slotMotion({motions:[attacks[0],missing]}, {moveListId:missing.moveListId,clipId:missing.id}));
+  const incomplete={...attacks[1],through:[null]};
+  assert(commandList({motions:[attacks[0],incomplete]})[1].missingPart);
+  const cat={charCode:'TST',weapons:[
+    {id:'test_pair',mount:'palm',match:'Twin',rank:0,paired:true,slot:'gear_a'},
+    {id:'test_staff',mount:'palm',match:'Staff',rank:1,slot:'gear_c'},
+  ]};
+  const move={...attacks[1],parts:[{linked:true}],moveListId:'mil_attack2towards_3'};
+  const meta={fps:60,weaponTracks:{Staff_A:{times:[0,1],spans:[[0,1]]}}};
+  assert.equal(autoLoadout(cat,move,meta,1).primary.mode,'track6dof');
+  assert.equal(autoLoadout(cat,move,meta,2).primary.mode,'rightHand');
+  const segments=spans=>({weaponTracks:{Staff_A:{times:[0,1,2],spans}}});
+  assert.equal(autoLoadout(cat,move,segments([[0,1],[1,2]]),2).primary.mode,'track6dof');
+  assert.equal(autoLoadout(cat,move,segments([[0,.9],[1,2]]),2).primary.mode,'rightHand');
+  assert.equal(autoLoadout(cat,{...move,weaponSlot:'gear_a'},meta,1).secondary.mode,'leftHand');
+  assert.equal(autoLoadout(cat,{...move,companions:['StaffSheath']},{},1).primary.gearId,'test_pair');
+  const former={...initialTiming(92/60,2/60,60),clipId:move.id,sourceAnim:move.sourceAnim,primaryWeapon:defaultAttachment()};
+  const longer=extendPreview(cat,former,move,{fps:60,peaks:[2/60]},149/60);
+  assert.equal(longer.trimEnd,149/60);
+  assert.equal(longer.secondaryWeapon.mode,'leftHand');
+  assert(!outdatedPreview({...former,trimEnd:1},move));
+  // A bound wearable follows an animated actor and a rotated parent,
+  // including after a backwards seek. The root translation is applied once.
+  const actor=new Object3D(), child=new Bone(), shell=new Object3D(), wrist=new Bone();
+  actor.add(shell,child); shell.add(wrist); wrist.name='RightHand';
+  const sync=bindWearable(shell,actor,new Map([['joint',child]]),{RightHand:{target:'joint',rotation:[0,0,0,1]}});
+  actor.position.set(2,3,4); actor.rotation.y=.4;
+  for(const x of [1,3,-1]) {
+    child.position.x=x; child.rotation.z=x/4;
+    sync();
+    assert(wrist.getWorldPosition(new Vector3()).distanceTo(child.getWorldPosition(new Vector3()))<1e-5);
+    assert(wrist.getWorldQuaternion(new Quaternion()).angleTo(child.getWorldQuaternion(new Quaternion()))<1e-5);
+  }
+  console.log('PASS · required source parts / slot upgrades / model matching / two hands / skin binding');
   for(const key of ['←2124','B,2,1,2,4','b 2 1 2 4','SpecialMove']) assert(matchesMove(m,key));
   assert(!matchesMove(same,'←2124'));
   assert(matchesCharacter({code:'ABC',name:'Test-Actor'},'testactor'));

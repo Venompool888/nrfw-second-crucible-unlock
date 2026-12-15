@@ -4,10 +4,11 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { openArchive } from './archive.mjs';
 import { readClip } from '../web/clips.ts';
-import { Object3D } from 'three';
+import { Object3D, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { commandList } from '../web/library.ts';
-import { composeKombo, spliceClips } from '../web/kombo.ts';
+import { autoLoadout } from '../web/loadout.ts';
+import { composeKombo, spliceClips, linkedReference } from '../web/kombo.ts';
 
 const read = (file) => JSON.parse(readFileSync(file, 'utf8').replace(/^\uFEFF/, ''));
 const { index, routes } = openArchive('.');
@@ -26,6 +27,12 @@ let clips = 0,
   kombos = 0,
   parts = 0,
   aliases = 0;
+const missing = [];
+const joins = new Map([
+  ['kan_attack4towards_3', [0, 'BackKick_3', 26]],
+  ['mil_attack2towards_3', [1, 'BackPunch_3_2ndFrontKick', 19]],
+  ['mil_attack4towards_3', [1, 'BackKick_3_2ndFrontKick', 31]],
+]);
 const lengths = {},
   notes = [];
 for (const { code } of roster) {
@@ -41,6 +48,14 @@ for (const { code } of roster) {
   assert.equal(new Set(cat.motions.map((m) => m.id)).size, cat.motions.length);
   assert(cat.moves.every((m) => cat.motions.some((f) => f.id === m.id && f.url === m.url)));
   assert(routes.has(cat.reference.bodyUrl) && routes.has(cat.reference.animsUrl));
+  assert(
+    cat.weapons.some((w) => w.rank === 0),
+    code + ' missing signature prop',
+  );
+  for (const w of cat.weapons) {
+    assert(routes.has(w.url) || w.url.startsWith('/mk11/'), w.id);
+    if (w.offhandUrl) assert(routes.has(w.offhandUrl));
+  }
   commands += cat.moves.length;
   aliases += cat.moves.length - new Set(cat.moves.map((m) => m.id)).size;
   const samples = new Map();
@@ -71,15 +86,52 @@ for (const { code } of roster) {
     '',
   );
   const refs = new Map(glb.animations.map((a) => [a.name.toLowerCase(), a]));
+  const body = readFileSync(routes.get(cat.reference.bodyUrl).file);
+  const bind = new Map(
+    JSON.parse(body.subarray(20, 20 + body.readUInt32LE(12))).nodes.map((n) => [
+      n.name,
+      {
+        quaternion: new Quaternion().fromArray(n.rotation ?? [0, 0, 0, 1]),
+        position: new Vector3().fromArray(n.translation ?? [0, 0, 0]),
+      },
+    ]),
+  );
+  for (const m of commandList(cat)) {
+    if (m.missingPart) continue;
+    const { primary, secondary } = autoLoadout(cat, m, samples.get(m.parts?.at(-1)?.id ?? m.id).meta, m.duration);
+    const w = cat.weapons.find((w) => w.id === primary.gearId);
+    assert(w && primary.mode !== 'hidden', m.moveListId);
+    if (m.weaponSlot) assert.equal(w.slot, m.weaponSlot, m.moveListId);
+    if (w.paired) assert(secondary.gearId && primary.mode !== secondary.mode, m.moveListId);
+  }
   const combos = commandList(cat).filter((m) => m.moveCategory === 'kombo');
   assert.equal(combos.length, sheet.filter((m) => m.category === 'kombo').length);
   for (const m of combos) {
     const id = m.moveListId;
+    if (m.missingPart) {
+      assert(!m.parts);
+      missing.push(id);
+      continue;
+    }
     assert(m.parts?.length >= 2, id + ' plays a fragment');
     const raw = m.parts.map((p) => samples.get(p.id));
-    const alt = m.openerCandidate && samples.get(m.openerCandidate.id);
-    const { clip, meta } = composeKombo(m, raw, alt);
+    const { clip, meta } = composeKombo(m, raw);
     const seq = meta.sequence;
+    if (id === 'ran_attack2towards_1n3_4') {
+      assert.deepEqual(
+        seq.map((s) => s.startFrame),
+        [0, 23, 40, 116],
+      );
+      assert(seq.every((s) => s.blendFrames === 0));
+    }
+    if (joins.has(id)) {
+      const [idx, name, start] = joins.get(id);
+      assert.equal(seq[idx].name, name, id);
+      assert.equal(seq[1].startFrame, start, id);
+      assert.equal(seq[1].blendFrames, 0, id);
+      assert(!meta.sequenceNote, id);
+      joins.delete(id);
+    }
     assert.equal(seq.length, m.parts.length);
     assert.equal(seq[0].startFrame, 0);
     assert.equal(seq.at(-1).endFrame, meta.frames - 1);
@@ -93,7 +145,7 @@ for (const { code } of roster) {
       assert(t.times.every((v, j) => v <= clip.duration && (!j || v > t.times[j - 1])));
       assert(t.positions.every(Number.isFinite) && t.rotations.every(Number.isFinite));
     }
-    const source = seq.map((s) => refs.get(s.name.toLowerCase()));
+    const source = seq.map((s) => refs.get(s.name.toLowerCase()) ?? linkedReference(s.name, meta, bind));
     assert(source.every(Boolean), id + ' missing reference segment');
     const ref = spliceClips(id, source, seq, true);
     assert(ref.validate() && ref.duration === clip.duration, id + ' reference timing');
@@ -101,7 +153,8 @@ for (const { code } of roster) {
       assert(seg.endFrame > seg.startFrame);
       if (i) assert.equal(seg.startFrame, seq[i - 1].endFrame);
       assert(!/^(Stance|EndOfRound)/i.test(seg.name), id + ' placeholder');
-      const target = (i === 0 && m.openerCandidate?.name === seg.name ? alt : raw[i]).clip;
+      assert.equal(seg.name, m.parts[i].name);
+      const target = raw[i].clip;
       const frame = Math.max(seg.blendFrames, Math.floor((seg.endFrame - seg.startFrame) / 2));
       // Confirm actual source poses survive in both rigs at interior frames.
       for (const [baked, original] of [
@@ -126,5 +179,8 @@ for (const { code } of roster) {
   }
   console.log('PASS', code, cat.moves.length, 'commands,', cat.motions.length, 'clips');
 }
+console.log('Unplayable commands', missing);
+assert.deepEqual(missing, ['kit_attack2towards_2_2']);
+assert.equal(joins.size, 0);
 console.log('PASS · joined commands on both rigs', { kombos, parts, lengths, notes });
 console.log('PASS · archive', { characters: roster.length, commands, aliases, clips });

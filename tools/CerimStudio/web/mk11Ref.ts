@@ -1,6 +1,6 @@
 import * as T from 'three';
-import { spliceClips } from './kombo.ts';
-import type { KomboSegment } from './weapon.ts';
+import { spliceClips, linkedReference } from './kombo.ts';
+import { createWeaponRig, type WeaponRigConfig, type Mk11MotionMeta } from './weapon.ts';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -89,7 +89,11 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
   Object.assign(key.shadow.camera, { left: -3.5, right: 3.5, top: 3.5, bottom: -3.5, near: 0.3, far: 14 });
   const rim = new T.DirectionalLight(0xffb46b, 2.4);
   rim.position.set(2.5, 2.5, -2.5);
-  scene.add(key, rim);
+  // The reference camera faces +X. Keep the camera side readable in
+  // crouched poses where the overhead light is occluded by the body.
+  const fill = new T.DirectionalLight(0xc4e6ff, 1.9);
+  fill.position.set(-4, 1, -1);
+  scene.add(key, rim, fill);
 
   const shadowFloor = new T.Mesh(new T.PlaneGeometry(30, 30), new T.ShadowMaterial({ opacity: 0.38, color: 0x050708 }));
   shadowFloor.rotation.x = -Math.PI / 2;
@@ -121,16 +125,11 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
   for (const part of parts) if (part) rebindPart(body, part.scene, boneMap);
   scene.add(body);
 
-  const weaponGroup = new T.Group();
-  const rightHand = boneMap.get('RightHand') ?? body;
-  const leftHand = boneMap.get('LeftHand') ?? body;
-  rightHand.add(weaponGroup);
-  const weaponCache = new Map<string, Promise<T.Group>>();
-  let currentWeaponUrl = '';
-  let weaponGen = 0;
+  const weaponRig = createWeaponRig(body,true);
   let disposed = false;
 
   const hips = boneMap.get('Hips');
+  const bind = new Map([...boneMap].map(([name,bone])=>[name,{position:bone.position.clone(),quaternion:bone.quaternion.clone()}]));
   const clipsByName = new Map<string, T.AnimationClip>();
   for (const c of animsGltf.animations) clipsByName.set(c.name.toLowerCase(), c);
 
@@ -171,12 +170,14 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
     hasMove(animName: string) {
       return clipsByName.has(animName.toLowerCase());
     },
-    setMove(animName: string, sequence?: KomboSegment[]): boolean {
+    setMove(animName: string, meta?: Mk11MotionMeta): boolean {
       if (disposed) return false;
+      const sequence=meta?.sequence;
       const keyName = sequence ? JSON.stringify(sequence) : animName.toLowerCase();
       if (activeClipName === keyName && activeAction) return true;
-      const parts = sequence?.map(s=>clipsByName.get(s.name.toLowerCase()));
-      let clip = clipsByName.get(keyName);
+      const findClip=(name:string)=>clipsByName.get(name.toLowerCase()) ?? linkedReference(name,meta,bind);
+      const parts = sequence?.map(s=>findClip(s.name));
+      let clip = sequence ? undefined : findClip(animName);
       if (sequence && parts?.every((p):p is T.AnimationClip=>!!p)) {
         try { clip = spliceClips(animName,parts,sequence,true); }
         catch { /* A mismatched reference pack must not stop the target rig. */ }
@@ -202,39 +203,8 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
       reset2D();
       return true;
     },
-    setWeapon(url: string | null, hand: 'right' | 'left' = 'right') {
-      if (disposed) return;
-      const targetBone = hand === 'left' ? leftHand : rightHand;
-      if (weaponGroup.parent !== targetBone) targetBone.add(weaponGroup);
-      const next = url ?? '';
-      if (!next) {
-        currentWeaponUrl = '';
-        weaponGroup.visible = false;
-        return;
-      }
-      weaponGroup.visible = true;
-      if (currentWeaponUrl === next) return;
-      currentWeaponUrl = next;
-      const gen = ++weaponGen;
-      while (weaponGroup.children.length) weaponGroup.remove(weaponGroup.children[0]);
-      let p = weaponCache.get(next);
-      if (!p) {
-        p = loader.loadAsync(next).then(g => {
-          g.scene.traverse(n => {
-            if (n instanceof T.Mesh) {
-              n.castShadow = true;
-              n.frustumCulled = false;
-            }
-          });
-          return g.scene;
-        });
-        weaponCache.set(next, p);
-      }
-      void p.then(proto => {
-        if (gen !== weaponGen || currentWeaponUrl !== next) return;
-        while (weaponGroup.children.length) weaponGroup.remove(weaponGroup.children[0]);
-        weaponGroup.add(proto.clone(true));
-      }).catch(() => {});
+    setWeaponConfig(cfg: WeaponRigConfig) {
+      if (!disposed) weaponRig.setConfig(cfg);
     },
     draw(time: number) {
       if (disposed) return;
@@ -243,6 +213,7 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
         activeAction.time = Math.max(0, Math.min(clipDur, time));
         mixer.update(0);
       }
+      weaponRig.update(time,canvas);
       if (hips) {
         const hz = hips.getWorldPosition(new T.Vector3()).z;
         const dz = hz - priorHipsZ;
@@ -256,27 +227,10 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
     dispose() {
       if (disposed) return;
       disposed = true;
-      weaponGen++;
+      weaponRig.dispose();
       resize.disconnect();
       mixer.stopAllAction();
       controls.dispose();
-      weaponCache.forEach(p => {
-        void p.then(g => g.traverse(n => {
-          if (n instanceof T.Mesh) {
-            n.geometry.dispose();
-            const mats = Array.isArray(n.material) ? n.material : [n.material];
-            for (const m of mats) {
-              m?.map?.dispose();
-              m?.normalMap?.dispose();
-              m?.roughnessMap?.dispose();
-              m?.metalnessMap?.dispose();
-              m?.emissiveMap?.dispose();
-              m?.dispose();
-            }
-          }
-        })).catch(() => {});
-      });
-      weaponCache.clear();
       scene.traverse(n => {
         if (n instanceof T.Mesh || n instanceof T.Line || n instanceof T.Points) {
           n.geometry.dispose();

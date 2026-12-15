@@ -7,9 +7,10 @@ import {
 } from './weapon.ts';
 
 export const motionKey = (m: Mk11MotionInfo) =>
-  m.moveCategory === 'kombo' && !m.parts ? m.id : m.moveListId || m.id;
+  m.moveCategory === 'kombo' && !m.parts && !m.missingPart ? m.id : m.moveListId || m.id;
 export const motionTitle = (m: Mk11MotionInfo) =>
-  (m.moveCategory === 'kombo' && !m.parts ? '原片 · ' : '') + (m.moveNameZh || m.moveName || m.name);
+  (m.moveCategory === 'kombo' && !m.parts && !m.missingPart ? '原片 · ' : '') +
+  (m.moveNameZh || m.moveName || m.name);
 const commands = new WeakMap<Mk11Catalog, Mk11MotionInfo[]>();
 
 // An input can trigger a multi-hit recording. Match complete command prefixes,
@@ -18,7 +19,6 @@ function planCommand(m: Mk11MotionInfo, list: Mk11MotionInfo[], code: string): M
   if (m.moveCategory !== 'kombo' || !m.moveListId || !m.inputs?.length) return m;
   const inputs = m.inputs;
   const attack = (v: Mk11MotionInfo) => !/^(Stance|EndOfRound|Tpose|Walk|Block|Idle)/i.test(v.name);
-  const normals = list.filter((p) => p.moveCategory === 'normal' && attack(p));
   const prior = list.filter(
     (p) =>
       (p.moveCategory === 'normal' || p.moveCategory === 'kombo') &&
@@ -36,41 +36,28 @@ function planCommand(m: Mk11MotionInfo, list: Mk11MotionInfo[], code: string): M
       (candidates.length === 1 ? candidates[0] : undefined);
     if (p && p.url !== parts.at(-1)?.url) parts.push(p);
   }
-  if (!parts.length) {
-    const button = inputs.find((v) => /^[1-4]$/.test(v));
-    const opener = normals.find((p) => p.inputs?.length === 1 && p.inputs[0] === button);
-    if (opener) {
-      parts.push(opener);
-      notes.push('档案缺少起手，以同键普攻近似预览');
-    }
+  if (!parts.length && m.leadIn && attack(m.leadIn)) parts.push(m.leadIn);
+  if (!parts.length || !attack(m)) {
+    const missingPart =
+      m.moveListId === 'kit_attack2towards_2_2'
+        ? '→222 是输入前缀，未找到独立收招。完整指令为 →2222。'
+        : !parts.length
+          ? '缺少原始起手，未播放替代片段'
+          : '缺少原始收招，未播放替代片段';
+    return { ...m, id: 'kombo_' + m.moveListId, missingPart };
   }
-  if (!attack(m)) {
-    // Some archives use idle or a victory walk as a placeholder. Never
-    // accidentally use it as a strike, including as another move's prefix.
-    const longer = list.filter(
-      (p) =>
-        p.moveCategory === 'kombo' &&
-        attack(p) &&
-        p.moveListId?.startsWith(m.moveListId + '_') &&
-        inputs.every((v, i) => v === p.inputs?.[i]),
-    );
-    const replacement =
-      longer.length === 1
-        ? longer[0]
-        : normals.find((p) => p.inputs?.length === 1 && p.inputs[0] === inputs.at(-1));
-    if (replacement) parts.push(replacement);
-    notes.push(replacement ? '档案缺少收招，使用同角色相近片段预览' : '档案缺少收招');
-  } else if (m.url !== parts.at(-1)?.url) parts.push(m);
+  for (const segment of m.through ?? []) {
+    if (!segment || !attack(segment))
+      return { ...m, id: 'kombo_' + m.moveListId, missingPart: '缺少原始中间段，未播放替代片段' };
+    if (segment.url !== parts.at(-1)?.url) parts.push(segment);
+  }
+  if (m.url !== parts.at(-1)?.url) parts.push(m);
   else notes.push('档案与较短指令共用收招，已去除重复片段');
-  if (!parts.length) return m;
-  const stem = parts[1]?.name.match(/^(.+)_2nd/)?.[1];
-  const openerCandidate =
-    stem && !parts[0].name.startsWith(stem) ? normals.find((p) => p.name === stem) : undefined;
   const id = 'kombo_' + m.moveListId;
   return {
     ...m,
     parts,
-    openerCandidate,
+    companions: [...new Set(parts.flatMap((p) => p.companions ?? []))],
     id,
     url: 'kombo:' + code + '/' + id,
     sourceAnim: 'Kombo.' + m.moveListId,
@@ -91,10 +78,14 @@ export function commandList(cat: Mk11Catalog) {
 }
 
 export function slotMotion(cat: Mk11Catalog, slot: SlotAssignment) {
-  return (
-    (slot.moveListId && commandList(cat).find((m) => m.id === slot.clipId && m.moveListId === slot.moveListId)) ||
-    cat.motions.find((m) => m.id === slot.clipId)
-  );
+  const cmd = slot.moveListId && commandList(cat).find((m) => m.moveListId === slot.moveListId);
+  if (
+    cmd &&
+    (cmd.missingPart ||
+      (cmd.parts?.some((p) => p.linked) && slot.clipId !== cmd.id && slot.clipId !== cmd.parts.at(-1)?.id))
+  )
+    return undefined;
+  return cmd && cmd.id === slot.clipId ? cmd : cat.motions.find((m) => m.id === slot.clipId);
 }
 export function category(m: Mk11MotionInfo) {
   return MOVE_CATEGORY_LABELS[m.moveCategory ?? ''] || m.moveCategory || m.category;

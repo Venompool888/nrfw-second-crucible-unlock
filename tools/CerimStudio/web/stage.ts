@@ -249,7 +249,7 @@ export async function loadStage(host: HTMLDivElement) {
       } else {
         actor.position.set(0, 0, 0);
       }
-      weaponRig.update(time);
+      weaponRig.update(time,canvas);
       ball.visible = fixed && ball.scale.x > 0;
       const dx = (fixed ? 0 : hip.position.x - priorX) + (actor.position.x - priorRootX);
       const dz = actor.position.z - priorRootZ;

@@ -479,7 +479,7 @@ internal static class CerimRetargeter
         }
     }
 
-    internal static string SerializeStudioClipJson(RetargetedStudioClip clip)
+    internal static string SerializeStudioClipJson(RetargetedStudioClip clip, Dictionary<string,float[]>? viewOffsets=null)
     {
         var tracks = new List<object>(1 + BoneMapping.Length)
         {
@@ -539,6 +539,7 @@ internal static class CerimRetargeter
                     positions = clip.RootMotionPositions,
                 },
                 weaponTracks = weaponMap,
+                viewOffsets,
                 peaks = clip.PeakTimes,
             },
         };

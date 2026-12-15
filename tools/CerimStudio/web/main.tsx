@@ -23,6 +23,7 @@ import {
 import { FrameEditor, FrameNumber, FrameTimeline } from './FrameEditor.tsx';
 import { MotionLibrary } from './MotionLibrary.tsx';
 import { WorkshopPanel } from './WorkshopPanel.tsx';
+import { autoLoadout, extendPreview, outdatedPreview } from './loadout.ts';
 import { commandList, motionKey, motionTitle, remember, slotMotion, stored } from './library.ts';
 import { bakeMotion, initialTiming, type Timing } from './timing.ts';
 import { composeKombo, describeMove, expandSlot, type LoadedMove } from './kombo.ts';
@@ -206,11 +207,10 @@ function App() {
   const cursor = take?.edits.find(k => k.bone === bone && Math.abs(k.time - time) < .001);
   const angles = cursor?.angles ?? [0, 0, 0];
 
-  const weaponUrlById = useMemo(() => {
-    const map: Record<string, string> = {};
-    for (const w of catalog?.weapons ?? []) map[w.id] = w.url;
-    return map;
-  }, [catalog]);
+  const models = useMemo(() => new Map(catalog?.weapons.map(w=>[w.id,w])), [catalog]);
+  const gearLabel = [primaryWep,secondaryWep].filter(a=>a.mode!=='hidden')
+    .map(a=>models.get(a.gearId)?.name.replace(/ #\d+$/,'')).filter(Boolean);
+  const equipped=gearLabel.length===2 && gearLabel[0]===gearLabel[1] ? gearLabel[0]+' ×2' : gearLabel.join(' + ');
 
   useEffect(() => () => desk.dispose(), [desk]);
   useEffect(() => {
@@ -333,7 +333,11 @@ function App() {
           const data=await ensureMotionLoaded(cmd,code,signal);
           bp.slots[s.slot]=expandSlot(s,cmd,data);
           m=describeMove(cmd,data);
-        } else if (imported && m?.parts) m=describeMove(m,await ensureMotionLoaded(m,code,signal));
+        } else if (m?.parts && (imported || outdatedPreview(s,m))) {
+          const loaded=await ensureMotionLoaded(m,code,signal);
+          bp.slots[s.slot]=extendPreview(cat,s,m,loaded.meta,loaded.clip.duration);
+          m=describeMove(m,loaded);
+        }
         const slot=bp.slots[s.slot]!;
         if (imported) {
           const trackKeys=m?.weaponTrackKeys ?? [];
@@ -344,10 +348,10 @@ function App() {
             throw Error('蓝图引用了缺失的动作、挂件或轨道，已保留原配置');
         }
       }
-      const preview=!catalog && !imported && requestedMove && commands.find(m=>m.moveListId===requestedMove);
+      const preview=!catalog && !imported && requestedMove && commands.find(m=>!m.missingPart && m.moveListId===requestedMove);
       const preset=preview ? undefined : Object.values(bp.slots).find(s=>!!slotMotion(cat,s));
       const last=stored('move.'+code);
-      const motion=preview || (preset && slotMotion(cat,preset)) || commands.find(m=>motionKey(m)===last) ||
+      const motion=preview || (preset && slotMotion(cat,preset)) || commands.find(m=>!m.missingPart && motionKey(m)===last) ||
         cat.motions.find(m=>motionKey(m)===last) || commands[0] || cat.motions[0];
       // Do not swap out the previous character until the next clip is readable.
       await selectWorkshopMotion(motion,preset,{cat,bp,signal});
@@ -402,16 +406,10 @@ function App() {
     if (!refStage || activeChain) return;
     const animKey = activeMotionInfo?.name ?? catalog?.motions.find(m => m.inMoveList)?.name ?? catalog?.motions[0]?.name;
     if (animKey) {
-      setRefHasClip(refStage.setMove(animKey,take?.mk11?.sequence));
+      setRefHasClip(refStage.setMove(animKey,take?.mk11));
       refStage.draw(current.current);
     }
   }, [refStage, activeMotionInfo, catalog, activeChain, take?.mk11]);
-
-  useEffect(() => {
-    if (!refStage || activeChain) return;
-    const url = primaryWep.mode !== 'hidden' ? (weaponUrlById[primaryWep.gearId] ?? null) : null;
-    refStage.setWeapon(url, primaryWep.mode === 'leftHand' ? 'left' : 'right');
-  }, [refStage, primaryWep.gearId, primaryWep.mode, weaponUrlById, activeChain]);
 
   useEffect(() => {
     if (!stage || !clip || activeChain) return;
@@ -431,15 +429,19 @@ function App() {
   useEffect(() => {
     if (!stage || activeChain) return;
     const showWeapon = !!take?.workshop;
-    stage.setWeaponConfig({
+    const config = {
       primary: showWeapon ? primaryWep : undefined,
       secondary: showWeapon ? secondaryWep : undefined,
-      weaponUrlById,
+      models, attachmentBones:catalog?.attachmentBones,
       weaponTracks: take?.mk11?.weaponTracks,
+    };
+    refStage?.setWeaponConfig(config);
+    stage.setWeaponConfig({...config,
       hitWindow: showWeapon && take?.workshop ? { start: hitStart, end: hitEnd, show: showHitBox } : undefined,
     });
     stage.draw(current.current);
-  }, [stage, tab, take?.workshop, take?.mk11, primaryWep, secondaryWep, weaponUrlById, hitStart, hitEnd, showHitBox, activeChain]);
+    refStage?.draw(current.current);
+  }, [stage, refStage, catalog, tab, take?.workshop, take?.mk11, primaryWep, secondaryWep, models, hitStart, hitEnd, showHitBox, activeChain]);
 
   useEffect(() => {
     if (!stage || !duration) return;
@@ -474,15 +476,16 @@ function App() {
               stage.setRootMotion(cached.meta?.rootMotion ?? null, applyTravel);
               setChainInfo(describeMove(segMeta,cached));
               if (refStage) {
-                setRefHasClip(refStage.setMove(segMeta.name,cached.meta.sequence));
-                const w=segment.assignment.primaryWeapon;
-                refStage.setWeapon(w.mode==='hidden'?null:weaponUrlById[w.gearId], w.mode==='leftHand'?'left':'right');
+                setRefHasClip(refStage.setMove(segMeta.name,cached.meta));
               }
-              stage.setWeaponConfig({
+              const config = {
                 primary: segment.assignment.primaryWeapon,
                 secondary: segment.assignment.secondaryWeapon,
-                weaponUrlById,
+                models, attachmentBones: catalog?.attachmentBones,
                 weaponTracks: cached.meta?.weaponTracks,
+              };
+              refStage?.setWeaponConfig(config);
+              stage.setWeaponConfig({...config,
                 hitWindow: { start: segment.assignment.hitStart, end: segment.assignment.hitEnd, show: showHitBox },
               });
             }
@@ -521,7 +524,7 @@ function App() {
     };
     raf = requestAnimationFrame(paint);
     return () => cancelAnimationFrame(raf);
-  }, [stage, refStage, catalog, playing, loop, duration, overlay, recording, desk, activeChain, take?.workshop, trimStart, trimEnd, timeScaleRegions, applyTravel, weaponUrlById, showHitBox]);
+  }, [stage, refStage, catalog, playing, loop, duration, overlay, recording, desk, activeChain, take?.workshop, trimStart, trimEnd, timeScaleRegions, applyTravel, models, showHitBox]);
 
   function seek(t: number, play = false) {
     current.current = Math.max(0, Math.min(duration, t));
@@ -587,6 +590,7 @@ function App() {
   }
 
   async function ensureMotionLoaded(m:Mk11MotionInfo, code:string, signal:AbortSignal):Promise<LoadedMove> {
+    if(m.missingPart) throw Error(m.missingPart);
     if (!stage) throw new Error('角色尚未载入');
     signal.throwIfAborted();
     const cache=motionCache.current;
@@ -599,9 +603,8 @@ function App() {
     let entry:LoadedMove;
     if (m.parts) {
       const parts=await Promise.all(m.parts.map(p=>ensureMotionLoaded(p,code,signal)));
-      const alternate=m.openerCandidate && await ensureMotionLoaded(m.openerCandidate,code,signal);
       signal.throwIfAborted();
-      entry=composeKombo(m,parts,alternate);
+      entry=composeKombo(m,parts);
     } else {
       const res=await fetch(m.url,{cache:'no-store',signal});
       if (!res.ok) throw new Error('读取动作失败。'+m.sourceAnim);
@@ -650,15 +653,9 @@ function App() {
         setSecondaryWep(preset.secondaryWeapon ?? defaultAttachment('','hidden',dur));
       } else {
         setTiming(initialTiming(dur,meta.peaks?.[0],meta.fps));
-        const keys=Object.keys(meta.weaponTracks ?? {});
-        const requested=m.weaponSlot?.toLowerCase();
-        const gear=cat.weapons.find(w=>requested && (w.slot===requested || w.id.toLowerCase().includes('_'+requested+'_'))) ??
-          cat.weapons.find(w=>w.id===bp.defaultPrimaryGear) ??
-          (keys.length ? cat.weapons[0] : undefined);
-        const key=keys.find(k=>! /Sheath/i.test(k) && (requested==='gear_c'?/Spear|Kunai|Chain|Dart/i.test(k):/Sword|Katana|Blade/i.test(k))) ?? keys[0];
-        const a=defaultAttachment(gear?.id,!gear?'hidden':key?'track6dof':gear.hand==='left'?'leftHand':'rightHand',dur);
-        setPrimaryWep({...a,companionKey:key});
-        setSecondaryWep(defaultAttachment(bp.defaultSecondaryGear,'hidden',dur));
+        const {primary,secondary}=autoLoadout(cat,m,meta,dur,bp.defaultPrimaryGear);
+        setPrimaryWep(primary);
+        setSecondaryWep(secondary);
       }
       current.current=preset?.trimStart ?? 0;
       setTime(current.current);setPlaying(true);
@@ -930,7 +927,9 @@ function App() {
         {take?.video && <div className="mini"><video key={take.video} ref={video} muted playsInline src={take.video}/><small>参考视频</small></div>}
         {editing && activeMotionInfo ? <div className="tip"><b>{motionTitle(activeMotionInfo)}</b>
           <span>{sequence ? ('第 '+currentPart+' / '+sequence.length+' 段'+(activeMotionInfo.sequenceNote?' · 参见衔接说明':''))
-            : activeMotionInfo.moveName!==motionTitle(activeMotionInfo) ? activeMotionInfo.moveName : activeMotionInfo.name}</span></div>
+            : activeMotionInfo.moveName!==motionTitle(activeMotionInfo) ? activeMotionInfo.moveName : activeMotionInfo.name}</span>
+          {!activeChain && equipped && <span className="gearLabel" title={'双视图挂载 · '+equipped}>{equipped}</span>}
+        </div>
           : <div className="tip"><Orbit/>拖动旋转 · 滚轮缩放 · 右键平移</div>}
         {!!pending && !error && <div className="waiting" role="status"><LoaderCircle className="spin"/> 正在载入动作</div>}
         {(!stage || progress) && !error && <div className="loading"><LoaderCircle className="spin"/>
@@ -1014,6 +1013,12 @@ function App() {
           </>}
           {editing && catalog && <WorkshopPanel key={catalog.charCode} catalog={catalog} move={activeMotionInfo}
             activeSlot={activeSlot} selectSlot={setActiveSlot} primary={primaryWep} secondary={secondaryWep}
+            autoEquip={()=>{
+              if (!activeMotionInfo || !take.mk11) return;
+              const {primary,secondary}=autoLoadout(catalog,activeMotionInfo,take.mk11,duration);
+              setPrimaryWep(primary);
+              setSecondaryWep(secondary);
+            }}
             setPrimary={setPrimaryWep} setSecondary={setSecondaryWep} tracks={Object.keys(take.mk11?.weaponTracks ?? {})}
             duration={duration} travel={activeChain?chainClipRef.current?.meta?.rootDisplacementZ:take.mk11?.rootDisplacementZ}
             blueprint={blueprint} loadSlot={id=>{

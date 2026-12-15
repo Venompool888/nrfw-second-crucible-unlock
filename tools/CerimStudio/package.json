@@ -12,6 +12,7 @@
     "studio:import": "node scripts/import.mjs",
     "studio:actor": "node scripts/wardrobe.mjs && dotnet run --project rig && node scripts/assemble.mjs",
     "studio:mk11": "node scripts/mk11.mjs",
+    "studio:links": "node scripts/previewLinks.mjs",
     "studio:library": "node scripts/checkLibrary.mjs",
     "studio:sound": "node scripts/sound.mjs",
     "studio:check": "tsc -p . && node scripts/bootstrap.mjs && node scripts/test.mjs",

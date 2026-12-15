@@ -90,6 +90,9 @@ header .primary {font-size:13px;padding:8px 14px}
 .star[aria-pressed=true] svg {fill:var(--amber)}
 .moveList {display:block;overflow:auto;min-height:0;max-height:none;margin:0 -14px;scrollbar-width:thin;scrollbar-color:#414a55 transparent;border-top:1px solid var(--line);overscroll-behavior:contain}
 .moveRow {position:relative;border-bottom:1px solid #ffffff0c;min-width:0}
+.missingMove {display:grid;gap:6px;padding:10px 13px;color:var(--muted);font-size:12px}
+.missingMove small {line-height:1.5;color:var(--amber);font-size:12px}
+.missingMove button {color:var(--jade)}
 .moveRow .take {height:59px;background:none;border:none;border-left:3px solid transparent;border-radius:0;padding:6px 30px 6px 12px;gap:7px;color:#e1e6ea;outline-offset:-3px}
 .moveRow .take:hover {background:#242a31}
 .moveRow .take.chosen {background:linear-gradient(90deg,#243e37,#1f302e);border-color:var(--jade);color:var(--jade)}
@@ -142,6 +145,8 @@ header .primary {font-size:13px;padding:8px 14px}
 .regionRow button {padding:3px;color:var(--muted)}
 .addRegion {margin-top:4px;font-size:12px;padding:7px;border-color:#425c55}
 .hint {font-size:12px;line-height:1.6;color:var(--muted);margin:10px 0 0}
+.equipBar {display:flex;align-items:center;justify-content:space-between;gap:10px;color:var(--muted);font-size:12px}
+.equipBar button {white-space:nowrap;padding:5px 10px}
 .mount>select {width:100%}
 .mount select,.assignBar select {font-size:13px;padding:7px}
 .axisFields {display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-bottom:10px}
@@ -180,6 +185,7 @@ header .primary {font-size:13px;padding:8px 14px}
 .refEmpty {gap:8px;line-height:1.7;background:#0e141ac7}
 .workshop .tip {left:14px;right:14px;bottom:13px;color:#dbe4e8;opacity:1;gap:9px}
 .tip b {font-weight:550;color:var(--jade);background:#10211ede;padding:4px 8px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
+.tip .gearLabel {margin-left:auto;color:var(--jade);background:#10211ede;padding:4px 8px;border-radius:5px;max-width:40%}
 .tip span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 5px #000}
 .message,.loading,.rec,.waiting {z-index:4}
 .waiting {position:absolute;right:14px;bottom:14px;padding:6px 9px;border-radius:5px;background:#171c20e8;gap:6px;font-size:12px}
