@@ -1,5 +1,16 @@
 # Version history
 
+## NRFW Arsenal 0.1.5, NRFW Exotics 0.1.3, Crucible Unlock 0.11.6 — 2026-12-15 (excavation line)
+
+- **T-195** ([PR #362](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/362), merge `fb4de47`): Ported the main-menu cross-session re-entry validation and view-ownership isolation fixes from public `T-163` (`cf22d99`) to the `excavation` line:
+  - **Arsenal (`0.1.5`)**: Resolve vendor-table `PersistentItemInstance.Rarity` and live-shelf `ItemsAPI.Create` rarity from `HeroItemData.UniqueItemConfig` (`IsUnique ? UniqueRarity : White`), eliminating the 9 `has invalid rarity!` errors (7 Clear Gems + 2 Bleed Spikes on Eleanor's tables) when re-entering the world after returning to the main menu.
+  - **Exotics (`0.1.3`)**: Capture Plague Whip's vanilla `WeaponCollider` baseline and restore dangling dynamic-namespace (`< 0`) references (`0xC0005430353900A6`) in `BeforeContentInit` before `RuntimeContentValidation.ValidateAssets` runs, eliminating `TargetAssetNotFound`.
+  - **Crucible Unlock (`0.11.6`)**: Remove dynamic `ctx.m_allAssets` writes and `ListIndex` tracking from `EnemyRestorationViews` / `EnemyRestorationWeaponViews`; replace disjoint Session 2 `SimulationViewSnapshot`s cleanly on a reused `ResourceManager`, retire prior-session wrappers via `RetireBoundViews` / `RetireContext` before rebinding, and commit readiness atomically under `ViewSnapshotGate`, eliminating `[third-trial] VIEW IDENTITY CONFLICT` / `Foreign runtime cache collision`.
+
+## NRFW Darak Dual Boss 0.1.1 — 2026-12-15 (excavation line)
+
+- **T-194** ([PR #360](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/360), merge `d087951`): Fixed Phase-2 severed-head spawn-flight blocking in `NRFWDarakDualBoss.dll` (`0.1.1`) on the `excavation` line by preserving vanilla `darakMutantHeadCharCtrlData` (`4381682650162677348`, `CollidersMask=0x00400800`) and `CollisionShapeConfig=None` during the 296-frame `darakMutantHeadSpawnActionData` `RmCurve` flight, and promoting to the combat Cylinder collider + `darakMutantCharCtrlData` (`0xFE4BFF37`) via rollback-safe native `PhysicsComponent.Init` + `GetBroadRadius2D` + `CharacterControllerComponent.InitCachedValues` + `EntityHelper.GetEntityScale` on `[wake]`; verified by `DarakDualBossTests` (439/439), `DarakDualBossHookAudit` (20 hooks / 89 APIs / 29 offsets / 334 interop calls / 0 stubs + 3 negative guards), `ExcavationIcfAudit` (0 violations), and live `combo/excavation-20261215-3` Crucible Floor 4 playtest (`26-12-15_19-47-16.log`: `distFromSpawn=7.98m`, `distFromMutant=6.49m`, `physicsPromoted=True`, `colliderType=3`, `collidersMask=0xFE4BFF37`, `ccRadius=0.863m`, 0 errors).
+
 ## NRFW Winged Mother 0.1.0 — 2026-12-15 (excavation line)
 
 - **T-175** ([PR #358](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/358), merge `fb2c2ad`): Added standalone offline overlay plugin `NRFWWingedMother.dll` (`0.1.0`) on the `excavation` line restoring The Winged Mother (`npcSpiderBatBoss`) boss encounter, native Bat Parasite (`npcBatParasite`) summons, and Fourth Trial Floor 1 integration:

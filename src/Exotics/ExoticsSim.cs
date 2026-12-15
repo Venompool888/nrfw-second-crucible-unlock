@@ -15,6 +15,10 @@ namespace NRFWExotics
         private static readonly HashSet<IntPtr> PostfixStorages = new();
         private static readonly HashSet<IntPtr> ArmamentPostStorages = new();
         private static volatile ExoticsSession _session;
+        // Process-lifetime static QDB baseline for Plague Whip's WeaponCollider so main-menu re-entry
+        // can restore dangling dynamic-namespace refs before RuntimeContentValidation.ValidateAssets runs.
+        private static bool _hasPlagueWhipBaselineCollider;
+        private static AssetRefWeaponColliderData _plagueWhipBaselineCollider;
 
         // Keep the proxy alive: identical GUIDs do not imply identical selection maps.
         private static readonly Dictionary<long, ShippedSelectionPatch> ShippedSelectionPatches = new();
@@ -82,6 +86,7 @@ namespace NRFWExotics
                 var storage = __0.InstanceDataStorage;
                 if (storage == null || !PrefixStorages.Add(storage.Pointer)) return;
 
+                RestoreDanglingPlagueWhipCollider(__0);
                 EnsureBalanceConfigWeaponTypes(__0);
 
                 if (_config.EnableExoticWeapons)
@@ -558,7 +563,14 @@ namespace NRFWExotics
 
                 var whipStatic = Asset<WeaponStaticData>(f, ExoticsPolicy.PlagueWhipItemGuid);
                 if (whipStatic != null && whipColliderRef.Id.Value != 0)
+                {
+                    if (!_hasPlagueWhipBaselineCollider && whipStatic.WeaponCollider.Id.Value >= 0)
+                    {
+                        _plagueWhipBaselineCollider = whipStatic.WeaponCollider;
+                        _hasPlagueWhipBaselineCollider = true;
+                    }
                     whipStatic.WeaponCollider = whipColliderRef;
+                }
 
                 Write("module-A plagueWhip ARMAMENT READY item=" + ExoticsPolicy.PlagueWhipItemGuid +
                       " arm=" + HexId(armGuid.Value) + " collider=" + HexId(whipColliderRef.Id.Value) +
@@ -569,6 +581,30 @@ namespace NRFWExotics
             {
                 ReportError("plagueWhip-armament", e);
                 return false;
+            }
+        }
+
+        private static void RestoreDanglingPlagueWhipCollider(Frame f)
+        {
+            var whipStatic = Asset<WeaponStaticData>(f, ExoticsPolicy.PlagueWhipItemGuid);
+            if (whipStatic == null) return;
+            var current = whipStatic.WeaponCollider;
+            if (current.Id.Value >= 0)
+            {
+                if (!_hasPlagueWhipBaselineCollider)
+                {
+                    _plagueWhipBaselineCollider = current;
+                    _hasPlagueWhipBaselineCollider = true;
+                }
+                return;
+            }
+            bool present = f.DynamicAssetDB?.FindAsset(current.Id) != null;
+            if (ExoticsPolicy.ShouldRestoreDanglingDynamicCollider(current.Id.Value, present))
+            {
+                whipStatic.WeaponCollider = _hasPlagueWhipBaselineCollider ? _plagueWhipBaselineCollider : default;
+                Write("module-A plagueWhip restored dangling dynamic WeaponCollider ref before ValidateAssets" +
+                      " old=" + HexId(current.Id.Value) +
+                      " restored=" + HexId(whipStatic.WeaponCollider.Id.Value));
             }
         }
 
