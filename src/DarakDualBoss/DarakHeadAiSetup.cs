@@ -16,7 +16,7 @@ namespace DarakDualBoss
     /// Registers 7 private DynamicAssetDB clones and InstanceDataStorageSystem entries for the
     /// Darak Phase-2 severed head (npcDarakMutantHead) without mutating shipped QDB assets:
     ///   1. Clones darakMutantHeadMovementData -> PrivateHeadMovementDataGuid (330 deg/s turning, MaxPlanarSpeed = 0).
-    ///   2. Clones darakMutantHeadData -> PrivateHeadEntityDataGuid (Cylinder collider + hurtbox + boss flags + fast MovementData).
+    ///   2. Clones darakMutantHeadData -> PrivateHeadEntityDataGuid (preserves vanilla spawn-flight None collider + head CharCtrlData; adds hurtbox + boss flags + fast MovementData; combat collider promoted on wake).
     ///   3. Clones darakHeadPoisonPuddleData -> PrivateHeadPoisonPuddleGuid (continuous Plague DoT, 1.75m radius, polished VFX).
     ///   4. Clones spikedSludgeProjectileData -> PrivateHeadSludgeOrbGuid (100% textured linear plague spit orb, no untextured explosion/puddle).
     ///   5. Clones tentacleAoESmallData -> PrivateHeadEruptionRingGuid (100% textured 3.2m plague shockwave ring).
@@ -320,8 +320,9 @@ namespace DarakDualBoss
             }
 
             // 2. Private cloned NpcEntityData for npcDarakMutantHead:
-            //    Shipped darakMutantHeadData has DamageReceiversConfigs=[], PhysicsColliderType.None,
-            //    Immovable=true, IsBoss=false, CullingBoundsExtents=(0,0,0), broken CharCtrlData, and 180 deg/s MovementData.
+            //    Preserves shipped PhysicsColliderType.None + darakMutantHeadCharCtrlData (0x00400800) during the
+            //    296-frame Phase-2 spawn throw so RmCurve flight (+6.936m) is never blocked by CCD/depenetration;
+            //    combat Cylinder collider + darakMutantCharCtrlData are promoted on [wake] in DarakDualBossRuntime.
             var headEntity = FindDynamicAsset<NpcEntityData>(verifiedFrame, DarakDualBossPolicy.PrivateHeadEntityDataGuid);
             if (headEntity == null)
             {
@@ -564,6 +565,10 @@ namespace DarakDualBoss
 
         private static void ConfigureHeadEntityData(NpcEntityData headEntity, NpcEntityData donorMutantEntity)
         {
+            // Keep shipped CharacterControllerData (darakMutantHeadCharCtrlData 4381682650162677348, CollidersMask=0x00400800)
+            // and shipped CollisionShapeConfig (ColliderType=None, Radius=0.01m) untouched so the 296-frame
+            // darakMutantHeadSpawnActionData RmCurve flight (+6.936m) runs identically to vanilla.
+            // Combat Cylinder + darakMutantCharCtrlData are promoted at runtime on [wake] in DarakDualBossRuntime.
             headEntity.IsBoss = true;
             headEntity.Immovable = false;
             headEntity.CullingBoundsExtents = new FPVector3
@@ -572,20 +577,8 @@ namespace DarakDualBoss
                 Y = FP.FromRaw(DarakDualBossPolicy.HeadCullingBoundsRaw),
                 Z = FP.FromRaw(DarakDualBossPolicy.HeadCullingBoundsRaw),
             };
-            headEntity.CharacterControllerData = new AssetRefCharacterControllerData
-            {
-                Id = new AssetGuid { Value = DarakDualBossPolicy.DarakMutantCharCtrlDataGuid },
-            };
             headEntity.MovementData = new AssetRefMovementData(
                 new AssetGuid { Value = DarakDualBossPolicy.PrivateHeadMovementDataGuid });
-
-            var colShape = donorMutantEntity.CollisionShapeConfig;
-            colShape.ColliderType = PhysicsColliderType.Cylinder;
-            colShape.Center = default;
-            colShape.Radius = FP.FromRaw(DarakDualBossPolicy.HeadColliderRadiusRaw);
-            colShape.CylinderHeight = FP.FromRaw(DarakDualBossPolicy.HeadColliderHeightRaw);
-            colShape.PlaceBottomOnGround = true;
-            headEntity.CollisionShapeConfig = colShape;
 
             var donorRecvs = donorMutantEntity.DamageReceiversConfigs;
             if (donorRecvs == null || donorRecvs.Length == 0 || donorRecvs[0] == null)

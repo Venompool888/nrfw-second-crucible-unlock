@@ -117,8 +117,9 @@ namespace DarakDualBoss
         public const long DarakMutantPlagueCoordinatorGuid = 2477050474038556132L;
         public const long NpcDarakMutantGuid = 3711191055483541011L;
         public const long NpcDarakMutantPlagueSystemGuid = 1224234026857907349L;
-        public const long DarakMutantEntityDataGuid = 3157231098325887256L;     // darakMutantData (physics/damage-receiver template donor)
-        public const long DarakMutantCharCtrlDataGuid = 574415004369790953L;    // darakMutantCharCtrlData
+        public const long DarakMutantEntityDataGuid = 3157231098325887256L;     // darakMutantData (damage-receiver template donor)
+        public const long DarakMutantCharCtrlDataGuid = 574415004369790953L;    // darakMutantCharCtrlData (combat CollidersMask=0xFE4BFF37)
+        public const long DarakMutantHeadCharCtrlDataGuid = 4381682650162677348L; // darakMutantHeadCharCtrlData (spawn flight CollidersMask=0x00400800)
 
         // Donor GenericBossAiControllerData cloned before InitializeContentSystem.OnInit compiles behavior trees.
         public const long TemplateBossControllerGuid = 4391375725033184349L; // darakAiControllerData
@@ -251,7 +252,12 @@ namespace DarakDualBoss
         public const int HeadRangedRetaliationMinHits = 3;
         public const long HeadRangedRetaliationMaxDistRaw = 45L * FpOne; // 45.0 m
 
-        // Head physics collider, DamageReceiver hitbox, and culling bounds (shipped darakMutantHeadData has None / [] / (0,0,0)).
+        // Head physics collider, DamageReceiver hitbox, and culling bounds.
+        // Vanilla darakMutantHeadData starts with PhysicsColliderType.None (r=0.01m) + darakMutantHeadCharCtrlData (0x00400800)
+        // for the 296-frame Phase-2 throw flight; combat Cylinder + darakMutantCharCtrlData are promoted on [wake].
+        public const int PhysicsLayerCharacter = 9;
+        public const int PhysicsColliderTypeCylinder = 3;
+        public const int PhysicsColliderTypeNone = 6;
         public const long HeadCullingBoundsRaw = 3932160L;         // 60.0 m (never culled across large boss arenas)
         public const long HeadColliderRadiusRaw = 49152L;          // 0.75 m
         public const long HeadColliderHeightRaw = 104858L;         // 1.60 m
@@ -503,6 +509,9 @@ namespace DarakDualBoss
 
         public static bool ShouldRemoveEncounterBeforePhase2(bool isVerified)
             => isVerified;
+
+        public static bool NeedsCombatPhysicsPromotion(int currentColliderType, long currentCharCtrlDataGuid)
+            => currentColliderType != PhysicsColliderTypeCylinder || currentCharCtrlDataGuid != DarakMutantCharCtrlDataGuid;
 
         public static double[] GetSpitFanAnglesDeg(bool enraged)
             => enraged ? EnragedSpitFanAnglesDeg : NormalSpitFanAnglesDeg;

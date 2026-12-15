@@ -40,6 +40,7 @@ long[] shippedGuids =
     DarakDualBossPolicy.NpcDarakMutantPlagueSystemGuid,
     DarakDualBossPolicy.DarakMutantEntityDataGuid,
     DarakDualBossPolicy.DarakMutantCharCtrlDataGuid,
+    DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid,
     DarakDualBossPolicy.TemplateBossControllerGuid,
 };
 Check(shippedGuids.All(g => g > 0L), "All shipped QDB GUIDs are positive.");
@@ -82,6 +83,21 @@ Check(DarakDualBossPolicy.HeadColliderRadiusRaw == 49152L, "Head physics cylinde
 Check(DarakDualBossPolicy.HeadColliderHeightRaw == 104858L, "Head physics cylinder height is 1.60m (104858).");
 Check(DarakDualBossPolicy.HeadDamageReceiverRadiusRaw >= DarakDualBossPolicy.HeadColliderRadiusRaw, "Head DamageReceiver radius >= physics collider radius.");
 Check(DarakDualBossPolicy.HeadDamageReceiverHeightRaw >= DarakDualBossPolicy.HeadColliderHeightRaw, "Head DamageReceiver height >= physics collider height.");
+Check(DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid == 4381682650162677348L, "Shipped darakMutantHeadCharCtrlData GUID verified (4381682650162677348).");
+Check(DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid != DarakDualBossPolicy.DarakMutantCharCtrlDataGuid, "Spawn-flight head CharCtrlData is distinct from combat mutant CharCtrlData.");
+Check(DarakDualBossPolicy.PhysicsLayerCharacter == 9, "PhysicsLayerCharacter verified enum/layer index is 9.");
+Check(DarakDualBossPolicy.PhysicsColliderTypeCylinder == 3, "PhysicsColliderType.Cylinder verified enum value is 3.");
+Check(DarakDualBossPolicy.PhysicsColliderTypeNone == 6, "PhysicsColliderType.None verified enum value is 6.");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeNone, DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid),
+    "Vanilla spawn-flight physics (None + head CharCtrlData) requires combat promotion on wake.");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeCylinder, DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid),
+    "Partial state (Cylinder collider with head CharCtrlData) still requires combat promotion.");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeNone, DarakDualBossPolicy.DarakMutantCharCtrlDataGuid),
+    "Partial state (None collider with mutant CharCtrlData) still requires combat promotion.");
+Check(!DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeCylinder, DarakDualBossPolicy.DarakMutantCharCtrlDataGuid),
+    "Fully promoted state (Cylinder + mutant CharCtrlData) is idempotent no-op.");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(0, 0L),
+    "Counterexample: uninitialized collider type (0) and zero CharCtrlData GUID require promotion.");
 Check(DarakDualBossPolicy.LeapPoisonTerrainCheckMinYRaw == -131072L &&
       DarakDualBossPolicy.LeapPoisonTerrainCheckMaxYRaw == 65536L &&
       DarakDualBossPolicy.LeapPoisonTerrainCheckMinYRaw < 0L &&
