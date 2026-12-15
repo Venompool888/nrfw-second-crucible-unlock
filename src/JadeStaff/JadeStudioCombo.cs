@@ -105,11 +105,12 @@ namespace NRFWJadeStaff
         internal sealed class CadenceTrace
         {
             private long previous, startMs;
-            private int reports, firstTick, lastPose;
+            private int reports, firstTick, lastPose, localFrame;
+            private long? entryStamina, lastStamina;
             private long second, third, fourth, recovery;
             internal bool Finished => reports >= 6;
 
-            internal string? Observe(long action, long timeRaw, int tick, long nowMs)
+            internal string? Observe(long action, long timeRaw, int tick, long nowMs, long? staminaRaw = null)
             {
                 if (Finished) return null;
                 string? result = null;
@@ -121,7 +122,8 @@ namespace NRFWJadeStaff
                         reports++;
                         string next = action == JadeStaffPolicy.ActionJadeB1Guid ? "B1" : action == 0 ? "idle" : "other";
                         result = $"Studio cadence observed ms from B1: B2={second} Spin={third} Kicks={fourth} F224={recovery}" +
-                            $" exit={nowMs - startMs} next={next} lastPose={lastPose} simTicks={tick - firstTick}";
+                            $" exit={nowMs - startMs} next={next} lastPose={lastPose} simTicks={tick - firstTick}" +
+                            $" localFrame={localFrame} staminaRaw={entryStamina?.ToString() ?? "?"}->{lastStamina?.ToString() ?? "?"}";
                     }
                     if (action == JadeStaffPolicy.ActionJadeB1Guid)
                     {
@@ -138,17 +140,19 @@ namespace NRFWJadeStaff
                         fourth = nowMs - startMs;
                     else
                         second = third = fourth = -1;
+                    entryStamina = staminaRaw;
                     previous = action;
                 }
 
+                lastStamina = staminaRaw;
+                localFrame = (int)Math.Floor((timeRaw + 0.5) * JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
                 if (action == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0)
                 {
-                    int localFrame = (int)Math.Floor((timeRaw + 0.5) * JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
                     lastPose = 101 + Math.Min(localFrame, 90);
                 }
                 else if (action == JadeStaffPolicy.ActionJadeB2124KicksGuid && fourth >= 0)
                 {
-                    lastPose = 191 + (int)Math.Floor((timeRaw + 0.5) * JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
+                    lastPose = 191 + localFrame;
                     if (lastPose >= 224 && recovery < 0) recovery = nowMs - startMs;
                 }
                 return result;
@@ -519,6 +523,9 @@ namespace NRFWJadeStaff
 
                 int moveOffset = Math.Max(1, basis.InterruptMoveFrame - basis.InterruptActionFrame);
                 int allOffset = Math.Max(moveOffset + 1, basis.InterruptAllFrame - basis.InterruptActionFrame);
+                // Held movement (including a walk after exhaustion) is not a successful
+                // combo handoff. Let the two finishers recover unless a real action takes over.
+                bool finishRecovery = useComboCadence && a >= 2;
                 Require(queue < next && earlyDodge > 0 && earlyDodge <= cancel && cancel + allOffset < total,
                     "Studio queue or cancel time");
                 return basis with
@@ -530,8 +537,8 @@ namespace NRFWJadeStaff
                     QueueStartFrame = queue,
                     NextAttackStartFrame = next,
                     InterruptActionFrame = cancel,
-                    InterruptMoveFrame = cancel + moveOffset,
-                    InterruptAllFrame = cancel + allOffset,
+                    InterruptMoveFrame = finishRecovery ? total : cancel + moveOffset,
+                    InterruptAllFrame = finishRecovery ? total : cancel + allOffset,
                     StaminaCost = staminaCost,
                     HitWindows = windows,
                     Studio = new JadeStudioTracks(start, cues, steering, right, left, useComboCadence),

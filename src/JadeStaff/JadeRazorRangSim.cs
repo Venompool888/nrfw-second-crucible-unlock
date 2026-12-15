@@ -186,7 +186,9 @@ namespace NRFWJadeStaff
                     ComboTraces[hero.Raw] = trace = new JadeStudioCombo.CadenceTrace();
                 if (trace != null && !trace.Finished)
                 {
-                    var row = trace.Observe(activeActionGuid, ac->ActionCtx.Time.RawValue, f.Number, Environment.TickCount64);
+                    long? staminaRaw = activeActionGuid is JadeStaffPolicy.ActionJadeB2124Guid or JadeStaffPolicy.ActionJadeB2124KicksGuid
+                        ? JadeHeavyAndParryMoves.ReadStaminaRaw(f, hero) : null;
+                    var row = trace.Observe(activeActionGuid, ac->ActionCtx.Time.RawValue, f.Number, Environment.TickCount64, staminaRaw);
                     if (row != null) JadeStaffMod.Write(row);
                 }
             }

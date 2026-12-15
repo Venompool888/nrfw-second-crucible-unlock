@@ -930,10 +930,13 @@ namespace NRFWJadeStaff
                 FrameFP(spec.NextAttackStartFrame), totalDuration));
             sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByAction,
                 FrameFP(spec.InterruptActionFrame), totalDuration, ActionType.Everything));
-            sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByMovement,
-                FrameFP(spec.InterruptMoveFrame), totalDuration));
-            sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByAll,
-                FrameFP(spec.InterruptAllFrame), totalDuration));
+            // A window starting at the end is disabled. Never publish zero-length sections.
+            if (spec.InterruptMoveFrame < spec.TotalFrames)
+                sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByMovement,
+                    FrameFP(spec.InterruptMoveFrame), totalDuration));
+            if (spec.InterruptAllFrame < spec.TotalFrames)
+                sections.Add(MakeSection((QuantumActionSectionId)JadeStaffPolicy.SectionInterruptibleByAll,
+                    FrameFP(spec.InterruptAllFrame), totalDuration));
         }
 
         internal static ActionSection2 MakeSection(
@@ -1254,6 +1257,14 @@ namespace NRFWJadeStaff
 
         internal static void ApplyActionCost(ActionData action, Il2Cpp.ResourceType resource, int flatAmount)
         {
+            // Hold, parry and the running opener already paid. A zero-valued
+            // stamina entry still performs a resource check during exhaustion.
+            action.AdditionalCost = new MultiHeroActionCostHelper { Costs = new Il2CppReferenceArray<HeroActionCostHelper>(0) };
+            if (resource == Il2Cpp.ResourceType.Stamina && flatAmount == 0)
+            {
+                action.Cost = new MultiHeroActionCostHelper { Costs = new Il2CppReferenceArray<HeroActionCostHelper>(0) };
+                return;
+            }
             var entries = new Il2CppSystem.Collections.Generic.List<CostEntry>();
             entries.Add(new CostEntry
             {
@@ -1268,7 +1279,6 @@ namespace NRFWJadeStaff
             var arr = new Il2CppReferenceArray<HeroActionCostHelper>(1);
             arr[0] = helper;
             action.Cost = new MultiHeroActionCostHelper { Costs = arr };
-            action.AdditionalCost = new MultiHeroActionCostHelper { Costs = new Il2CppReferenceArray<HeroActionCostHelper>(0) };
         }
 
         private static AssetRefWeaponColliderData EnsureStaffColliderData(

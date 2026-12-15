@@ -81,9 +81,12 @@ internal static class StudioComboTests
         check(specs[2].NextAttackStartFrame == 90 && specs[2].TotalFrames == 118 && specs[3].Studio!.Start == 191,
             "Studio Spin ends at F191 (local 90) with 28F grounded recovery tail (TotalFrames=118)");
         check(specs[3].NextAttackStartFrame == 33 && specs[3].TotalFrames == 63 &&
-            specs[3].InterruptActionFrame == 34 && specs[3].InterruptMoveFrame == 50 &&
-            specs[3].InterruptAllFrame == 54 && specs[3].InterruptAllFrame < specs[3].TotalFrames,
-            "Studio Kicks starts at F191, loops at local 33 (abs F224), gates movement cancel at F50/F54 (<63)");
+            specs[3].InterruptActionFrame == 34 && specs[3].EarlyDodgeCancelFrame == 33,
+            "Studio Kicks still loops or dodges at F224 and accepts other actions at local F34");
+        check(specs[3].InterruptMoveFrame == 63 && specs[3].InterruptAllFrame == 63,
+            "Held movement must not end Kicks at F241 or via the catch-all at F245 before F254");
+        check(specs[2].InterruptMoveFrame == 118 && specs[2].InterruptAllFrame == 118,
+            "Unqueued Spin keeps all 28 recovery frames if the fourth attack cannot start");
         check(specs[0].StaminaCost == 12 && specs[1].StaminaCost == 14 && specs[2].StaminaCost == 14 && specs[3].StaminaCost == 16,
             "Studio 4-stage stamina costs are 12 / 14 / 14 / 16");
         check(specs.All(s => s.QueueStartFrame == 2),
@@ -114,7 +117,10 @@ internal static class StudioComboTests
                 JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.25).Single().BaseLine == 1.25, "Studio speed is applied once");
             check(s.QueueStartFrame < s.NextAttackStartFrame && s.HitWindows[^1].EndFrame < s.NextAttackStartFrame &&
                 s.EarlyDodgeCancelFrame > 0 && s.EarlyDodgeCancelFrame <= s.InterruptActionFrame &&
-                s.InterruptAllFrame < s.TotalFrames, "Studio queue, strike, dodge-cancel and recovery order");
+                s.InterruptActionFrame < s.InterruptMoveFrame &&
+                (i < 2 ? s.InterruptMoveFrame < s.InterruptAllFrame && s.InterruptAllFrame < s.TotalFrames
+                       : s.InterruptMoveFrame == s.TotalFrames && s.InterruptAllFrame == s.TotalFrames),
+                "Studio queue, strike, dodge-cancel and recovery order");
             check(s.HitWindows.Select(h => h.SubDamageId).SequenceEqual(Enumerable.Range(0, s.HitWindows.Length)), "Studio independent contacts");
 
             // Continuous steering across all active frames (no dead valleys between 0 and NextAttackStartFrame)
@@ -166,6 +172,9 @@ internal static class StudioComboTests
         var edited = Import().Select(c => c.StudioTiming!).ToArray();
         check(edited.Length == 4 && edited.All(s => !s.Studio!.UseComboCadence),
             "Studio custom timing disables curated cadence across all four actions");
+        check(edited[2].InterruptMoveFrame == 97 && edited[2].InterruptAllFrame == 103 &&
+            edited[3].InterruptMoveFrame == 50 && edited[3].InterruptAllFrame == 54,
+            "Custom timing retains the original movement and general cancel offsets");
         var editedSpeed = JadeStaffPolicy.ResolveTimeScaleRegions(edited[0], JadeStaffPolicy.GetMoveFeelSpec(edited[0].ActionGuid));
         check(ReferenceEquals(editedSpeed, JadeStudioCombo.ApplyCadence(edited[0], editedSpeed)),
             "Studio custom timing leaves authored speed unchanged in ApplyCadence");
@@ -324,19 +333,26 @@ internal static class StudioComboTests
             "Studio 4-stage trace captures full loop without inventing unobserved F224");
         Observe(two, 185);
         Observe(three, 224);
-        Observe(four, 278, 0);
+        trace.Observe(four, 0, 278, 7633, -65536);
         Observe(four, 304, 33);
-        Observe(four, 330, 62);
-        var release = Observe(0, 331);
+        trace.Observe(four, JadeStaffPolicy.FrameToRawFP(62), 330, 8500, 0);
+        var release = trace.Observe(0, 0, 331, 8517, 65536);
         check(release != null && release.Contains("F224=") && release.Contains("next=idle lastPose=253"),
             "Studio 4-stage trace captures release through F254 after loop");
+        check(release != null && release.Contains("localFrame=62 staminaRaw=-65536->0"),
+            "Trace records overdraft and zero on the kick itself, never the recovered idle sample");
         Observe(one, 400);
         Observe(two, 433);
         Observe(three, 472);
         Observe(three, 520, 80);
-        var stoppedSpin = Observe(0, 525);
+        Observe(three, 545, 117);
+        var stoppedSpin = Observe(0, 546);
         check(stoppedSpin != null && stoppedSpin.Contains("Kicks=-1") && stoppedSpin.Contains("next=idle"),
             "Studio 4-stage trace reports stopping cleanly after Stage 3 Spin");
+        check(stoppedSpin != null && stoppedSpin.Contains("lastPose=191") && stoppedSpin.Contains("localFrame=117"),
+            "Spin trace distinguishes the last recovery sample from the F191 cut");
+        check(stoppedSpin != null && stoppedSpin.Contains("staminaRaw=?->?"),
+            "Unknown stamina stays distinct from exhaustion and does not carry over from the last kick");
 
         var legacy = JadeStaffPolicy.DefaultB2Spec;
         var baseline = JadeStaffPolicy.ResolveTimeScaleRegions(legacy, JadeStaffPolicy.GetMoveFeelSpec(legacy.ActionGuid));

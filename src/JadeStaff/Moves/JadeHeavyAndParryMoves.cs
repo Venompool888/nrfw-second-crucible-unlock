@@ -19,9 +19,6 @@ namespace NRFWJadeStaff
         private static int _playerCtrlIdx = -1;
         private static int _staminaIdx = -1;
         private static int _staminaAmountOffset = -1;
-        private static int _staminaInfiniteOffset = -1;
-        private static bool _staminaOffsetsValid;
-        private static bool _staminaOffsetWarnLogged;
         private static bool _timeScaleDiagLogged;
         private static bool _indicesResolved;
 
@@ -44,9 +41,6 @@ namespace NRFWJadeStaff
             _playerCtrlIdx = -1;
             _staminaIdx = -1;
             _staminaAmountOffset = -1;
-            _staminaInfiniteOffset = -1;
-            _staminaOffsetsValid = false;
-            _staminaOffsetWarnLogged = false;
             _timeScaleDiagLogged = false;
             _indicesResolved = false;
         }
@@ -75,10 +69,6 @@ namespace NRFWJadeStaff
                 JadeStaffAssets.TryGetMotionClip(spec.ClipId, out var clip);
                 var action = JadeStaffRegistry.BuildCustomAction(
                     f, meleeTemplate, spec, clip, isSpecial: false, attachProjectile: false, publication);
-                // Hold and parry pay up front. Even a zero-amount stamina entry
-                // would leave a resource check on the already-paid follow-up.
-                if (spec.StaminaCost == 0)
-                    action.Cost = new MultiHeroActionCostHelper { Costs = new Il2CppReferenceArray<HeroActionCostHelper>(0) };
                 if (spec.ActionGuid is JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid)
                     AddReleaseSections(action, spec, clip);
                 ApplyPacingAndFeel(action, spec.ActionGuid, spec, globalSpeedMult);
@@ -612,12 +602,14 @@ namespace NRFWJadeStaff
             if (outcome != JadeChargeHoldOutcome.BeginCharge)
                 return false;
 
-            // Pre-check StaminaComponent before invoking ac->Execute(forceExecute: true):
-            // ActionComponent.Execute aborts the running light attack before Hero.TryConsumeCost runs, so
-            // attempting a branch with empty stamina would cancel the attack mid-windup and waste its 12/14 stamina.
-            if (!HasStaminaForChargeBranch(f, heroRef))
+            // Force-execute aborts the light attack before consuming the new cost.
+            // Ask the native action first: its overdraft, discounts and exhaustion
+            // rules cannot be inferred by comparing the balance to the flat cost.
+            EnsureComponentIndices();
+            if (_staminaIdx <= 0 || !f.Has(heroRef, _staminaIdx) ||
+                !holdAction.CanAffordAction(f, heroRef, CostWarnMode.Suppress))
             {
-                JadeStaffMod.Write("chargeD2 hold-branch skipped (insufficient stamina; keeping light attack) hero=" + heroRef.Raw);
+                JadeStaffMod.Write("chargeD2 hold-branch skipped (native cost unavailable; keeping light attack)");
                 return false;
             }
 
@@ -675,30 +667,22 @@ namespace NRFWJadeStaff
             _pawnIdx = ComponentTypeId.GetComponentIndex("PawnComponent");
             _playerCtrlIdx = ComponentTypeId.GetComponentIndex("PlayerControllerComponent");
             _staminaIdx = ComponentTypeId.GetComponentIndex("StaminaComponent");
-            ResolveStaminaFieldOffsets();
+            ResolveStaminaAmountOffset();
             _indicesResolved = true;
         }
 
-        private static void ResolveStaminaFieldOffsets()
+        private static void ResolveStaminaAmountOffset()
         {
             _staminaAmountOffset = -1;
-            _staminaInfiniteOffset = -1;
-            _staminaOffsetsValid = false;
             try
             {
                 IntPtr staminaClass = Il2CppClassPointerStore<StaminaComponent>.NativeClassPtr;
                 if (staminaClass == IntPtr.Zero) return;
                 IntPtr fAmount = IL2CPP.il2cpp_class_get_field_from_name(staminaClass, "m_amount");
-                IntPtr fInfinite = IL2CPP.il2cpp_class_get_field_from_name(staminaClass, "m_infiniteEnabled");
-                if (fAmount == IntPtr.Zero || fInfinite == IntPtr.Zero) return;
+                if (fAmount == IntPtr.Zero) return;
                 int amtOff = checked((int)IL2CPP.il2cpp_field_get_offset(fAmount)) - 2 * IntPtr.Size;
-                int infOff = checked((int)IL2CPP.il2cpp_field_get_offset(fInfinite)) - 2 * IntPtr.Size;
-                if (amtOff >= 0 && amtOff < 0x100 && infOff >= 0 && infOff < 0x100)
-                {
+                if (amtOff >= 0 && amtOff <= 0x100 - sizeof(long))
                     _staminaAmountOffset = amtOff;
-                    _staminaInfiniteOffset = infOff;
-                    _staminaOffsetsValid = true;
-                }
             }
             catch (Exception e)
             {
@@ -706,32 +690,14 @@ namespace NRFWJadeStaff
             }
         }
 
-        private static unsafe bool HasStaminaForChargeBranch(Frame f, EntityRef heroRef)
+        // Diagnostic only. A missing field never changes which actions are allowed.
+        internal static unsafe long? ReadStaminaRaw(Frame f, EntityRef heroRef)
         {
             EnsureComponentIndices();
-            if (_staminaIdx <= 0 || !f.Has(heroRef, _staminaIdx))
-                return false;
-
-            if (!_staminaOffsetsValid)
-            {
-                if (!_staminaOffsetWarnLogged)
-                {
-                    _staminaOffsetWarnLogged = true;
-                    JadeStaffMod.Write("WARN stamina offsets unavailable; fail-closed skipping chargeD2 branch to preserve light attack");
-                }
-                return false;
-            }
-
+            if (_staminaAmountOffset < 0 || _staminaIdx <= 0 || !f.Has(heroRef, _staminaIdx))
+                return null;
             byte* ptr = (byte*)f.GetPointer(heroRef, _staminaIdx);
-            if (ptr == null)
-                return false;
-
-            int infiniteEnabled = *(int*)(ptr + _staminaInfiniteOffset);
-            if (infiniteEnabled != 0)
-                return true;
-
-            long amountRaw = *(long*)(ptr + _staminaAmountOffset);
-            return amountRaw >= JadeStaffPolicy.ValueToRawFP(JadeStaffPolicy.ChargeD2IncrementalStaminaCost);
+            return ptr == null ? null : *(long*)(ptr + _staminaAmountOffset);
         }
 
         private static unsafe bool ReadIsHoldingNormalAttack(Frame f, EntityRef heroRef, ActionComponent* ac)
