@@ -25,6 +25,7 @@ import { MotionLibrary } from './MotionLibrary.tsx';
 import { WorkshopPanel } from './WorkshopPanel.tsx';
 import { commandList, motionKey, motionTitle, remember, slotMotion, stored } from './library.ts';
 import { bakeMotion, initialTiming, type Timing } from './timing.ts';
+import { composeKombo, describeMove, expandSlot, type LoadedMove } from './kombo.ts';
 import './style.css';
 import './workshop.css';
 
@@ -46,6 +47,7 @@ function savedTake(original: AnimationClip, title: string): Take {
 const minRate = .1, maxRate = 4;
 const requestedRate = Number(new URLSearchParams(location.search).get('speed'));
 const startInWorkshop = new URLSearchParams(location.search).has('workshop');
+const requestedMove = startInWorkshop ? new URLSearchParams(location.search).get('move') : null;
 const startRate = requestedRate>=minRate && requestedRate<=maxRate ? Math.round(requestedRate*100)/100 : 1;
 
 async function prepareRecorder(stream: MediaStream) {
@@ -177,9 +179,9 @@ function App() {
     name: '新武器蓝图',
     slots: {},
   });
-  const [activeChain, setActiveChain] = useState<{ label: string; timeline: ChainTimeline } | null>(null);
+  const [activeChain, setActiveChain] = useState<{ label: string; timeline: ChainTimeline; clips:Map<string,LoadedMove> } | null>(null);
   const chainClipRef = useRef<{ key: string; clip: AnimationClip; meta?: Mk11MotionMeta } | null>(null);
-  const motionCache = useRef(new Map<string, { clip: AnimationClip; meta?: Mk11MotionMeta }>());
+  const motionCache = useRef(new Map<string, LoadedMove>());
 
   const take = library[index];
   const editing=tab===3;
@@ -198,6 +200,8 @@ function App() {
   const cues = useMemo(() => (clip && !take?.workshop && !activeChain) ? score(clip) : [], [clip, take?.workshop, activeChain]);
   const audible = unlocked && !muted;
   const fps = activeChain ? 60 : take?.mk11?.fps ?? timeline?.fps ?? 24;
+  const sequence = !activeChain ? take?.mk11?.sequence : undefined;
+  const currentPart = sequence?.filter(s=>s.startFrame<=Math.round(time*fps)).length;
   const chapter = timeline?.chapters.filter(c => c.time <= time + .00001).at(-1);
   const cursor = take?.edits.find(k => k.bone === bone && Math.abs(k.time - time) < .001);
   const angles = cursor?.angles ?? [0, 0, 0];
@@ -270,7 +274,8 @@ function App() {
           if (active && data.format==='cerim.mk11-index/1' && data.characters.length) {
             setMk11Index(data);
             const last=stored('character');
-            setSelectedChar(data.characters.find(c=>c.code===last)?.code ?? data.characters[0].code);
+            const requested=data.characters.find(c=>requestedMove?.startsWith(c.code.toLowerCase()+'_'));
+            setSelectedChar(requested?.code ?? data.characters.find(c=>c.code===last)?.code ?? data.characters[0].code);
             break;
           }
         } catch { /* the archive and standalone packs are optional */ }
@@ -318,18 +323,31 @@ function App() {
         } catch { /* older, incompatible drafts cannot become live settings */ }
       }
       bp ??= {format:'cerim.weapon-blueprint/1',charCode:code,name:entry.nameZh+' · 动作蓝图',slots:{}};
-      const slots=Object.values(bp.slots);
-      if (imported && slots.some(s=>{
-        const m=slotMotion(cat,s);
-        if (!m || s.sourceAnim!==m.sourceAnim || s.trimEnd>m.duration+.001) return true;
-        return [s.primaryWeapon,s.secondaryWeapon].some(a=>a && a.mode!=='hidden' && (
-          !cat.weapons.some(w=>w.id===a.gearId) ||
-          (a.mode==='track6dof' && !m.weaponTrackKeys.includes(a.companionKey ?? ''))));
-      })) throw Error('蓝图引用了缺失的动作、挂件或轨道，已保留原配置');
-      const preset=slots.find(s=>!!slotMotion(cat,s));
       const commands=commandList(cat);
+      bp={...bp,slots:{...bp.slots}};
+      for (const s of Object.values(bp.slots)) {
+        let m=slotMotion(cat,s);
+        const cmd=s.moveListId && commands.find(v=>v.moveListId===s.moveListId);
+        if (cmd && cmd.parts && m && !m.parts && cmd.name===m.name &&
+            s.sourceAnim===m.sourceAnim && s.trimStart===0 && Math.abs(s.trimEnd-m.duration)<.001) {
+          const data=await ensureMotionLoaded(cmd,code,signal);
+          bp.slots[s.slot]=expandSlot(s,cmd,data);
+          m=describeMove(cmd,data);
+        } else if (imported && m?.parts) m=describeMove(m,await ensureMotionLoaded(m,code,signal));
+        const slot=bp.slots[s.slot]!;
+        if (imported) {
+          const trackKeys=m?.weaponTrackKeys ?? [];
+          const missingAttachment=[slot.primaryWeapon,slot.secondaryWeapon].some(a=>a && a.mode!=='hidden' && (
+            !cat.weapons.some(w=>w.id===a.gearId) ||
+            (a.mode==='track6dof' && !trackKeys.includes(a.companionKey ?? ''))));
+          if (!m || slot.sourceAnim!==m.sourceAnim || slot.trimEnd>m.duration+.001 || missingAttachment)
+            throw Error('蓝图引用了缺失的动作、挂件或轨道，已保留原配置');
+        }
+      }
+      const preview=!catalog && !imported && requestedMove && commands.find(m=>m.moveListId===requestedMove);
+      const preset=preview ? undefined : Object.values(bp.slots).find(s=>!!slotMotion(cat,s));
       const last=stored('move.'+code);
-      const motion=(preset && slotMotion(cat,preset)) || commands.find(m=>motionKey(m)===last) ||
+      const motion=preview || (preset && slotMotion(cat,preset)) || commands.find(m=>motionKey(m)===last) ||
         cat.motions.find(m=>motionKey(m)===last) || commands[0] || cat.motions[0];
       // Do not swap out the previous character until the next clip is readable.
       await selectWorkshopMotion(motion,preset,{cat,bp,signal});
@@ -384,10 +402,10 @@ function App() {
     if (!refStage || activeChain) return;
     const animKey = activeMotionInfo?.name ?? catalog?.motions.find(m => m.inMoveList)?.name ?? catalog?.motions[0]?.name;
     if (animKey) {
-      setRefHasClip(refStage.setMove(animKey));
+      setRefHasClip(refStage.setMove(animKey,take?.mk11?.sequence));
       refStage.draw(current.current);
     }
-  }, [refStage, activeMotionInfo, catalog, activeChain]);
+  }, [refStage, activeMotionInfo, catalog, activeChain, take?.mk11]);
 
   useEffect(() => {
     if (!refStage || activeChain) return;
@@ -446,7 +464,7 @@ function App() {
         const { segment, localClipTime } = sampleChainSegment(activeChain.timeline, current.current);
         if (segment) {
           const segMeta = catalog && slotMotion(catalog,segment.assignment);
-          const cached = segMeta && motionCache.current.get(segMeta.url);
+          const cached = segMeta && activeChain.clips.get(segMeta.url);
           if (cached) {
             const segKey = `${segment.assignment.slot}:${segment.assignment.clipId}`;
             if (chainClipRef.current?.key !== segKey) {
@@ -454,9 +472,9 @@ function App() {
               chainClipRef.current = { key: segKey, clip: corrected, meta: cached.meta };
               stage.setClip(corrected);
               stage.setRootMotion(cached.meta?.rootMotion ?? null, applyTravel);
-              setChainInfo(segMeta);
+              setChainInfo(describeMove(segMeta,cached));
               if (refStage) {
-                setRefHasClip(refStage.setMove(segMeta.name));
+                setRefHasClip(refStage.setMove(segMeta.name,cached.meta.sequence));
                 const w=segment.assignment.primaryWeapon;
                 refStage.setWeapon(w.mode==='hidden'?null:weaponUrlById[w.gearId], w.mode==='leftHand'?'left':'right');
               }
@@ -529,7 +547,8 @@ function App() {
         if (e.code==='KeyF' && !e.ctrlKey && !e.metaKey) {setFocus(v=>!v);return;}
         if (e.shiftKey && (e.key==='ArrowLeft' || e.key==='ArrowRight') && !activeChain) {
           e.preventDefault();
-          const stops=[0,trimStart,trimEnd,hitStart,hitEnd,cancelTime,...peaks,duration].sort((a,b)=>a-b);
+          const stops=[0,trimStart,trimEnd,hitStart,hitEnd,cancelTime,...peaks,
+            ...(sequence?.map(s=>s.startFrame/fps) ?? []),duration].sort((a,b)=>a-b);
           const mark=e.key==='ArrowLeft' ? stops.filter(n=>n<current.current-.001).at(-1) : stops.find(n=>n>current.current+.001);
           if(mark!==undefined) seek(mark);return;
         }
@@ -567,19 +586,31 @@ function App() {
     patch({ edits: [...take.edits.filter(k => k !== cursor), next].sort((a, b) => a.time - b.time) });
   }
 
-  async function ensureMotionLoaded(m:Mk11MotionInfo, code:string, signal:AbortSignal) {
+  async function ensureMotionLoaded(m:Mk11MotionInfo, code:string, signal:AbortSignal):Promise<LoadedMove> {
     if (!stage) throw new Error('角色尚未载入');
     signal.throwIfAborted();
-    const cached=motionCache.current.get(m.url);
-    if (cached?.meta?.char===code) return cached;
-    const res=await fetch(m.url,{cache:'no-store',signal});
-    if (!res.ok) throw new Error('读取动作失败。'+m.sourceAnim);
-    const text=await res.text();
-    signal.throwIfAborted();
-    const meta=(JSON.parse(text) as {mk11?:Mk11MotionMeta}).mk11;
-    if (!meta || meta.char!==code) throw Error('动作来源与当前角色不符');
-    const entry={clip:readClip(text,stage.rest,m.name),meta};
     const cache=motionCache.current;
+    const cached=cache.get(m.url);
+    if (cached?.meta.char===code) {
+      cache.delete(m.url);
+      cache.set(m.url,cached);
+      return cached;
+    }
+    let entry:LoadedMove;
+    if (m.parts) {
+      const parts=await Promise.all(m.parts.map(p=>ensureMotionLoaded(p,code,signal)));
+      const alternate=m.openerCandidate && await ensureMotionLoaded(m.openerCandidate,code,signal);
+      signal.throwIfAborted();
+      entry=composeKombo(m,parts,alternate);
+    } else {
+      const res=await fetch(m.url,{cache:'no-store',signal});
+      if (!res.ok) throw new Error('读取动作失败。'+m.sourceAnim);
+      const text=await res.text();
+      signal.throwIfAborted();
+      const meta=(JSON.parse(text) as {mk11?:Mk11MotionMeta}).mk11;
+      if (!meta || meta.char!==code) throw Error('动作来源与当前角色不符');
+      entry={clip:readClip(text,stage.rest,m.name),meta};
+    }
     // Keep a whole combo resident, evicting older previews first.
     cache.set(m.url,entry);
     if (cache.size>40) cache.delete(cache.keys().next().value!);
@@ -603,10 +634,11 @@ function App() {
         remember('character',cat.charCode);
       }
       remember('move.'+cat.charCode,motionKey(m));
-      setTakeInfo(m);
+      const info=describeMove(m,{clip:loaded,meta});
+      setTakeInfo(info);
       const dur=loaded.duration;
       const next:Take={settings:defaults,edits:preset?.edits ?? [],original:loaded,
-        title:motionTitle(m),detail:cat.charNameZh+' · '+m.frames+' F · 位移 '+meta.rootDisplacementZ.toFixed(2)+' m',
+        title:motionTitle(m),detail:cat.charNameZh+' · '+meta.frames+' F · 位移 '+meta.rootDisplacementZ.toFixed(2)+' m',
         workshop:true,motionId:m.id,mk11:meta};
       setLibrary(prev=>[next,...prev.filter(v=>!v.workshop)]);
       setIndex(0);
@@ -642,7 +674,7 @@ function App() {
     const assignment: SlotAssignment = {
       slot: slotId,
       clipId: take.motionId,
-      moveListId: takeInfo?.moveListId ?? undefined,
+      moveListId: takeInfo?.moveCategory==='kombo' && !takeInfo.parts ? undefined : takeInfo?.moveListId ?? undefined,
       sourceAnim: take.mk11?.sourceAnim ?? take.title,
       trimStart,
       trimEnd: trimEnd > trimStart ? trimEnd : duration,
@@ -674,17 +706,18 @@ function App() {
     const signal=startJob('chain');
     setError('');
     try {
+      // Keep the selected slots independent of eviction by their raw component clips.
+      const clips=new Map<string,LoadedMove>();
       for (const s of seq) {
         const info=slotMotion(catalog,s);
         if (!info) throw Error('连段动作未在当前角色目录中。'+s.clipId);
         const data=await ensureMotionLoaded(info,catalog.charCode,signal);
         if (signal.aborted) return;
-        motionCache.current.delete(info.url);
-        motionCache.current.set(info.url,data);
+        clips.set(info.url,data);
       }
       const tl = buildChainTimeline(seq);
       chainClipRef.current = null;
-      setActiveChain({ label, timeline: tl });
+      setActiveChain({ label, timeline: tl, clips });
       current.current = 0;
       setTime(0);
       setPlaying(true);
@@ -740,7 +773,7 @@ function App() {
           const parts=activeChain ? activeChain.timeline.segments.map(segment=>{
             const s=segment.assignment;
             const m=slotMotion(catalog,s);
-            const item=m && motionCache.current.get(m.url);
+            const item=m && activeChain.clips.get(m.url);
             if (!item) throw Error('请重新播放连段后导出');
             return {clip:correct(item.clip,s.edits,stage.rest),start:segment.segmentTrimStart,
               end:segment.segmentTrimEnd,regions:s.timeScaleRegions};
@@ -788,7 +821,7 @@ function App() {
     finally { setProgress(''); }
   }
 
-  const frameProps={timing,change:changeTiming,duration,fps,time,seek,peaks};
+  const frameProps={timing,change:changeTiming,duration,fps,time,seek,peaks,sequence,note:activeMotionInfo?.sequenceNote};
   // Time updates should not rebuild hundreds of search results.
   const browser=useMemo(()=> <MotionLibrary index={mk11Index} catalog={catalog} selected={selectedChar} active={activeMotionInfo}
     pending={pending} onCharacter={code=>void chooseCharacter(code)} onMotion={m=>void selectWorkshopMotion(m)}/>,
@@ -835,8 +868,8 @@ function App() {
             </>}
             <button onClick={() => save('webm')}><Film/>录制当前视角 <small>WebM</small></button>
             {!activeChain && <>
-              <button onClick={() => save('glb')}><Move3D/>{ready?'单招原片与角色':'角色与动画'} <small>GLB</small></button>
-              <button onClick={() => save('json')}><FileJson/>{ready?'保存单招原片':'保存动作'} <small>JSON</small></button>
+              <button onClick={() => save('glb')}><Move3D/>{sequence?'整套连招与角色':ready?'单招原片与角色':'角色与动画'} <small>GLB</small></button>
+              <button onClick={() => save('json')}><FileJson/>{sequence?'保存整套连招':ready?'保存单招原片':'保存动作'} <small>JSON</small></button>
             </>}
           </div></>}
       </div>}
@@ -896,7 +929,8 @@ function App() {
         </div>}
         {take?.video && <div className="mini"><video key={take.video} ref={video} muted playsInline src={take.video}/><small>参考视频</small></div>}
         {editing && activeMotionInfo ? <div className="tip"><b>{motionTitle(activeMotionInfo)}</b>
-          <span>{activeMotionInfo.moveName!==motionTitle(activeMotionInfo) ? activeMotionInfo.moveName : activeMotionInfo.name}</span></div>
+          <span>{sequence ? ('第 '+currentPart+' / '+sequence.length+' 段'+(activeMotionInfo.sequenceNote?' · 参见衔接说明':''))
+            : activeMotionInfo.moveName!==motionTitle(activeMotionInfo) ? activeMotionInfo.moveName : activeMotionInfo.name}</span></div>
           : <div className="tip"><Orbit/>拖动旋转 · 滚轮缩放 · 右键平移</div>}
         {!!pending && !error && <div className="waiting" role="status"><LoaderCircle className="spin"/> 正在载入动作</div>}
         {(!stage || progress) && !error && <div className="loading"><LoaderCircle className="spin"/>

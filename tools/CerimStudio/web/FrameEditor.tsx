@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { Box, Crosshair, Plus, RotateCcw, Trash2 } from 'lucide-react';
-import { buildSpeedSpans, computeEffectiveDuration, type ChainTimeline } from './weapon.ts';
+import { buildSpeedSpans, computeEffectiveDuration, type ChainTimeline, type KomboSegment } from './weapon.ts';
 import { addRegion, frameTime, initialTiming, markers, moveMarker, type Marker, type Timing } from './timing.ts';
 
 type Props = {
@@ -11,6 +11,8 @@ type Props = {
   time: number;
   seek: (t: number) => void;
   peaks: number[];
+  sequence?: KomboSegment[];
+  note?: string;
 };
 
 export function FrameNumber({
@@ -60,6 +62,8 @@ export function FrameEditor({
   duration,
   fps,
   peaks,
+  sequence,
+  note,
   showHitBox,
   toggleHit,
 }: Props & { showHitBox: boolean; toggleHit: () => void }) {
@@ -67,6 +71,30 @@ export function FrameEditor({
   const output = computeEffectiveDuration(t.trimStart, t.trimEnd, t.timeScaleRegions);
   return (
     <>
+      {sequence && (
+        <>
+          <div className="sectionTitle">
+            连招分段<small>点击跳到起始帧</small>
+          </div>
+          <div className="partStrip" aria-label="连招分段">
+            {sequence.map((part, i) => (
+              <button
+                key={part.startFrame}
+                title={part.name}
+                aria-label={'跳到第' + (i + 1) + '段'}
+                aria-current={
+                  Math.round(time * fps) >= part.startFrame &&
+                  (i === sequence.length - 1 || Math.round(time * fps) < part.endFrame)
+                }
+                onClick={() => seek(part.startFrame / fps)}
+              >
+                {i + 1} 段<small>F{part.startFrame}</small>
+              </button>
+            ))}
+          </div>
+          {note && <p className="hint joinNote">{note}</p>}
+        </>
+      )}
       <div className="sectionTitle">
         时间标记<small>{fps} FPS</small>
         <button
@@ -95,7 +123,12 @@ export function FrameEditor({
             <div className="field">
               <FrameNumber label={label} value={at * fps} max={endFrame} onChange={(n) => set(n / fps)} /> F
             </div>
-            <button className="stamp" aria-label={label + '设为当前帧'} title="设为当前帧" onClick={() => set(time)}>
+            <button
+              className="stamp"
+              aria-label={label + '设为当前帧'}
+              title="设为当前帧"
+              onClick={() => set(time)}
+            >
               <Crosshair />
               取帧
             </button>
@@ -130,7 +163,10 @@ export function FrameEditor({
       )}
       {t.timeScaleRegions.map((reg, i) => {
         const edit = (delta: Partial<typeof reg>) =>
-          change({ ...t, timeScaleRegions: t.timeScaleRegions.map((v, j) => (j === i ? { ...reg, ...delta } : v)) });
+          change({
+            ...t,
+            timeScaleRegions: t.timeScaleRegions.map((v, j) => (j === i ? { ...reg, ...delta } : v)),
+          });
         return (
           <div className="regionRow" key={i}>
             <FrameNumber
@@ -201,6 +237,7 @@ export function FrameTimeline({
   duration,
   fps,
   peaks,
+  sequence,
   chain,
 }: Props & { chain?: ChainTimeline }) {
   const rail = useRef<HTMLDivElement>(null);
@@ -292,6 +329,16 @@ export function FrameTimeline({
           <>
             <div className="lane cutLane">
               <div style={block(t.trimStart, t.trimEnd)}></div>
+              {sequence?.map((s, i) => (
+                <span
+                  key={s.startFrame}
+                  className="partRange"
+                  title={s.name}
+                  style={block(s.startFrame / fps, s.endFrame / fps)}
+                >
+                  {i + 1}
+                </span>
+              ))}
               {pin('trimStart')}
               {pin('trimEnd')}
             </div>
@@ -306,7 +353,11 @@ export function FrameTimeline({
             </div>
             <div className="lane tempoLane">
               {buildSpeedSpans(t.trimStart, t.trimEnd, t.timeScaleRegions).map((span, i) => (
-                <div className={span.scale !== 1 ? 'adjusted' : ''} key={i} style={block(span.rawStart, span.rawEnd)}>
+                <div
+                  className={span.scale !== 1 ? 'adjusted' : ''}
+                  key={i}
+                  style={block(span.rawStart, span.rawEnd)}
+                >
                   {span.scale}×
                 </div>
               ))}

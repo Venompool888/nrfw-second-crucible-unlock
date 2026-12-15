@@ -10,6 +10,7 @@ import { tag, timingOf } from '../web/paths.ts';
 import { score, shoulderBeats } from '../web/score.ts';
 import { bakeMotion, initialTiming, moveMarker, addRegion } from '../web/timing.ts';
 import { commandList, matchesMove, matchesCharacter, slotMotion } from '../web/library.ts';
+import { composeKombo, expandSlot, spliceClips } from '../web/kombo.ts';
 import { openArchive } from './archive.mjs';
 import {
   advanceClip, buildChainTimeline, computeEffectiveDuration, defaultAttachment, formatInputToken,
@@ -211,6 +212,16 @@ console.log('PASS · sound cues / ground holds / ball visibility / retimed shoul
   const same={...m,moveListId:'a2',inputs:['B','1']};
   const lib={motions:[m],moves:[m,same]};
   assert.equal(commandList(lib).length,2);
+  const attacks=['1','1_1','1_1_2','1_1_3','1_2_2','1_2_2_4'].map((suffix,i)=>({
+    id:'raw'+i, url:'/'+i, name:'part'+i, moveListId:'test_attack'+suffix, inputs:suffix.split('_'),
+    inMoveList:true, moveCategory:i?'kombo':'normal', weaponTrackKeys:[],
+  }));
+  const commands=commandList({charCode:'TST',motions:attacks});
+  assert.deepEqual(commands[2].parts?.map(p=>p.id),['raw0','raw1','raw2'],'112 must include both lead-ins');
+  assert.deepEqual(commands[3].parts.map(p=>p.id),['raw0','raw1','raw3']);
+  assert.deepEqual(commands[5].parts.map(p=>p.id),['raw0','raw4','raw5']);
+  assert.notEqual(commands[2].url,attacks[2].url);
+  assert.equal(attacks[2].parts,undefined);
   assert.equal(slotMotion(lib,{clipId:'a',moveListId:'a2'}),same);
   for(const key of ['←2124','B,2,1,2,4','b 2 1 2 4','SpecialMove']) assert(matchesMove(m,key));
   assert(!matchesMove(same,'←2124'));
@@ -231,6 +242,42 @@ console.log('PASS · sound cues / ground holds / ball visibility / retimed shoul
     mk11: { char: 'TST', sourceAnim: 'Attacks.Test', category: 'Attacks', fps: 60 },
   };
   const synClip = readClip(JSON.stringify(syn), rig, 'Test');
+  // Three motions join exactly at F10 + F15. Flip quaternion signs in
+  // the middle recording and use an unrelated travel origin in each file.
+  const recordings=[0,10,25].map((offset,i)=>{
+    const clip=synClip.clone();
+    const sign=i===1?-1:1;
+    const q=(f)=>[0,0,sign*Math.sin(f/60),sign*Math.cos(f/60)];
+    clip.tracks[1].values.set([...q(offset),...q(offset+30)]);
+    return {clip,meta:{char:'TST',sourceAnim:'A'+i,peaks:[.1,.42],maxHipsLiftY:0,
+      rootMotion:{times:[0,.5],positions:[0,0,i,0,0,i+3]},
+      weaponTracks:i===1?{}:{['A'+i+'_track']:{bone:'root',times:[0,.5],
+        positions:[0,0,0,1,1,1],rotations:[0,0,0,1,0,0,0,1]}}}};
+  });
+  const joined=composeKombo(commands[2],recordings);
+  assert.deepEqual(joined.meta.sequence.map(s=>s.startFrame),[0,10,25]);
+  assert.equal(joined.meta.frames,56);
+  assert.equal(joined.clip.duration,55/60);
+  assert.deepEqual(joined.meta.peaks.map(t=>Math.round(t*60)),[6,16,31,50]);
+  assert(Math.abs(joined.meta.rootDisplacementZ-5.5)<.00001);
+  assert.equal(joined.meta.weaponTracks.A2_track.spans.length,2);
+  assert(joined.meta.weaponTracks.A2_track.times.every(t=>t<10/60 || t>=25/60));
+  const ref=spliceClips('Reference',recordings.map(r=>r.clip),joined.meta.sequence,true);
+  assert.deepEqual(ref.tracks[1].values,joined.clip.tracks[1].values);
+  for (let f=0;f<=55;f++) {
+    assert(Math.abs(joined.clip.tracks[1].values[f*4+2]-Math.sin(f/60))<.00001);
+    assert(Math.abs(joined.meta.rootMotion.positions[f*3+2]-f/10)<.00001);
+  }
+  assert.throws(()=>composeKombo(commands[2],recordings.slice(0,2)));
+  assert.throws(()=>composeKombo(commands[2],[...recordings.slice(0,2),{...recordings[2],meta:{char:'X'}}]));
+  const expanded=expandSlot({...a1,trimStart:0,trimEnd:.5,hitStart:.1,edits:[{time:.1}]},commands[2],joined);
+  assert.equal(expanded.clipId,commands[2].id);
+  assert.equal(expanded.trimEnd,55/60);
+  assert.equal(expanded.hitStart,.1+25/60);
+  assert.equal(expanded.edits[0].time,.1+25/60);
+  assert.equal(recordings[0].clip.duration,.5);
+  assert.equal(recordings[1].clip.tracks[1].values[3]<0,true);
+  console.log('PASS · command prefixes / pose joins / reference / travel / companion gaps / slot migration');
   const synEdited = correct(synClip, [{ time: 0.25, bone: right, angles: [0, 10, 0] }], rig);
   assert.equal(synEdited.duration, 0.5);
   const baked=bakeMotion('Combo',[

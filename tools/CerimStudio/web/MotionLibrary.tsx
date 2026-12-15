@@ -137,6 +137,11 @@ export const MotionLibrary = memo(function MotionLibrary({
   const current = index?.characters.find((c) => c.code === selected);
   const commands = useMemo(() => (catalog ? commandList(catalog) : []), [catalog]);
   const raw = mode === 'raw' || !commands.length;
+  const whole =
+    active &&
+    !active.parts &&
+    active.moveCategory === 'kombo' &&
+    commands.find((m) => m.parts && m.moveListId === active.moveListId);
   const items = raw ? (catalog?.motions ?? []) : commands;
   const group = (m: Mk11MotionInfo) => (raw ? m.category : category(m));
   const groups = [...new Set(items.map(group))];
@@ -237,6 +242,18 @@ export const MotionLibrary = memo(function MotionLibrary({
           全部动作 <span>{catalog?.motions.length ?? 0}</span>
         </button>
       </div>
+      {whole && (
+        <button
+          className="wide wholeCommand"
+          onClick={() => {
+            reset();
+            setMode('commands');
+            onMotion(whole);
+          }}
+        >
+          当前为单段原片 · 播放整套连招
+        </button>
+      )}
       <div className="query">
         <Search />
         <input
@@ -298,8 +315,11 @@ export const MotionLibrary = memo(function MotionLibrary({
                 <div>
                   <strong>{raw ? m.name : motionTitle(m)}</strong>
                   <small>
-                    {category(m)}
-                    <i /> {m.frames} F {m.weaponTrackKeys.length > 0 && ' · 持械'}
+                    {raw && m.moveCategory === 'kombo' ? '连段原片' : category(m)}
+                    <i /> {m.parts ? m.parts.length + ' 段' : m.frames + ' F'}
+                    {m.sequenceNote
+                      ? ' · ' + (m.sequenceNote.includes('共用') ? '共用' : '近似')
+                      : m.weaponTrackKeys.length > 0 && ' · 持械'}
                   </small>
                 </div>
                 <Inputs move={m} />

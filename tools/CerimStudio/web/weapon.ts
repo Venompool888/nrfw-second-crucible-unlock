@@ -82,6 +82,9 @@ export type Mk11WeaponInfo = {
 };
 
 export type Mk11MotionInfo = {
+  parts?: Mk11MotionInfo[];
+  openerCandidate?: Mk11MotionInfo;
+  sequenceNote?: string;
   archive?: boolean;
   id: string;
   name: string;
@@ -169,8 +172,19 @@ export function formatInputToken(token: string): string {
 }
 
 export type Mk11TrackVec3 = { times: number[]; positions: number[] };
-export type Mk11WeaponTrack = { bone: string; times: number[]; positions: number[]; rotations: number[] };
+export type Mk11WeaponTrack = {
+  bone: string; times: number[]; positions: number[]; rotations: number[];
+  spans?: [number, number][];
+};
+export type KomboSegment = {
+  name: string;
+  startFrame: number;
+  endFrame: number;
+  blendFrames: number;
+};
 export type Mk11MotionMeta = {
+  sequence?: KomboSegment[];
+  sequenceNote?: string;
   char: string;
   sourceAnim: string;
   category: string;
@@ -555,7 +569,7 @@ export function createWeaponRig(actor: Object3D) {
         outer.visible = true;
         if (att.mode === 'track6dof') {
           const track = att.companionKey ? currentConfig.weaponTracks?.[att.companionKey] : undefined;
-          if (track && track.times.length) {
+          if (track && track.times.length && (!track.spans || track.spans.some(([a,b])=>time>=a && time<b))) {
             outer.position.copy(sampleVec3Track(track.times, track.positions, time, posTmp));
             outer.quaternion.copy(sampleQuatTrack(track.times, track.rotations, time, quatTmp));
           } else {

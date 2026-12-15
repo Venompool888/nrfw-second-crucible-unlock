@@ -1,4 +1,6 @@
 import * as T from 'three';
+import { spliceClips } from './kombo.ts';
+import type { KomboSegment } from './weapon.ts';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
@@ -169,19 +171,25 @@ export async function loadMk11RefStage(host: HTMLDivElement, assets: Mk11RefAsse
     hasMove(animName: string) {
       return clipsByName.has(animName.toLowerCase());
     },
-    setMove(animName: string): boolean {
+    setMove(animName: string, sequence?: KomboSegment[]): boolean {
       if (disposed) return false;
-      const keyName = animName.toLowerCase();
-      const clip = clipsByName.get(keyName);
+      const keyName = sequence ? JSON.stringify(sequence) : animName.toLowerCase();
+      if (activeClipName === keyName && activeAction) return true;
+      const parts = sequence?.map(s=>clipsByName.get(s.name.toLowerCase()));
+      let clip = clipsByName.get(keyName);
+      if (sequence && parts?.every((p):p is T.AnimationClip=>!!p)) {
+        try { clip = spliceClips(animName,parts,sequence,true); }
+        catch { /* A mismatched reference pack must not stop the target rig. */ }
+      }
       if (!clip) {
         if (activeAction) {
           activeAction.stop();
+          mixer.uncacheClip(activeAction.getClip());
           activeAction = undefined;
         }
         activeClipName = '';
         return false;
       }
-      if (activeClipName === keyName && activeAction) return true;
       if (activeAction) {
         activeAction.stop();
         mixer.uncacheClip(activeAction.getClip());

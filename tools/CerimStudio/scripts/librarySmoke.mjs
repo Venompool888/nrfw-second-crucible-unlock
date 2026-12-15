@@ -45,6 +45,118 @@ export async function librarySmoke(page, base, prior) {
   await page.waitForFunction(() => [...document.querySelectorAll('dialog img')].every((n) => n.complete));
   await page.screenshot({ path: 'work/preview-roster.png' });
   await button('关闭选角').click();
+  // A command and its final raw clip must be distinct even when the latter
+  // was previewed first. Check both real export paths and a backwards seek.
+  if (index.characters.some((c) => c.code === 'SCO')) {
+    if (prior.charCode !== 'SCO') await change('SCO');
+    await button('调帧').click();
+    await moves.fill('1,1,2');
+    const choose112 = () => page.locator('.moveRow .take').first().click();
+    await choose112();
+    await page.locator('.partStrip button').nth(2).waitFor();
+    await page.waitForSelector('.refCanvas canvas');
+    const starts = await page.locator('.partStrip small').allTextContents();
+    assert.deepEqual(starts, ['F0', 'F13', 'F30']);
+    const axis = page.getByLabel('时间轴', { exact: true });
+    const duration = Number(await axis.getAttribute('max'));
+    for (const i of [2, 0, 1]) {
+      await button('跳到第' + (i + 1) + '段').click();
+      assert.equal(await field('当前帧').inputValue(), starts[i].slice(1));
+      assert.equal(await page.locator('.partStrip [aria-current=true] small').textContent(), starts[i]);
+      await page
+        .locator('.tip span')
+        .filter({ hasText: '第 ' + (i + 1) + ' / 3 段' })
+        .waitFor();
+      assert.equal(await page.locator('.refEmpty,.message').count(), 0);
+    }
+    await page.screenshot({ path: 'work/preview-kombo.png' });
+    await button('跳到第1段').click();
+    await button('播放').click();
+    await page.waitForFunction(
+      () =>
+        Number(document.querySelector('.frameReadout input').value) > 65 &&
+        document.querySelector('.tip span').textContent.includes('第 3 / 3 段'),
+    );
+    await button('暂停').click();
+    for (const ext of ['JSON', 'GLB']) {
+      await page.locator('header .primary').click();
+      const download = page.waitForEvent('download');
+      await page.locator('.saveMenu button').filter({ hasText: '整套连招' }).filter({ hasText: ext }).click();
+      const bytes = await readFile(await (await download).path());
+      if (ext === 'JSON') {
+        const out = JSON.parse(bytes);
+        assert(Math.abs(out.clip.duration - duration) < 0.0001);
+        assert(out.clip.tracks.every((t) => t.times.length === Math.round(duration * 60) + 1));
+      } else {
+        const glb = JSON.parse(bytes.subarray(20, 20 + bytes.readUInt32LE(12)).toString());
+        const sampler = glb.animations[0].samplers[0];
+        assert(Math.abs(glb.accessors[sampler.input].max[0] - duration) < 0.0001);
+      }
+    }
+    await page.getByRole('button', { name: /^全部动作/ }).click();
+    await choose112();
+    await wait();
+    assert.equal(await page.locator('.partStrip').count(), 0);
+    assert(Math.abs(Number(await axis.getAttribute('max')) + 30 / 60 - duration) < 0.001);
+    await button('当前为单段原片 · 播放整套连招').click();
+    await page.locator('.partStrip button').nth(2).waitFor();
+    assert.equal(Number(await axis.getAttribute('max')), duration);
+    await moves.fill('');
+    const sco = await (await page.request.get(url + 'SCO/catalog.json')).json();
+    const end = sco.moves.find((m) => m.moveListId === 'sco_attack1_1_2');
+    const legacy = {
+      ...prior,
+      charCode: 'SCO',
+      slots: {
+        normal1: {
+          ...prior.slots.normal1,
+          sourceAnim: end.sourceAnim,
+          clipId: end.id,
+          moveListId: end.moveListId,
+          trimStart: 0,
+          trimEnd: end.duration,
+          hitStart: 0.2,
+          hitEnd: 0.4,
+          cancelTime: 1,
+          timeScaleRegions: [],
+          edits: [],
+        },
+      },
+    };
+    const isolated = await page
+      .context()
+      .browser()
+      .newPage({
+        storageState: {
+          cookies: [],
+          origins: [
+            {
+              origin: new URL(base).origin,
+              localStorage: [
+                { name: 'cerim.workshop.character', value: 'SCO' },
+                { name: 'cerim.workshop.blueprint.SCO', value: JSON.stringify(legacy) },
+              ],
+            },
+          ],
+        },
+      });
+    try {
+      await isolated.goto(base + '?workshop=1');
+      await isolated.locator('.partStrip button').nth(2).waitFor();
+      assert.equal(Number(await isolated.locator('.frameScale input').getAttribute('max')), duration);
+      assert.equal(await isolated.getByRole('spinbutton', { name: '命中起点', exact: true }).inputValue(), '42');
+      if (index.characters.some((c) => c.code === 'JAX')) {
+        await isolated.goto(base + '?workshop=1&move=jax_attack2_2_1_1_2_2');
+        await isolated.locator('.partStrip button').nth(3).waitFor();
+        await isolated.waitForSelector('.refCanvas canvas');
+        assert.equal(await isolated.locator('.partRange').count(), 4);
+      }
+    } finally {
+      await isolated.close();
+    }
+    if (prior.charCode !== 'SCO') await change(prior.charCode);
+    console.log('PASS · three-part command / reference / seek / raw clip / full JSON and GLB');
+  }
   if (index.characters.some((c) => c.code === 'JAD') && prior.charCode !== 'JAD') {
     await change('JAD');
     await page.waitForSelector('.refCanvas canvas');
@@ -54,6 +166,8 @@ export async function librarySmoke(page, base, prior) {
     assert.equal(await row.count(), 1);
     await row.click();
     await wait();
+    assert.equal(await page.locator('.partStrip button').count(), 2);
+    const commandEnd = await field('裁切终点').inputValue();
     await button('暂停').click();
     await field('当前帧').fill('18');
     await field('当前帧').press('Enter');
@@ -111,6 +225,8 @@ export async function librarySmoke(page, base, prior) {
     await change('JAD');
     await page.locator('.editorTabs button').last().filter({ hasText: '2' }).waitFor();
     assert.equal(await field('裁切起点').inputValue(), '18');
+    assert.equal(await field('裁切终点').inputValue(), commandEnd);
+    assert.equal(await page.locator('.partStrip button').count(), 2);
     await page.getByRole('button', { name: /^槽位/ }).click();
     const pending = page.waitForEvent('download');
     await button('导出蓝图 JSON').click();
@@ -119,13 +235,19 @@ export async function librarySmoke(page, base, prior) {
     assert.equal(data.slots.normal1.timeScaleRegions[0].scale, 0.75);
     assert.equal(data.slots.normal2.primaryWeapon.gearId.startsWith('JAD_'), true);
     page.once('dialog', (d) => d.accept());
-    await page
-      .locator('input[type=file]')
-      .setInputFiles({
-        name: 'roundtrip.json',
-        mimeType: 'application/json',
-        buffer: Buffer.from(JSON.stringify(prior)),
-      });
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'combo.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(data)),
+    });
+    await wait();
+    assert.equal(await page.locator('.message').count(), 0);
+    page.once('dialog', (d) => d.accept());
+    await page.locator('input[type=file]').setInputFiles({
+      name: 'roundtrip.json',
+      mimeType: 'application/json',
+      buffer: Buffer.from(JSON.stringify(prior)),
+    });
     await page.locator('.fighter small').filter({ hasText: prior.charCode }).waitFor();
     await wait();
     await button('调帧').click();
@@ -175,6 +297,16 @@ export async function librarySmoke(page, base, prior) {
       assert.equal(await page.locator('.moveRow').count(), c.moveCount);
       assert.equal(await page.locator('.view canvas').count(), 2);
       assert.equal(await page.locator('.message').count(), 0);
+      const category = page.getByLabel('动作分类');
+      if (await category.locator('option').filter({ hasText: '连段' }).count()) {
+        await category.selectOption({ label: '连段' });
+        await page.locator('.moveRow .take').first().click();
+        await wait();
+        await page.locator('.partStrip button').nth(1).click();
+        await page.waitForSelector('.refEmpty', { state: 'hidden' });
+        assert.equal(await page.locator('.message').count(), 0);
+        await category.selectOption('');
+      }
       console.log('PASS · preview', c.code, c.moveCount);
     }
   }
