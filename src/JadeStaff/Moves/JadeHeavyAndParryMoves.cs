@@ -453,6 +453,8 @@ namespace NRFWJadeStaff
             AttackDirection dir = knockDown
                 ? AttackDirection.Overhead
                 : (index % 2 == 0 ? AttackDirection.Right : AttackDirection.Left);
+            if (actionGuid == JadeStaffPolicy.ActionRunFlowerGuid && hit?.Part is JadeHitPart.RightFoot or JadeHitPart.LeftFoot)
+                dir = AttackDirection.Thrust;
 
             return new(
                 DefaultDamageCompoundingMod: hit?.DamageCompoundingMod ?? 0.0,
@@ -631,7 +633,7 @@ namespace NRFWJadeStaff
             return started;
         }
 
-        private static unsafe bool TryBranch(Frame f, EntityRef hero, ActionComponent* ac, ActionData next,
+        internal static unsafe bool TryBranch(Frame f, EntityRef hero, ActionComponent* ac, ActionData next,
             long guid, out int result)
         {
             result = -1;

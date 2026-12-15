@@ -243,9 +243,9 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 
     // GUID uniqueness & disjointness from all external plugins (full Golden Unique 12-action / 3-rune moveset)
     var allGuids = JadeStaffPolicy.AllCustomDynamicGuids;
-    Assert(allGuids.Length == 29, "29 custom dynamic GUIDs declared");
-    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 29 custom GUIDs are unique");
-    Assert(JadeStaffPolicy.AllCustomActionGuids.Length == 16, "16 custom actions declared");
+    Assert(allGuids.Length == 30, "30 custom dynamic GUIDs declared");
+    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 30 custom GUIDs are unique");
+    Assert(JadeStaffPolicy.AllCustomActionGuids.Length == 17, "17 custom actions declared");
     Assert(JadeStaffPolicy.AllCustomRuneItemGuids.Length == 3, "3 exclusive static runes declared");
     Assert(JadeStaffPolicy.AllRuneDescriptors.Length == 3, "3 rune descriptors declared");
     foreach (long g in allGuids)
@@ -255,9 +255,12 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         Assert(!JadeStaffPolicy.KnownExternalPluginGuids.Contains(g), "custom GUID disjoint from external plugins");
     }
     Assert(JadeStaffPolicy.GuidSubspaceBase == 0x00004A4144450000UL, "GUID subspace uses JADE ASCII prefix");
-    Assert(JadeStaffPolicy.Hooks.Length == 21, "21 hooks declared (zero new hooks for full moveset)");
+    Assert(JadeStaffPolicy.Hooks.Length == 22 && JadeStaffPolicy.Hooks.Count(h => h.Method == "PerFormMoveHorizontal") == 1,
+        "22 hooks, one native horizontal movement clamp");
 
-    // All 16 Action GUID -> Clip ID queries
+    // All 17 Action GUID -> Clip ID queries
+    Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionRunFlowerGuid, out string runFlower) &&
+        runFlower == "jade_run_flower", "run extension has its own non-rune clip");
     Assert(!JadeStaffPolicy.TryGetClipIdForActionGuid(0L, out string nativeClip) && nativeClip.Length == 0,
         "locomotion without an action keeps the native two-handed polearm pose");
     Assert(JadeStaffPolicy.TryGetClipIdForActionGuid(JadeStaffPolicy.ActionJadeB1Guid, out string c0) && c0 == "jade_b1", "B1 clip mapping");
@@ -284,7 +287,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
            JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.RuneStaffSlamItemGuid) &&
            !JadeStaffPolicy.IsJadeRuneItemGuid(JadeStaffPolicy.WeaponItemGuid), "all 3 rune item GUIDs recognized");
 
-    // Verify all 16 custom ActionData DynamicAssetDB paths are strictly unique and disjoint from the 3 rune paths
+    // Verify all 17 custom ActionData DynamicAssetDB paths are strictly unique and disjoint from the 3 rune paths
     var actionPaths = JadeStaffPolicy.AllCustomActionGuids
         .Select(g =>
         {
@@ -292,10 +295,10 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
             return JadeStaffPolicy.GetUniqueActionAssetPath(g, clipId);
         })
         .ToArray();
-    Assert(actionPaths.Length == 16 && actionPaths.All(p => !string.IsNullOrWhiteSpace(p)),
-        "all 16 custom action DynamicAssetDB paths non-empty");
-    Assert(actionPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 16,
-        "all 16 custom action DynamicAssetDB paths strictly unique (no Plunge/Rune3 jade_staff_slam collision)");
+    Assert(actionPaths.Length == 17 && actionPaths.All(p => !string.IsNullOrWhiteSpace(p)),
+        "all 17 custom action DynamicAssetDB paths non-empty");
+    Assert(actionPaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 17,
+        "all 17 custom action DynamicAssetDB paths strictly unique (no Plunge/Rune3 jade_staff_slam collision)");
     var runePaths = JadeStaffPolicy.AllRuneDescriptors.Select(d => "NRFW/JadeStaff/Rune_" + d.ClipId).ToArray();
     Assert(runePaths.Distinct(StringComparer.OrdinalIgnoreCase).Count() == 3 &&
            !actionPaths.Intersect(runePaths, StringComparer.OrdinalIgnoreCase).Any(),
@@ -753,7 +756,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         JadeStaffPolicy.DefaultSpinningBoSpec,
         JadeStaffPolicy.DefaultStaffSlamSpec,
     };
-    Assert(allSpecs.Length == 16 && allSpecs.Select(s => s.ActionGuid).OrderBy(g => g).SequenceEqual(JadeStaffPolicy.AllCustomActionGuids.OrderBy(g => g)), "all 16 action specs present");
+    Assert(allSpecs.Length == 16 && allSpecs.Select(s => s.ActionGuid).Append(JadeStaffPolicy.ActionRunFlowerGuid)
+        .OrderBy(g => g).SequenceEqual(JadeStaffPolicy.AllCustomActionGuids.OrderBy(g => g)), "16 base specs plus Studio-only run continuation");
     foreach (var s in allSpecs)
     {
         Assert(s.StartupFrames + s.ActiveFrames + s.RecoveryFrames == s.TotalFrames,

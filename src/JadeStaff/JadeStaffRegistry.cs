@@ -282,7 +282,8 @@ namespace NRFWJadeStaff
             JadeBonusRunes.RegisterAll(f, storage, actionTemplate, publication, speedScale, session.Actions, session.Specs, session.Runes);
 
             // 3. Register custom Bo Staff WeaponColliderData.
-            var colliderRef = EnsureStaffColliderData(f, templateArmament.WeaponCollider, publication, b2124Spec.Studio != null);
+            bool includeFeet = b2124Spec.Studio != null || session.Actions.ContainsKey(JadeStaffPolicy.ActionRunFlowerGuid);
+            var colliderRef = EnsureStaffColliderData(f, templateArmament.WeaponCollider, publication, includeFeet);
 
             // 4. Clone ArmamentActionSelectionData and populate all 7 active combat slots.
             var selectionGuid = JadeStaffMod.MakeGuid(JadeStaffPolicy.ActionSelectionGuid);

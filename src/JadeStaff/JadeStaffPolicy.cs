@@ -181,7 +181,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.13";
+        internal const string Version = "0.1.0-t190.14";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -219,6 +219,7 @@ namespace NRFWJadeStaff
         internal const long ActionChargeHoldGuid = unchecked((long)((GuidSubspaceBase + 0x001AUL) | 0xC000000000000000UL));
         internal const long ActionChargeEarlyGuid = unchecked((long)((GuidSubspaceBase + 0x001BUL) | 0xC000000000000000UL));
         internal const long ActionRiposteGuid = unchecked((long)((GuidSubspaceBase + 0x001CUL) | 0xC000000000000000UL));
+        internal const long ActionRunFlowerGuid = unchecked((long)((GuidSubspaceBase + 0x001DUL) | 0xC000000000000000UL));
 
         internal const long ActionRazorRang1Guid = unchecked((long)((GuidSubspaceBase + 0x0021UL) | 0xC000000000000000UL));
         internal const long ActionRazorRang2Guid = unchecked((long)((GuidSubspaceBase + 0x0022UL) | 0xC000000000000000UL));
@@ -239,6 +240,7 @@ namespace NRFWJadeStaff
             ActionJadeB2Guid,
             ActionJadeB2124Guid,
             ActionRunShadowKickGuid,
+            ActionRunFlowerGuid,
             ActionRollTripGuid,
             ActionQuickstepStrikeGuid,
             ActionChargeD2Guid,
@@ -272,6 +274,7 @@ namespace NRFWJadeStaff
             ActionJadeB2Guid,
             ActionJadeB2124Guid,
             ActionRunShadowKickGuid,
+            ActionRunFlowerGuid,
             ActionRollTripGuid,
             ActionQuickstepStrikeGuid,
             ActionChargeD2Guid,
@@ -310,6 +313,7 @@ namespace NRFWJadeStaff
         internal const string ClipRazorRang1 = "jade_razorrang_1";
         internal const string ClipRazorRang2 = "jade_razorrang_2";
         internal const string ClipRunShadowKick = "jade_run_shadow_kick";
+        internal const string ClipRunFlower = "jade_run_flower";
         internal const string ClipRollTrip = "jade_roll_trip";
         internal const string ClipQuickstepStrike = "jade_quickstep_strike";
         internal const string ClipChargeD2 = "jade_charge_d2";
@@ -479,6 +483,8 @@ namespace NRFWJadeStaff
         internal const int ActionComponentActionCtxOffset = 0x70;
         internal const int ActionRuntimeStateIndexOffset = 0x0C;
         internal const int ActionRuntimeHoldingInputOffset = 0x14;
+        internal const int ActionRuntimeTargetHitOffset = 0x1C;
+        internal const int ControllerRadiusOffset = 0x40;
         internal const int ActionRuntimeTargetOffset = 0x30;
         internal const int ActionRuntimeTimeOffset = 0x68;
         internal const int FocusComponentAmountOffset = 0x08;
@@ -934,6 +940,10 @@ namespace NRFWJadeStaff
                 new[] { Q + "RuntimeConfig", Q + "SimulationConfig" }, IsDeferred: false),
             new(Q + "InitializeContentSystem", "OnInit", "Void", new[] { Q + "Frame" }, IsDeferred: false),
             new(Q + "EndOfFrameSystem", "Update", "Void", new[] { Q + "Frame" }, IsDeferred: false),
+            new(Q + "MovementSystem", "PerFormMoveHorizontal", "Void",
+                new[] { Q + "Frame", Q + "MovementData", D + "FP", Q + "MovementComponent*",
+                    Q + "CharacterControllerComponent*", D + "FPVector3", Q + "CharacterData",
+                    Q + "PhysicsComponent*", Q + "EntityRef" }, IsDeferred: false),
             new(Q + "PlayerSerialization", "LoadHeroFromPlayerSerializedData", "System.Boolean",
                 new[] { Q + "Frame", Q + "EntityRef", Q + "CharacterContents" }, IsDeferred: false),
             new("Il2Cpp.HeroItemDataAsset", "GetName", "System.String", Array.Empty<string>(), IsDeferred: true),
@@ -976,6 +986,9 @@ namespace NRFWJadeStaff
                     return true;
                 case ActionRunShadowKickGuid:
                     clipId = ClipRunShadowKick;
+                    return true;
+                case ActionRunFlowerGuid:
+                    clipId = ClipRunFlower;
                     return true;
                 case ActionRollTripGuid:
                     clipId = ClipRollTrip;
@@ -1113,6 +1126,14 @@ namespace NRFWJadeStaff
                     new JadeSteeringWindowSpec(6, 9, 0.35),
                 },
                 SturdyWindow: new JadeSturdyWindowSpec(7, 12, 25.0)),
+            ActionRunFlowerGuid => new(
+                1.0, 1.15, 3, IsChargedAttack: false, ActionArchetypeCombo,
+                SteeringWindows: new[]
+                {
+                    new JadeSteeringWindowSpec(0, 4, 0.35),
+                    new JadeSteeringWindowSpec(39, 52, 0.55),
+                    new JadeSteeringWindowSpec(71, 82, 0.45),
+                }),
             ActionRunShadowKickGuid => new(
                 1.36, 1.25, 3, IsChargedAttack: false, ActionArchetypeGapCloser,
                 TimeScaleRegions: new[]

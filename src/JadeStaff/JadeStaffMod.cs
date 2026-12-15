@@ -148,8 +148,9 @@ namespace NRFWJadeStaff
                 JadeStaffWeaponVisual.InstallHooks(_simHarmony);
                 JadeRazorRangVisual.InstallHooks(_simHarmony);
 
+                bool run = JadeStaffAssets.LoadStudioRun(_simHarmony);
                 _enabled = true;
-                Write("sim+visual hooks installed (19/19 immediate; 2 deferred text hooks pending main menu)");
+                Write($"sim+visual hooks installed ({(run ? 20 : 19)} immediate, 2 deferred text hooks pending main menu)");
             }
             catch (Exception e)
             {

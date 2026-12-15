@@ -11,7 +11,7 @@ namespace NRFWJadeStaff
 {
     // Mobility & Plunge moveset for the Golden Unique Jade Bo Staff (zero new Harmony hooks).
     // Aligned with the Moon Studios upgrade blueprint (#117/#118):
-    // - RunCombos:       ActionRunShadowKickGuid   (jade_run_shadow_kick,  74f — flying Shadow Kick lunge, +0.10, Poise 32, Sturdy f10-18 PA=10)
+    // - RunCombos:       ActionRunShadowKickGuid (Studio tap 59F or a new press at the stop -> F33..187, legacy fallback 74F)
     // - RollCombos:      ActionRollTripGuid        (jade_roll_trip,        68f — 2-hit low Bo Staff sweep & trip, -0.35/-0.05, Poise 16/26)
     // - QuickstepCombos: ActionQuickstepStrikeGuid (jade_quickstep_strike, 60f — snappy advancing counter strike, -0.05, Poise 20)
     // - PlungeAttacks:   ActionPlungeSlamGuid      (jade_plunge_slam,      76f — plunge slam + SeismicCrushCascade capped <= 1.50x, Poise 42, Sturdy f13-22 PA=25)
@@ -63,6 +63,37 @@ namespace NRFWJadeStaff
             IDictionary<long, JadeActionTimingSpec> outSpecs)
         {
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipRunShadowKick, out var clip);
+            if (clip?.StudioTiming is { Studio: not null } tap &&
+                JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipRunFlower, out var flowerClip) &&
+                flowerClip?.StudioTiming is { Studio: not null } flower)
+            {
+                // Only the opener is selected by RunCombos. Never put the branch
+                // into a native hold/queue slot or the special/rune list.
+                void Register(JadeMotionClip motion, JadeActionTimingSpec timing)
+                {
+                    var move = JadeStaffRegistry.BuildCustomAction(f, meleeTemplate, timing, motion,
+                        isSpecial: false, attachProjectile: false, publication);
+                    var movement = move.TryCast<MeleeAttackDataBase>()?.Movement;
+                    if (movement != null)
+                    {
+                        movement.RootMotionScale = FP._1;
+                        movement.DisableOptimalDistance = true;
+                        movement.UseLinearRootMotionStretch = false;
+                        movement.ApplyRootMotionFadeIn = false;
+                        movement.RootMotionCrossfadeDuration = FP._0;
+                    }
+                    AddWindupAndImpactSections(move, timing);
+                    JadeHeavyAndParryMoves.ApplyPacingAndFeel(move, timing.ActionGuid, timing, globalSpeedMult);
+                    if (timing.ActionGuid == JadeStaffPolicy.ActionRunShadowKickGuid)
+                        SetColliderAttackDirections(move, AttackDirectionThrust, secondaryDirection: AttackDirectionThrust);
+                    outActions[timing.ActionGuid] = move;
+                    outSpecs[timing.ActionGuid] = timing;
+                }
+                Register(clip, tap);
+                Register(flowerClip, flower);
+                JadeStaffMod.Write("run 187F registered: kick=" + FormatHitRanges(tap) + " follow=" + FormatHitRanges(flower));
+                return;
+            }
             var resolved = JadeStaffPolicy.ResolveTimingFromClip(clip, JadeStaffPolicy.DefaultRunShadowKickSpec);
             var spec = ApplyBlueprintCancelWindows(resolved, JadeStaffPolicy.DefaultRunShadowKickSpec);
 

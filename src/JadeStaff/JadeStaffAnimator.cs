@@ -341,7 +341,7 @@ namespace NRFWJadeStaff
             bool actionChanged = state.Cues.Advance(actionGuid, reqId, clipFrame, out int previousFrame);
             if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
             {
-                state.StaffReach = ReadStaffReach(clip.StudioTiming);
+                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default : ReadStaffReach(clip.StudioTiming);
                 state.HasCrossfadeSource = state.ActiveLastFrame && state.HasLastAppliedPose;
                 bool joined = studio != null && !state.Blend.Releasing && state.LastClip?.StudioTiming is { Studio: { } prior } previous &&
                     prior.Start + previous.NextAttackStartFrame == studio.Start &&
@@ -374,7 +374,8 @@ namespace NRFWJadeStaff
                 out _,
                 out _,
                 out WeaponPose6DoF weaponPose);
-            if (studio != null)
+            // The two run takes already include Studio's authored telescoping track.
+            if (studio != null && !JadeRun187.IsRun(actionGuid))
                 weaponPose = state.StaffReach.Apply(weaponPose, poseTime * clip.FrameRate,
                     state.Blend.Source.Visible && state.Blend.Source.LocalScale.Z <= 0.48f);
             if (studio == null && clip.HasWeaponTrack && weaponPose.Visible)

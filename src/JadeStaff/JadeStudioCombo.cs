@@ -118,7 +118,7 @@ namespace NRFWJadeStaff
             if (!valid) throw new InvalidDataException(what);
         }
 
-        private static JsonDocument Read(string path)
+        internal static JsonDocument Read(string path)
         {
             using var file = File.OpenRead(path);
             Require(file.Length is > 0 and <= 4194304, "Studio file size");
@@ -213,13 +213,13 @@ namespace NRFWJadeStaff
             return result;
         }
 
-        private static float[] Samples(JsonElement track, string field, int width)
+        internal static float[] Samples(JsonElement track, string field, int width, int last = Last)
         {
             if (field == "values")
                 Require(track.GetProperty("type").GetString() == (width == 3 ? "vector" : "quaternion"), "Studio track type");
             var times = track.GetProperty("times");
             var values = track.GetProperty(field);
-            Require(times.GetArrayLength() == Last + 1 && values.GetArrayLength() == width * (Last + 1), "Studio track length");
+            Require(times.GetArrayLength() == last + 1 && values.GetArrayLength() == width * (last + 1), "Studio track length");
             int f = 0;
             foreach (var t in times.EnumerateArray())
                 Require(Math.Abs(t.GetDouble() * 60 - f++) < Epsilon, "Studio track time");
@@ -229,9 +229,9 @@ namespace NRFWJadeStaff
         }
 
         // Studio RH -> Unity LH. Reflect once, including root displacement and both ends of a cut.
-        private static Vec3 Position(float[] v, int f) => new(-v[3*f], v[3*f+1], v[3*f+2]);
+        internal static Vec3 Position(float[] v, int f) => new(-v[3*f], v[3*f+1], v[3*f+2]);
 
-        private static Quat Rotation(float[] v, int f)
+        internal static Quat Rotation(float[] v, int f)
         {
             var q = new Quat(v[4*f], -v[4*f+1], -v[4*f+2], v[4*f+3]);
             Require(Math.Abs(q.LengthSquared - 1) < 0.01f, "Studio rotation");
@@ -240,7 +240,7 @@ namespace NRFWJadeStaff
 
         // Anchor the box to the actual heel/toe pair in the Studio bind rig. Work in
         // root space: the engine already integrates root displacement once per action.
-        private static WeaponPose6DoF[] FootTrack(JsonElement rig, string side, string[] names, Vec3[] hips, Quat[] bones)
+        internal static WeaponPose6DoF[] FootTrack(JsonElement rig, string side, string[] names, Vec3[] hips, Quat[] bones)
         {
             var bind = rig.GetProperty("bones").EnumerateArray().ToDictionary(b => b.GetProperty("name").GetString()!);
             string leg = "leg" + side + "1_mainJoint", foot = "foot" + side + "1_";

@@ -88,8 +88,8 @@ void Check(bool ok, string what)
 const string Q = "Il2CppQuantum.";
 const string FP = "Il2CppPhoton.Deterministic.FP";
 
-// 1. Audit all 21 declared Harmony hook targets against generated game assemblies.
-Check(JadeStaffPolicy.Hooks.Length == 21, $"21 Harmony hooks declared in JadeStaffPolicy.Hooks (actual={JadeStaffPolicy.Hooks.Length})");
+// 1. Audit all 22 declared Harmony hook targets against generated game assemblies.
+Check(JadeStaffPolicy.Hooks.Length == 22, $"22 Harmony hooks declared in JadeStaffPolicy.Hooks (actual={JadeStaffPolicy.Hooks.Length})");
 foreach (var h in JadeStaffPolicy.Hooks)
 {
     int count = methods.Count(m => m.Type == h.Type && m.Method == h.Method && m.Return == h.Return && m.Args.SequenceEqual(h.Args));
@@ -172,6 +172,8 @@ var expectedOffsets = new[]
     (Q + "ActionComponent", "CurrentExecutionRequestId", JadeStaffPolicy.ActionComponentCurrentRequestIdOffset),
     (Q + "ActionComponent", "ActionCtx", JadeStaffPolicy.ActionComponentActionCtxOffset),
     (Q + "ActionRuntime", "HoldingInput", JadeStaffPolicy.ActionRuntimeHoldingInputOffset),
+    (Q + "ActionRuntime", "TargetHit", JadeStaffPolicy.ActionRuntimeTargetHitOffset),
+    (Q + "CharacterControllerComponent", "Radius", JadeStaffPolicy.ControllerRadiusOffset),
     (Q + "ActionRuntime", "Target", JadeStaffPolicy.ActionRuntimeTargetOffset),
     (Q + "ActionRuntime", "Time", JadeStaffPolicy.ActionRuntimeTimeOffset),
     (Q + "FocusComponent", "m_amount", JadeStaffPolicy.FocusComponentAmountOffset),

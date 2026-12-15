@@ -11,6 +11,7 @@
     <Compile Include="../../src/JadeStaff/JadeCombatClips.cs" Link="JadeCombatClips.cs" />
     <Compile Include="../../src/JadeStaff/JadeStaffPolicy.cs" Link="JadeStaffPolicy.cs" />
     <Compile Include="../../src/JadeStaff/JadeStudioCombo.cs" Link="JadeStudioCombo.cs" />
+    <Compile Include="../../src/JadeStaff/JadeRun187.cs" Link="JadeRun187.cs" />
     <Compile Include="../../src/JadeStaff/JadeStaffBuildGuard.cs" Link="JadeStaffBuildGuard.cs" />
     <Compile Include="../../src/JadeStaff/JadePoseBlend.cs" Link="JadePoseBlend.cs" />
     <Compile Include="../../src/JadeStaff/JadeRuneArt.cs" Link="JadeRuneArt.cs" />

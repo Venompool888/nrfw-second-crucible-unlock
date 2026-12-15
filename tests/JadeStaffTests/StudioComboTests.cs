@@ -42,6 +42,7 @@ internal static class StudioComboTests
         var tracks = names.Select(n => (object)new { name = n + ".quaternion", type = "quaternion", times, values = rotations })
             .Append(new { name = hip + ".position", type = "vector", times, values = positions }).ToArray();
         var rig = JsonSerializer.SerializeToElement(new { bones = bindings });
+        JadeRunTests.Run(names.ToArray(), rig, check, rejects);
         var spans = new[] { (22d,35d), (63,69), (70.49,80), (82.29,100), (130,146), (156.66,166), (176,190.20), (197,206), (211,223) };
         var windows = spans.Select((w,i) => new { startFrame = w.Item1, endFrame = w.Item2,
             target = i < 7 ? "staff" : i == 7 ? "rightFoot" : "leftFoot" }).ToArray();

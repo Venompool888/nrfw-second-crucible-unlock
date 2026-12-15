@@ -615,6 +615,34 @@ namespace NRFWJadeStaff
             return true;
         }
 
+        // Run during startup once the base clips are ready. Publish the pair only
+        // after the native clamp is installed, so legacy assets remain usable on failure.
+        internal static bool LoadStudioRun(HarmonyLib.Harmony harmony)
+        {
+            lock (Sync)
+            {
+                MotionClips.Remove(JadeStaffPolicy.ClipRunFlower);
+                if (!_isReady || !MotionClips.TryGetValue(JadeStaffPolicy.ClipRunShadowKick, out var kick)) return false;
+                try
+                {
+                    string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
+                    if (string.IsNullOrWhiteSpace(local)) return false;
+                    var (tap, flower) = JadeRun187.Load(local, kick.BoneNames);
+                    JadeRunSimulation.InstallHooks(harmony);
+                    MotionClips[tap.ClipId] = tap;
+                    MotionClips[flower.ClipId] = flower;
+                    JadeStaffMod.Write("Studio run 187F active: brake, cap=5m, tap=59F, press after stop -> F33+154");
+                    return true;
+                }
+                catch (Exception ex)
+                {
+                    JadeStaffMod.Write("WARN Studio run 187F unavailable, keeping single kick: " +
+                        (ex is InvalidDataException or InvalidOperationException ? ex.Message : ex.GetType().Name));
+                    return false;
+                }
+            }
+        }
+
         private static void LoadStudioCombo(string? localAppData)
         {
             if (string.IsNullOrWhiteSpace(localAppData)) return;

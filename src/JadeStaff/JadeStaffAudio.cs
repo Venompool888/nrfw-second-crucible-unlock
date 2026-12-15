@@ -227,6 +227,18 @@ namespace NRFWJadeStaff
             new(39, WeaponChannel.FireAndForget, FireFastSpinStutterWhoosh),
         };
 
+        private static readonly WeaponCue[] WeaponRunFlower =
+        {
+            new(6, WeaponChannel.MeleeSpecial, SpPolearmSpin, WeaponStaff, SpeedFast),
+            new(13, WeaponChannel.MeleeAction, ActPolearmSpin, WeaponStaff, SpeedFast),
+            new(21, WeaponChannel.MeleeSpecial, Sp2HMultiSpin, WeaponHalberd, SpeedFast),
+            new(28, WeaponChannel.FireAndForget, FireFastSpinStutterWhoosh),
+            new(59, WeaponChannel.MeleeAction, ActSwipeHorizontal, WeaponStaff, SpeedFast),
+            new(88, WeaponChannel.MeleeAction, ActSwipeHorizontal, WeaponStaff, SpeedFast),
+            // The Studio dispatcher expands this cue to both foot contacts.
+            new(102, WeaponChannel.FireAndForget, FireKickFastHeavy, IsImpactClass: true),
+        };
+
         private static readonly VoiceCue[] VoiceStaffSlam =
         {
             new(12, VocAttackHeavy, IsHeavy: true),
@@ -889,6 +901,7 @@ namespace NRFWJadeStaff
             JadeStaffPolicy.ActionJadeB2124Guid => VoiceB2124,
             JadeStaffPolicy.ActionChargeD2Guid or JadeStaffPolicy.ActionChargeEarlyGuid => VoiceChargeD2,
             JadeStaffPolicy.ActionRunShadowKickGuid => VoiceShadowKick,
+            JadeStaffPolicy.ActionRunFlowerGuid => VoiceSpinningBo,
             JadeStaffPolicy.ActionRollTripGuid => VoiceRollTrip,
             JadeStaffPolicy.ActionQuickstepStrikeGuid => VoiceQuickstep,
             JadeStaffPolicy.ActionRuneSpinningBoGuid => VoiceSpinningBo,
@@ -908,6 +921,7 @@ namespace NRFWJadeStaff
             JadeStaffPolicy.ActionChargeEarlyGuid => WeaponEarlyRelease,
             JadeStaffPolicy.ActionRiposteGuid => WeaponRiposte,
             JadeStaffPolicy.ActionRunShadowKickGuid => WeaponShadowKick,
+            JadeStaffPolicy.ActionRunFlowerGuid => WeaponRunFlower,
             JadeStaffPolicy.ActionRollTripGuid => WeaponRollTrip,
             JadeStaffPolicy.ActionQuickstepStrikeGuid => WeaponQuickstep,
             JadeStaffPolicy.ActionRuneSpinningBoGuid => WeaponSpinningBo,

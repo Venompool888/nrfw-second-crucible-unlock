@@ -108,6 +108,7 @@ namespace NRFWJadeStaff
                 new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2Guid, "jade_b2", "翡翠长棍 · 后2", "Jade Staff: B2", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2124Guid, "jade_b2124", "翡翠长棍 · 旋棍跃击", "Jade Staff: B2124", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRunShadowKickGuid, "jade_run_shadow_kick", "暗影飞踢", "Shadow Kick", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionRunFlowerGuid, JadeStaffPolicy.ClipRunFlower, "突刺续招", "Running Flurry", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRollTripGuid, "jade_roll_trip", "长棍低扫", "Edenian Trip", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionQuickstepStrikeGuid, "jade_quickstep_strike", "反手疾棍", "Quickstep Strike", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionChargeHoldGuid, "jade_charge_hold", "举棍蓄力", "Raise Staff", false, "", false),

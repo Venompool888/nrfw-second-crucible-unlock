@@ -89,6 +89,7 @@ namespace NRFWJadeStaff
             Quarantine.Clear();
             LoggedFirstActions.Clear();
             ComboTraces.Clear();
+            JadeRunSimulation.Reset();
             TrackedHeroes.Clear();
             SoftLockCandidateBuffer.Clear();
             _entityScanBuffer?.Clear();
@@ -206,8 +207,9 @@ namespace NRFWJadeStaff
                                    " focus=" + focusNow.ToString("0.0"));
             }
 
-            // 1. Charge preparation, release and confirmed parry follow-ups.
-            if (JadeHeavyAndParryMoves.StepHeroCombat(f, hero, ac, activeActionGuid, session))
+            // A fresh attack after the dash and the other verified melee branches.
+            if (JadeRunSimulation.Observe(f, hero, ac, activeActionGuid, session, _pawnIdx, _playerCtrlIdx) ||
+                JadeHeavyAndParryMoves.StepHeroCombat(f, hero, ac, activeActionGuid, session))
             {
                 HoldStatesByHero.Remove(hero.Raw);
                 return;
