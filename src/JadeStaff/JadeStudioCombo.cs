@@ -24,7 +24,7 @@ namespace NRFWJadeStaff
         {
             (123, 19), (143, 11), // load, then drive through the first arc (peak F137)
             (166, 17), (186, 10), // carry the middle contact into the second burst (peak F185)
-            (200, 30), (218, 14), // plant, then two quick kicks before the normal recovery
+            (200, 11), (218, 14), // 195F take: brief plant, then two seven-tick kicks
         };
 
         internal static JadeTimeScaleRegionSpec[] ApplyCadence(JadeActionTimingSpec spec, JadeTimeScaleRegionSpec[] speed)

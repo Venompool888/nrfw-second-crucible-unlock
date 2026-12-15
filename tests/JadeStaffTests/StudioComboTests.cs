@@ -136,12 +136,20 @@ internal static class StudioComboTests
 
         // The middle contact at F157 is part of the turn between the two visible sweeps.
         double[] accents = { 23, 63, 71, 83, 137, 185, 201.5, 217 };
-        double[] relativeSeconds = { 0, 0.40, 0.57, 0.74, 1.39, 1.89, 2.42, 2.61 };
+        double[] relativeSeconds = { 0, 0.41, 0.58, 0.75, 1.39, 1.89, 2.10, 2.30 };
         for (int i = 1; i < accents.Length; i++)
             check(Math.Abs(Ticks(accents[i]) - Ticks(accents[0]) - 60 * relativeSeconds[i]) <= 1,
                 $"Studio queued accent F{accents[i]} within one tick of the reference rhythm");
-        check(Ticks(224) >= 177 && Ticks(224) <= 185 && Math.Abs(Ticks(254) - Ticks(224) - 30) < 1e-6,
-            "Studio chains in about three seconds and retains the full release tail");
+        // Absolute source poses and their output frames in the edited 60 Hz Studio take.
+        (int Pose, int Frame)[] edits = {
+            (0, 0), (11, 11), (24, 21), (47, 31), (58, 42), (63, 45), (71, 55), (83, 65),
+            (101, 77), (123, 96), (143, 107), (166, 124), (186, 134), (200, 145),
+            (209, 152), (218, 159), (224, 165), (254, 195)
+        };
+        foreach (var (pose, frame) in edits)
+            check(Math.Abs(Ticks(pose) - frame) < 1e-6, $"Studio 195F take maps pose {pose} to frame {frame}");
+        check(Math.Abs(Ticks(specs[2].Studio!.Start + specs[2].NextAttackStartFrame) - 165) < 1e-6,
+            "Studio loops at F165 after the left kick and preserves 30 ticks of release");
         check(specs.Take(2).All(s => s.QueueStartFrame == JadeStaffPolicy.ChargeHoldBranchFrame + 1) &&
             Ticks(224) - Ticks(101 + specs[2].QueueStartFrame) >= 14,
             "Studio repeated taps can queue after charge and during the last kick");
