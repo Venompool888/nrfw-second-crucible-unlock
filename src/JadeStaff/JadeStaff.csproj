@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWJadeStaff</AssemblyName>
     <RootNamespace>NRFWJadeStaff</RootNamespace>
-    <Version>0.1.0-t190.4</Version>
-    <InformationalVersion>0.1.0-t190.4</InformationalVersion>
+    <Version>0.1.0-t190.5</Version>
+    <InformationalVersion>0.1.0-t190.5</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>

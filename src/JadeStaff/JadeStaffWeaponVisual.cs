@@ -365,6 +365,8 @@ namespace NRFWJadeStaff
                     float w = Mathf.Clamp01(blendWeight);
                     targetLocalPos = Vector3.Lerp(restLocalPos, targetLocalPos, w);
                     targetLocalRot = Quaternion.Slerp(restLocalRot, targetLocalRot, w);
+                    // A cancel during retraction must also fade the displayed length back to rest.
+                    pose = pose with { LocalScale = Vec3.Lerp(Vec3.One, pose.LocalScale, w) };
                 }
 
                 staffTf.localPosition = targetLocalPos;

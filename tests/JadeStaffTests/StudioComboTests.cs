@@ -95,6 +95,7 @@ internal static class StudioComboTests
         check(Math.Abs(feet.RightFoot[96].LocalPosition.X + 1.72f) < 1e-5 &&
             Math.Abs(feet.LeftFoot[110].LocalPosition.X + 2.36f) < 1e-5, "Studio root-relative mirrored feet without root travel twice");
         check(!src.Any(c => c.StudioTiming != null) && src[0].HipsLocalPosition[0] == Vec3.Zero, "Studio keeps base clips intact");
+        CheckStaffLengths(specs, check);
         windows[7] = windows[7] with { target = "staff" };
         rejects(() => Import(), "Studio rejects old staff and new foot mixed pair");
         windows[7] = windows[7] with { target = "rightFoot" };
@@ -103,5 +104,57 @@ internal static class StudioComboTests
         keys[1] = keys[1] with { t = 47 };
         times[200] = times[199];
         rejects(() => Import(), "Studio rejects damaged sample times");
+    }
+
+    private static void CheckStaffLengths(JadeActionTimingSpec[] specs, Action<bool, string> check)
+    {
+        var pose = new WeaponPose6DoF(Vec3.Zero, Quat.Identity, Vec3.One, true);
+        var reach = specs.Select(s => JadeStaffReach.From(s)).ToArray();
+        WeaponPose6DoF At(int action, float frame) => reach[action].Apply(pose, frame - specs[action].Studio!.Start);
+        bool Near(float x, float y) => MathF.Abs(x - y) < 0.0001f;
+        check(Near(At(0, 10).LocalScale.Z, 0.48f) && Near(At(1, 47).LocalScale.Z, 0.48f),
+            "Studio opener draws in, B2 starts at two-hand width");
+        check(At(0, 47) == At(1, 47) && At(1, 101) == At(2, 101), "Studio staff length and centre match at both cuts");
+        var raised = At(2, 113);
+        check(Near(raised.LocalScale.Z, 0.32f) && Near(raised.LocalPosition.Z - 0.56f * raised.LocalScale.Z, -0.56f),
+            "Studio overhead windup preserves the rear grip");
+        var side = reach[2].Apply(pose with { LocalRotation = new Quat(0, 0.70710678f, 0, 0.70710678f) }, 12);
+        check(Near(side.LocalPosition.X, -0.56f * 0.68f) && Near(side.LocalPosition.Z, 0), "Grip follows the rotated shaft");
+        check(At(2, 197) == pose && Near(At(2, 211).LocalScale.Z, 0.23f) && At(2, 211) == At(2, 224),
+            "Studio vault keeps support, then folds through the second kick");
+        var blend = new JadePoseBlend();
+        blend.Begin(At(2, 224));
+        float length = blend.Source.LocalScale.Z;
+        bool grows = true;
+        for (int f = 0; f <= 22; f++)
+        {
+            var target = reach[0].Apply(pose, f, fromFolded: true);
+            float weight = blend.Weight(f / 60f, specs[0].ActionGuid);
+            float next = blend.BlendStaff(target, weight, Quat.Identity).LocalScale.Z;
+            grows &= next >= length - 0.0001f;
+            length = next;
+        }
+        check(grows && Near(length, 1), "Looping from F224 through B1 extends once without a length pulse");
+        for (int a = 0; a < specs.Length; a++)
+        {
+            var spec = specs[a];
+            bool full = true, smooth = true;
+            float prev = reach[a].Apply(pose, 0).LocalScale.Z;
+            for (int step = 0; step <= spec.TotalFrames * 4; step++)
+            {
+                float f = step / 4f;
+                var sample = reach[a].Apply(pose, f);
+                if (spec.HitWindows.Any(h => h.Part == JadeHitPart.Staff && f >= h.StartFrame && f <= h.EndFrame + 1))
+                    full &= sample == pose;
+                smooth &= sample.LocalScale.X == 1 && sample.LocalScale.Y == 1 &&
+                    MathF.Abs(sample.LocalScale.Z - prev) < 0.031f;
+                prev = sample.LocalScale.Z;
+            }
+            check(full, "Full staff and unchanged centre for every staff hit, including interpolation");
+            check(smooth && Near(prev, 1), "Smooth shaft length, unchanged diameter and full-length tap recovery");
+        }
+        check(reach[2].Include(8, 102).Apply(pose, 12) == pose, "Earlier live hit takes priority over retraction");
+        check(JadeStaffReach.From(JadeStaffPolicy.DefaultB1Spec).Apply(pose, 10) == pose &&
+            reach[0].Apply(WeaponPose6DoF.Hidden, 10) == WeaponPose6DoF.Hidden, "Preserve legacy and hidden tracks");
     }
 }

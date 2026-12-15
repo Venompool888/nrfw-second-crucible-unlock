@@ -65,6 +65,7 @@ namespace NRFWJadeStaff
             internal Vec3 PrevHipsSnapshot;
             internal WeaponPose6DoF LastAppliedWeapon = WeaponPose6DoF.Hidden;
             internal readonly JadePoseBlend Blend = new();
+            internal JadeStaffReach StaffReach;
             internal bool HasCrossfadeSource;
             internal bool AlignedStart;
             internal float LastWeight;
@@ -339,6 +340,7 @@ namespace NRFWJadeStaff
             bool actionChanged = state.Cues.Advance(actionGuid, reqId, clipFrame, out int previousFrame);
             if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
             {
+                state.StaffReach = ReadStaffReach(clip.StudioTiming);
                 state.HasCrossfadeSource = state.ActiveLastFrame && state.HasLastAppliedPose;
                 bool joined = studio != null && !state.Blend.Releasing && state.LastClip?.StudioTiming is { Studio: { } prior } previous &&
                     prior.Start + previous.NextAttackStartFrame == studio.Start &&
@@ -371,6 +373,9 @@ namespace NRFWJadeStaff
                 out _,
                 out _,
                 out WeaponPose6DoF weaponPose);
+            if (studio != null)
+                weaponPose = state.StaffReach.Apply(weaponPose, poseTime * clip.FrameRate,
+                    state.Blend.Source.Visible && state.Blend.Source.LocalScale.Z <= 0.48f);
             if (studio == null && clip.HasWeaponTrack && weaponPose.Visible)
                 weaponPose = weaponPose with
                 {
@@ -437,6 +442,25 @@ namespace NRFWJadeStaff
             state.LastClip = clip;
             state.LastClipTime = clampedTime;
             state.ActiveLastFrame = true;
+        }
+
+        // Snapshot contact bounds once per execution. Live edits are published between actions.
+        private static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec)
+        {
+            var reach = JadeStaffReach.From(spec);
+            if (spec?.Studio == null || !JadeStaffRegistry.TryGetRegisteredAction(spec.ActionGuid, out var action))
+                return reach;
+            var colliders = action.TimelineData?.WeaponColliders;
+            if (colliders == null) return reach;
+            const float framesPerRaw = JadeStaffPolicy.TargetFramerate / (float)JadeStaffPolicy.RawFpOne;
+            for (int i = 0; i < colliders.Count; i++)
+            {
+                var col = colliders[i];
+                if (col == null || col.ColliderIdRef.Id.Value == JadeStaffPolicy.FootColliderIdGuid) continue;
+                reach = reach.Include(MathF.Round(col.StartTime.RawValue * framesPerRaw),
+                    MathF.Round(col.EndTime.RawValue * framesPerRaw));
+            }
+            return reach;
         }
 
         private static void WriteBody(HeroAnimState state, RigBinding rig, Vec3 hips, Quat[] rotations, float weight)

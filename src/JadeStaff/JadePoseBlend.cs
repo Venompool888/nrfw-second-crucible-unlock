@@ -19,6 +19,88 @@ namespace NRFWJadeStaff
         }
     }
 
+    // The Studio take supplies a rigid staff transform. Telescope only the rendered
+    // shaft, in action frames, so hit stop, speed changes and scrubbing stay in sync.
+    internal readonly record struct JadeStaffReach(long Action, float First, float End, int Handoff, int Total)
+    {
+        internal static JadeStaffReach From(JadeActionTimingSpec? spec)
+        {
+            if (spec?.Studio == null) return default;
+            int first = int.MaxValue, end = 0;
+            foreach (var hit in spec.HitWindows)
+            {
+                if (hit.Part != JadeHitPart.Staff) continue;
+                first = Math.Min(first, hit.StartFrame);
+                end = Math.Max(end, hit.EndFrame + 1);
+            }
+            return end == 0 ? default : new(spec.ActionGuid, first, end, spec.NextAttackStartFrame, spec.TotalFrames);
+        }
+
+        // A live edit may lengthen a contact. Never shorten the full-reach interval.
+        internal JadeStaffReach Include(float start, float stop) =>
+            this with { First = MathF.Min(First, start), End = MathF.Max(End, stop) };
+
+        private static float Ease(float frame, float from, float to)
+        {
+            float t = Math.Clamp((frame - from) / MathF.Max(1f, to - from), 0, 1);
+            return t * t * (3 - 2 * t);
+        }
+
+        internal WeaponPose6DoF Apply(WeaponPose6DoF pose, float frame, bool fromFolded = false)
+        {
+            if (Action == 0 || !pose.Visible) return pose;
+            // Guard interpolation on either side. Rapid consecutive hits stay fully extended.
+            float ready = First - 2;
+            float release = End + 1;
+            if (frame >= ready && frame <= release) return pose;
+            bool opener = Action == JadeStaffPolicy.ActionJadeB1Guid;
+            bool finisher = Action == JadeStaffPolicy.ActionJadeB2124Guid;
+            float collapse, pivot = 0;
+            const float twoHands = 0.48f;
+            if (frame < ready)
+            {
+                // B1 and B2 share a compressed pose at the cut. The overhead windup
+                // is one-handed, so retract towards the rear grip instead of the midpoint.
+                float draw = finisher ? 12 : 10;
+                // Looping out of a kick already starts short. Do not flash back to
+                // full length before the opener reaches its two-handed grip.
+                float pull = Action == JadeStaffPolicy.ActionJadeB2Guid || (opener && fromFolded) ? 1 :
+                    Ease(frame, 0, Math.Min(draw, ready * 0.5f));
+                float extend = Ease(frame, Math.Max(ready * 0.5f, ready - 10), ready);
+                collapse = (finisher ? 0.68f : 1 - twoHands) * pull * (1 - extend);
+                if (finisher) pivot = -0.56f;
+            }
+            else if (finisher)
+            {
+                // Keep the pole planted through the vault. Fold it as the first leg
+                // swings clear, then recover gradually after the second kick.
+                float lift = release + 6;
+                collapse = 0.77f * Ease(frame, lift, lift + 10) * (1 - Ease(frame, Handoff + 4, Total));
+            }
+            else
+            {
+                // Only an unqueued tap plays past the handoff into its own recovery.
+                float folded = opener ? Math.Max(Handoff, release + 8) : release + 11;
+                // The unqueued second swing recovers with the hands further apart.
+                collapse = (opener ? 1 - twoHands : 0.47f) * Ease(frame, release, folded)
+                    * (1 - Ease(frame, folded + 6, Total - 9));
+            }
+            if (collapse <= 0) return pose;
+            var p = pose.LocalPosition;
+            if (pivot != 0)
+            {
+                // Rotate local +Z by the sampled quaternion. Moving the centre by
+                // pivot * (1 - scale) fixes that grip point in character space.
+                var q = pose.LocalRotation;
+                float d = pivot * collapse;
+                p = new Vec3(p.X + d * 2 * (q.X * q.Z + q.W * q.Y),
+                    p.Y + d * 2 * (q.Y * q.Z - q.W * q.X),
+                    p.Z + d * (1 - 2 * (q.X * q.X + q.Y * q.Y)));
+            }
+            return pose with { LocalPosition = p, LocalScale = pose.LocalScale with { Z = 1 - collapse } };
+        }
+    }
+
     internal sealed class JadePoseBlend
     {
         // All segment weights are in action time, so a repeated render or hit stop
