@@ -63,9 +63,12 @@ namespace NRFWJadeStaff
             if (Action == JadeStaffPolicy.ActionJadeB2124KicksGuid)
             {
                 // Keep the pole planted at full 1.0x length across F0..7 (exact match with Stage 3 F90),
-                // fold as the first leg swings clear (F7..14 -> 0.115x), then recover cleanly F42..63.
+                // fold as the first leg swings clear (F7..14 -> 0.115x), stay folded through B1 loop (F33),
+                // then finish unfolding cleanly across F38..52 (prior to movement cancel F50 / natural BlendOut F52).
                 if (frame <= 7f) return pose;
-                float kickCollapse = 0.885f * Ease(frame, 7f, 14f) * (1f - Ease(frame, Handoff + 9, Total));
+                float unfoldStart = Handoff + 5;
+                float unfoldEnd = MathF.Max(unfoldStart + 1f, Total - 11);
+                float kickCollapse = 0.885f * Ease(frame, 7f, 14f) * (1f - Ease(frame, unfoldStart, unfoldEnd));
                 return ApplyCollapse(pose, kickCollapse, -0.04f);
             }
             // Guard interpolation on either side. Rapid consecutive hits stay fully extended.
@@ -144,17 +147,31 @@ namespace NRFWJadeStaff
         // All segment weights are in action time, so a repeated render or hit stop
         // cannot advance the blend independently of the sampled motion.
         private const float Handoff = 5f / 60f;
-        private const float Release = 0.075f;
+        internal const float ActionCancelRelease = 0.075f;
+        internal const float IdleRelease = 0.16f;
+        internal const float NaturalBlendOutSeconds = 0.18f;
         private int _tick;
         private float _previous, _current;
         private bool _hasTime;
         private float _releaseTime;
+        private float _releaseStartWeight = 1f;
+        private float _releaseDuration = ActionCancelRelease;
         private float _resumeSeconds;
         private JadeMotionClip? _followThrough;
         private float _followFrom;
 
         internal WeaponPose6DoF Source { get; private set; }
         internal bool Releasing { get; private set; }
+
+        internal static float ComputeBlendOutSeconds(JadeActionTimingSpec? spec, float clipDurationSeconds, float frameRate)
+        {
+            if (!float.IsFinite(clipDurationSeconds) || clipDurationSeconds <= 1e-4f) return 0f;
+            float fps = float.IsFinite(frameRate) && frameRate > 1e-3f ? frameRate : JadeStaffPolicy.TargetFramerate;
+            float maxByTail = spec != null
+                ? MathF.Max(0f, spec.RecoveryFrames / fps) * 0.55f
+                : clipDurationSeconds * 0.25f;
+            return MathF.Min(NaturalBlendOutSeconds, maxByTail);
+        }
 
         internal void Begin(WeaponPose6DoF source, float resumeSeconds = 0)
         {
@@ -163,6 +180,16 @@ namespace NRFWJadeStaff
             _resumeSeconds = resumeSeconds;
             _hasTime = Releasing = false;
             _releaseTime = 0;
+            _releaseStartWeight = 1f;
+            _releaseDuration = ActionCancelRelease;
+        }
+
+        internal void BeginRelease(WeaponPose6DoF source, float startWeight, float duration)
+        {
+            Begin(source);
+            Releasing = true;
+            _releaseStartWeight = float.IsFinite(startWeight) ? Math.Clamp(startWeight, 0f, 1f) : 0f;
+            _releaseDuration = float.IsFinite(duration) && duration > 1e-4f ? duration : ActionCancelRelease;
         }
 
         // B2 starts from neutral. Let B1 keep retracting while B2 reaches a
@@ -297,12 +324,14 @@ namespace NRFWJadeStaff
         }
 
         // On cancellation action time no longer advances. Return control to the
-        // live native pose in render time, retaining the last pose across short gaps.
+        // live native pose in render time, retaining the last pose across short gaps
+        // and preserving continuity with the caller's last blend weight.
         internal float ReleaseWeight(float delta)
         {
             Releasing = true;
-            _releaseTime += float.IsFinite(delta) && delta >= 0 ? delta : Release;
-            return 1 - Smooth(_releaseTime / Release);
+            float duration = _releaseDuration > 1e-4f ? _releaseDuration : ActionCancelRelease;
+            _releaseTime += float.IsFinite(delta) && delta >= 0 ? delta : duration;
+            return _releaseStartWeight * (1f - Smooth(_releaseTime / duration));
         }
     }
 }

@@ -107,6 +107,18 @@ namespace NRFWJadeStaff
             return false;
         }
 
+        internal static bool TryGetRegisteredSpec(long actionGuid, out JadeActionTimingSpec spec)
+        {
+            var s = _session;
+            if (s != null && s.Specs.TryGetValue(actionGuid, out var found) && found != null)
+            {
+                spec = found;
+                return true;
+            }
+            spec = null!;
+            return false;
+        }
+
         internal static bool TryGetRegisteredRune(long runeItemGuid, out HeroRuneData rune)
         {
             var s = _session;
@@ -972,7 +984,8 @@ namespace NRFWJadeStaff
         internal static void RebuildRootMotionCurve(TimelineActionData td, JadeActionTimingSpec spec, JadeMotionClip? clip, FP totalDuration)
         {
             RebuildRootMotionCurveWithLive(td, spec, clip, totalDuration, 1.0,
-                JadeStaffPolicy.DefaultClampBackwardRm(spec.ActionGuid), 0.0);
+                JadeStaffPolicy.DefaultClampBackwardRm(spec.ActionGuid),
+                JadeStaffPolicy.DefaultExtraForwardMeters(spec.ActionGuid));
         }
 
         internal static double RebuildRootMotionCurveWithLive(

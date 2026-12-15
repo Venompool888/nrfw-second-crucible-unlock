@@ -19,7 +19,6 @@ namespace NRFWJadeStaff
     internal static unsafe class JadeStaffAnimator
     {
         private const float BlendInSeconds = 0.06f;
-        private const float BlendOutSeconds = 0.11f;
         private const int MaxCachedAnimators = 256;
 
         private static bool _hooksInstalled;
@@ -68,11 +67,14 @@ namespace NRFWJadeStaff
             internal bool HasCrossfadeSource;
             internal bool AlignedStart;
             internal float LastWeight;
+            internal bool ReleaseAdvancesClip;
+            internal bool ReleaseFromFolded;
 
             internal void Snapshot(int count, float resumeSeconds = 0)
             {
                 PrevHipsSnapshot = LastAppliedHips;
                 Array.Copy(LastAppliedRots, PrevRotSnapshot, count);
+                ReleaseAdvancesClip = false;
                 Blend.Begin(LastAppliedWeapon, resumeSeconds);
             }
 
@@ -286,9 +288,9 @@ namespace NRFWJadeStaff
             // The native two-handed Polearm moveset owns locomotion and the hand socket.
             // Only a mapped action or its short release blend may write the pose.
             if (!TryReadActiveCustomAction(hero, out long actionGuid, out int reqId, out float actionTimeSec,
-                    out bool holdingInput, out string clipId, out int tick, out float alpha))
+                    out bool holdingInput, out string clipId, out int tick, out float alpha, out long nativeLayerActionGuid))
             {
-                if (state.Cues.Action != 0 && (!state.ActiveLastFrame || !FadeToNative(hero, state, deltaTime)))
+                if (state.Cues.Action != 0 && (!state.ActiveLastFrame || !FadeToNative(hero, state, deltaTime, nativeLayerActionGuid)))
                     ReleaseActiveState(state);
                 return;
             }
@@ -357,7 +359,10 @@ namespace NRFWJadeStaff
                         state.Blend.ContinueB1(state.LastClip, state.LastClipTime);
                 }
                 else
+                {
+                    state.ReleaseAdvancesClip = false;
                     state.Blend.Begin(WeaponPose6DoF.Hidden);
+                }
             }
             if (actionChanged)
                 JadeStaffAudio.OnActionChanged(hero, weaponView, prevActionGuid, actionGuid, reqId);
@@ -390,8 +395,11 @@ namespace NRFWJadeStaff
                 ? 1.0f
                 : Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(clampedTime / BlendInSeconds));
             float remaining = MathF.Max(0f, duration - clampedTime);
-            float outWeight = BlendOutSeconds > 1e-4f
-                ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(remaining / BlendOutSeconds))
+            JadeActionTimingSpec? activeSpec = clip.StudioTiming ??
+                (JadeStaffRegistry.TryGetRegisteredSpec(actionGuid, out var registeredSpec) ? registeredSpec : null);
+            float blendOutSeconds = JadePoseBlend.ComputeBlendOutSeconds(activeSpec, duration, clip.FrameRate);
+            float outWeight = blendOutSeconds > 1e-4f
+                ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(remaining / blendOutSeconds))
                 : 1.0f;
             float weight = MathF.Min(inWeight, outWeight);
 
@@ -485,7 +493,7 @@ namespace NRFWJadeStaff
             state.LastWeight = weight;
         }
 
-        private static bool FadeToNative(HeroView hero, HeroAnimState state, float deltaTime)
+        private static bool FadeToNative(HeroView hero, HeroAnimState state, float deltaTime, long nativeLayerActionGuid)
         {
             var rig = state.Rig;
             var avatar = hero.AvatarView;
@@ -493,15 +501,70 @@ namespace NRFWJadeStaff
                 !avatar.gameObject.activeInHierarchy || state.LastWeight <= 0.001f || !state.HasLastAppliedPose)
                 return false;
 
-            if (!state.Blend.Releasing) state.Snapshot(rig.Joints.Length);
+            bool idleExit = nativeLayerActionGuid == 0;
+            if (!state.Blend.Releasing)
+            {
+                float startWeight = state.LastWeight;
+                bool fromFolded = state.Blend.Source.Visible && state.Blend.Source.LocalScale.Z <= 0.48f;
+                bool canAdvanceClip = idleExit && state.LastClip != null &&
+                    rig.Joints.Length == state.LastClip.BoneNames.Length &&
+                    (!state.HasCrossfadeSource || state.AlignedStart);
+                state.Snapshot(rig.Joints.Length);
+                state.ReleaseAdvancesClip = canAdvanceClip;
+                state.ReleaseFromFolded = fromFolded;
+                if (canAdvanceClip)
+                    state.Blend.BeginRelease(state.LastAppliedWeapon, startWeight, JadePoseBlend.IdleRelease);
+                else
+                    state.Blend.BeginRelease(state.LastAppliedWeapon, 1f,
+                        idleExit ? JadePoseBlend.IdleRelease : JadePoseBlend.ActionCancelRelease);
+            }
+            else if (state.ReleaseAdvancesClip && !idleExit)
+            {
+                // A native action (e.g. Dodge / QuickDodge) began mid-idle-release: snapshot the
+                // current displayed pose and immediately switch to snappy action-cancel fade.
+                state.Snapshot(rig.Joints.Length);
+                state.Blend.BeginRelease(state.LastAppliedWeapon, 1f, JadePoseBlend.ActionCancelRelease);
+            }
+
             float weight = state.Blend.ReleaseWeight(deltaTime);
             if (weight <= 0.001f) return false;
+
+            long lastActionGuid = state.Cues.Action;
+            if (state.ReleaseAdvancesClip && state.LastClip is { } lastClip &&
+                rig.Joints.Length == lastClip.BoneNames.Length)
+            {
+                state.EnsureBuffers(rig.Joints.Length);
+                float safeDt = float.IsFinite(deltaTime) && deltaTime > 0f ? MathF.Min(deltaTime, 0.05f) : 0f;
+                state.LastClipTime = MathF.Min(lastClip.DurationSeconds, state.LastClipTime + safeDt);
+                lastClip.Sample(
+                    state.LastClipTime,
+                    state.SampleBuffer,
+                    out Vec3 hipsPos,
+                    out _,
+                    out _,
+                    out WeaponPose6DoF weaponPose);
+                var studio = lastClip.StudioTiming?.Studio;
+                if (studio != null && !JadeRun187.IsRun(lastActionGuid))
+                    weaponPose = state.StaffReach.Apply(weaponPose, state.LastClipTime * lastClip.FrameRate, state.ReleaseFromFolded);
+                if (studio == null && lastClip.HasWeaponTrack && weaponPose.Visible)
+                    weaponPose = weaponPose with
+                    {
+                        LocalRotation = JadePoseBlend.StaffRotation(lastClip.WeaponTrack, state.LastClipTime * lastClip.FrameRate)
+                    };
+
+                WriteBody(state, rig, hipsPos, state.SampleBuffer, weight);
+                // A hidden throw track still owns the renderer until this fade ends.
+                if (state.LastWeaponViewPtr != IntPtr.Zero && state.DrivingWeapon)
+                    state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
+                        state.LastWeaponViewPtr, rig.RootJnt, weaponPose, weight, lastActionGuid);
+                return true;
+            }
 
             WriteBody(state, rig, state.PrevHipsSnapshot, state.PrevRotSnapshot, weight);
             // A hidden throw track still owns the renderer until this fade ends.
             if (state.LastWeaponViewPtr != IntPtr.Zero && state.DrivingWeapon)
                 state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
-                    state.LastWeaponViewPtr, rig.RootJnt, state.Blend.Source, weight);
+                    state.LastWeaponViewPtr, rig.RootJnt, state.Blend.Source, weight, lastActionGuid);
             return true;
         }
 
@@ -517,6 +580,8 @@ namespace NRFWJadeStaff
             state.DrivingWeapon = false;
             state.ActiveLastFrame = false;
             state.HasCrossfadeSource = false;
+            state.ReleaseAdvancesClip = false;
+            state.ReleaseFromFolded = false;
             state.LastClip = null;
             state.HasLastAppliedPose = false;
             state.LastAppliedWeapon = WeaponPose6DoF.Hidden;
@@ -532,11 +597,13 @@ namespace NRFWJadeStaff
             out bool holdingInput,
             out string clipId,
             out int tick,
-            out float alpha)
+            out float alpha,
+            out long nativeLayerActionGuid)
         {
             tick = 0;
             alpha = 1;
             actionGuid = 0;
+            nativeLayerActionGuid = 0;
             reqId = 0;
             actionTimeSec = 0f;
             holdingInput = false;
@@ -557,6 +624,7 @@ namespace NRFWJadeStaff
             if (ac == null) return false;
 
             actionGuid = ac->ActionLayerData.Id.Value;
+            nativeLayerActionGuid = actionGuid;
             if (!JadeStaffPolicy.TryGetClipIdForActionGuid(actionGuid, out clipId))
                 return false;
 

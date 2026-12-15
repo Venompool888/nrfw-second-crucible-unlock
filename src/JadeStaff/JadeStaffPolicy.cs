@@ -191,7 +191,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.15";
+        internal const string Version = "0.1.0-t190.16";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -603,21 +603,34 @@ namespace NRFWJadeStaff
         // Never touches 187F running kick, ChargeHold, Parry, or RazorRang.
         internal static bool DefaultClampBackwardRm(long action) => IsNormalComboActionGuid(action);
 
+        // Smooth Hermite extra forward lunge across Startup+Active ONLY on normal combo stages so clamped
+        // windup plateaus (B2 F0..13, Spin F0..22) and short B1 steps advance tightly without recovery drift.
+        internal static double DefaultExtraForwardMeters(long actionGuid) => actionGuid switch
+        {
+            ActionJadeB1Guid => 0.35,
+            ActionJadeB2Guid => 0.40,
+            ActionJadeB2124Guid => 0.45,
+            ActionJadeB2124KicksGuid => 0.15,
+            _ => 0.0,
+        };
+
+        // Scimitar (0.70m) & Halberd (0.50m) parity: DisableOptimalDistance=false, UseLinearRootMotionStretch=false,
+        // OptimalDistanceToTarget=0.65-0.70m (prevents early 2.25m braking), crisp 0.10s crossfade and tracking.
         internal static bool TryGetDefaultMovementSpec(long actionGuid, out JadeDefaultMovementSpec spec)
         {
             switch (actionGuid)
             {
                 case ActionJadeB1Guid:
-                    spec = new(1.25, 0.14, false, 1.25, true, 660.0, 270.0);
+                    spec = new(1.45, 0.10, false, 0.70, false, 720.0, 300.0);
                     return true;
                 case ActionJadeB2Guid:
-                    spec = new(1.30, 0.14, false, 1.25, true, 600.0, 270.0);
+                    spec = new(1.40, 0.10, false, 0.70, false, 660.0, 300.0);
                     return true;
                 case ActionJadeB2124Guid:
-                    spec = new(1.25, 0.14, false, 1.25, true, 600.0, 270.0);
+                    spec = new(1.35, 0.10, false, 0.70, false, 660.0, 300.0);
                     return true;
                 case ActionJadeB2124KicksGuid:
-                    spec = new(1.25, 0.14, false, 1.35, true, 600.0, 270.0);
+                    spec = new(1.30, 0.10, false, 0.65, false, 660.0, 300.0);
                     return true;
                 default:
                     spec = default;
@@ -715,8 +728,8 @@ namespace NRFWJadeStaff
             QueueStartFrame: 2,
             NextAttackStartFrame: 33,
             InterruptActionFrame: 34,
-            InterruptMoveFrame: 39,
-            InterruptAllFrame: 45,
+            InterruptMoveFrame: 50,
+            InterruptAllFrame: 54,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 16,

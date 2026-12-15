@@ -626,7 +626,7 @@ namespace NRFWJadeStaff
                     // 5a. Root Motion Curve (rmForwardScale + clampBackwardRm + Hermite extraForwardMeters).
                     double rmScale = actCfg != null ? actCfg.RmForwardScale : 1.0;
                     bool clampBack = actCfg != null ? actCfg.ClampBackwardRm : JadeStaffPolicy.DefaultClampBackwardRm(actionGuid);
-                    double extraFwd = actCfg != null ? actCfg.ExtraForwardMeters : 0.0;
+                    double extraFwd = actCfg != null ? actCfg.ExtraForwardMeters : JadeStaffPolicy.DefaultExtraForwardMeters(actionGuid);
                     double totalDeltaZ = JadeStaffRegistry.RebuildRootMotionCurveWithLive(
                         td, spec, clip, totalDuration, rmScale, clampBack, extraFwd);
                     session.LastAppliedRootDeltaZ[actionGuid] = totalDeltaZ;

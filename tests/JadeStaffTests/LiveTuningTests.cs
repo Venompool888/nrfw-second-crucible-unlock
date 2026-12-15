@@ -59,6 +59,16 @@ internal static class LiveTuningTests
                     $"{name} enables ClampBackwardRm on all 4 normal combo stages by default");
                 check(!cfg.Actions!["jade_run_shadow_kick"].ClampBackwardRm && !cfg.Actions!["jade_parry"].ClampBackwardRm,
                     $"{name} leaves non-normal actions backward RM unclamped");
+                if (name == "baseline")
+                {
+                    check(Near(cfg.Actions!["jade_b1"].ExtraForwardMeters, 0.35) &&
+                          Near(cfg.Actions!["jade_b2"].ExtraForwardMeters, 0.40) &&
+                          Near(cfg.Actions!["jade_b2124"].ExtraForwardMeters, 0.45) &&
+                          Near(cfg.Actions!["jade_b2124_kicks"].ExtraForwardMeters, 0.15) &&
+                          Near(cfg.Actions!["jade_run_shadow_kick"].ExtraForwardMeters, 0.0) &&
+                          Near(cfg.Actions!["jade_parry"].ExtraForwardMeters, 0.0),
+                        "baseline preset mirrors DefaultExtraForwardMeters on normal combos (0.35/0.40/0.45/0.15) and 0.0 elsewhere");
+                }
                 check(cfg.Actions!["jade_parry"].Hits?.Length == 0, $"{name} jade_parry has 0 hits");
                 check(cfg.Actions!["jade_razorrang_1"].Hits?.Length == 0, $"{name} jade_razorrang_1 has 0 hits");
                 check(cfg.Actions!["jade_razorrang_2"].Hits?.Length == 0, $"{name} jade_razorrang_2 has 0 hits");
@@ -275,6 +285,22 @@ internal static class LiveTuningTests
             check(Near(lungedDeltaZ, 0.85 * 1.5 + 0.50, 1e-3), "rmForwardScale + extraForwardMeters sum accurately");
             check(Near(lunged[20].Z, lunged[30].Z, 1e-5), "extraForwardMeters stays flat during recovery");
             check(lunged.All(v => v.IsFinite), "RM output has zero NaN/Infinity");
+
+            // Standstill windup plateau regression (models Studio B2 F0..13 & Spin F0..22 clamped backward RM)
+            var stallRaw = new Vec3[109];
+            for (int f = 0; f <= 13; ++f) stallRaw[f] = new Vec3(0f, 0f, -0.007f * f);
+            for (int f = 14; f <= 54; ++f) stallRaw[f] = new Vec3(0f, 0f, stallRaw[13].Z + (f - 13) * (0.943f / 41f));
+            for (int f = 55; f <= 108; ++f) stallRaw[f] = stallRaw[54];
+
+            var stallZero = JadeLiveTuning.BuildAdjustedRootMotion(stallRaw, 108, 16, 38, 0, 0, 1.0, true, 0.0, out _);
+            var stallFixed = JadeLiveTuning.BuildAdjustedRootMotion(stallRaw, 108, 16, 38, 0, 0, 1.0, true,
+                JadeStaffPolicy.DefaultExtraForwardMeters(JadeStaffPolicy.ActionJadeB2Guid), out double fixedDeltaZ);
+            bool strictlyAdvancingWindup = true;
+            for (int f = 1; f <= 13; ++f)
+                if (stallFixed[f].Z <= stallFixed[f - 1].Z) strictlyAdvancingWindup = false;
+            check(Near(stallZero[13].Z, 0.0, 1e-5) && strictlyAdvancingWindup && stallFixed[13].Z > 0.05f &&
+                  Near(fixedDeltaZ, 0.943 + 0.40, 1e-3) && Near(stallFixed[54].Z, stallFixed[108].Z, 1e-5),
+                "DefaultExtraForwardMeters eliminates B2/Spin clamped-windup standstill plateaus while keeping recovery flat");
         }
 
         // 6. Hit window offset clamping (Studio inclusive & non-Studio exclusive)

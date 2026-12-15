@@ -80,8 +80,10 @@ internal static class StudioComboTests
         check(specs[1].NextAttackStartFrame == 54 && specs[2].Studio!.Start == 101, "Studio B2 owns entire cross-boundary hit (F101)");
         check(specs[2].NextAttackStartFrame == 90 && specs[2].TotalFrames == 118 && specs[3].Studio!.Start == 191,
             "Studio Spin ends at F191 (local 90) with 28F grounded recovery tail (TotalFrames=118)");
-        check(specs[3].NextAttackStartFrame == 33 && specs[3].TotalFrames == 63,
-            "Studio Kicks starts at F191, loops at local 33 (abs F224), preserves full F254 recovery (63F)");
+        check(specs[3].NextAttackStartFrame == 33 && specs[3].TotalFrames == 63 &&
+            specs[3].InterruptActionFrame == 34 && specs[3].InterruptMoveFrame == 50 &&
+            specs[3].InterruptAllFrame == 54 && specs[3].InterruptAllFrame < specs[3].TotalFrames,
+            "Studio Kicks starts at F191, loops at local 33 (abs F224), gates movement cancel at F50/F54 (<63)");
         check(specs[0].StaminaCost == 12 && specs[1].StaminaCost == 14 && specs[2].StaminaCost == 14 && specs[3].StaminaCost == 16,
             "Studio 4-stage stamina costs are 12 / 14 / 14 / 16");
         check(specs.All(s => s.QueueStartFrame == 2),
@@ -193,14 +195,32 @@ internal static class StudioComboTests
                 "Local real Studio 254F export loads cleanly into 4 stages with cadence active");
             for (int i = 0; i < 4; i++)
             {
+                var stSpec = realCombo[i].StudioTiming!;
+                double extraFwd = JadeStaffPolicy.DefaultExtraForwardMeters(stSpec.ActionGuid);
+                check(JadeStaffPolicy.TryGetDefaultMovementSpec(stSpec.ActionGuid, out var mvSpec),
+                    $"Local Studio 254F stage {i} resolves default Movement spec");
+                var zeroExtra = JadeLiveTuning.BuildAdjustedRootMotion(
+                    realCombo[i].RootPosition, stSpec.TotalFrames,
+                    stSpec.StartupFrames, stSpec.ActiveFrames,
+                    0, 0, 1.0, clampBackwardRm: true, 0.0, out _);
                 var adjusted = JadeLiveTuning.BuildAdjustedRootMotion(
-                    realCombo[i].RootPosition, realCombo[i].StudioTiming!.TotalFrames,
-                    realCombo[i].StudioTiming!.StartupFrames, realCombo[i].StudioTiming!.ActiveFrames,
-                    0, 0, 1.0, clampBackwardRm: true, 0.0, out double deltaZ);
+                    realCombo[i].RootPosition, stSpec.TotalFrames,
+                    stSpec.StartupFrames, stSpec.ActiveFrames,
+                    0, 0, 1.0, clampBackwardRm: true, extraFwd, out double deltaZ);
                 bool nonDecreasing = true;
                 for (int f = 1; f < adjusted.Length; f++)
                     if (adjusted[f].Z < adjusted[f - 1].Z - 1e-6f) nonDecreasing = false;
-                check(nonDecreasing && deltaZ >= 0, $"Local Studio 254F stage {i} clamped RM eliminates all backward steps (deltaZ={deltaZ:F3}m)");
+                int lungeEnd = Math.Clamp(stSpec.StartupFrames + stSpec.ActiveFrames, 1, stSpec.TotalFrames);
+                bool strictlyAdvancingActive = true;
+                for (int f = 1; f <= lungeEnd; f++)
+                    if (adjusted[f].Z <= adjusted[f - 1].Z) strictlyAdvancingActive = false;
+                float extraAtEnd = adjusted[stSpec.TotalFrames].Z - zeroExtra[stSpec.TotalFrames].Z;
+                float extraAtLungeEnd = adjusted[lungeEnd].Z - zeroExtra[lungeEnd].Z;
+                bool zeroExtraRecoveryDrift = MathF.Abs(extraAtEnd - extraAtLungeEnd) < 1e-4f &&
+                    MathF.Abs(extraAtEnd - (float)extraFwd) < 1e-3f;
+                double scaledZ = deltaZ * mvSpec.RootMotionScale;
+                check(nonDecreasing && strictlyAdvancingActive && zeroExtraRecoveryDrift && scaledZ > 1.20,
+                    $"Local Studio 254F stage {i} advances strictly through lunge with zero extra recovery drift (unscaled={deltaZ:F3}m, scaled={scaledZ:F3}m)");
             }
             Console.WriteLine("Studio 254F local export validated across all 4 stages.");
         }
@@ -353,10 +373,12 @@ internal static class StudioComboTests
         check(reach[2].Apply(pose, 90) == pose && reach[2].Apply(pose, 105) == pose && reach[2].Apply(pose, 118) == pose,
             "Stage 3 Spin unqueued recovery keeps planted staff full length through F118");
 
-        // Stage 4 Kicks keeps pole planted F0..7 (abs 191..198), folds F7..14 -> 0.115x (abs 205), unfolds F42..63 -> 1.0x
+        // Stage 4 Kicks keeps pole planted F0..7 (abs 191..198), folds F7..14 -> 0.115x (abs 205),
+        // stays folded through B1 loop F33 (abs 224) and F38 (abs 229), then finishes unfolding by F52 (abs 243, prior to BlendOut)
         check(At(3, 191) == pose && At(3, 198) == pose && Near(At(3, 205).LocalScale.Z, 0.115f) &&
-            At(3, 205) == At(3, 224) && At(3, 224) == At(3, 233) && At(3, 254) == pose,
-            "Studio Stage 4 vault keeps support F191..198, folds through second kick, unfolds to idle F254");
+            At(3, 205) == At(3, 224) && At(3, 224) == At(3, 229) &&
+            At(3, 241).LocalScale.Z > 0.90f && At(3, 243) == pose && At(3, 254) == pose,
+            "Studio Stage 4 vault keeps support F191..198, folds through B1 loop F224, and restores full 1.0x length by F52 (abs 243)");
 
         var blend = new JadePoseBlend();
         blend.Begin(At(3, 224));

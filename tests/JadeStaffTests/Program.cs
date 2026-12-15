@@ -334,8 +334,11 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         "B1 opens early queue (F2) and early Dodge cancel (F21) without cutting the hit short");
     Assert(b2.QueueStartFrame == 2 && b2.EarlyDodgeCancelFrame == 27 &&
         finisher.QueueStartFrame == 2 && finisher.EarlyDodgeCancelFrame == 71 &&
-        kicks.QueueStartFrame == 2 && kicks.EarlyDodgeCancelFrame == 33,
-        "all normal combo specs open early AllowActionQueueing (F2) and early Dodge|QuickDodge cancel");
+        kicks.QueueStartFrame == 2 && kicks.EarlyDodgeCancelFrame == 33 &&
+        kicks.NextAttackStartFrame == 33 && kicks.InterruptActionFrame == 34 &&
+        kicks.InterruptMoveFrame == 50 && kicks.InterruptAllFrame == 54 &&
+        kicks.InterruptAllFrame < kicks.TotalFrames,
+        "all normal combo specs open early AllowActionQueueing (F2), early Dodge|QuickDodge cancel, and Scimitar-parity Kicks movement-cancel F50/F54");
     Assert(JadeStaffPolicy.SupportsChargeHold(b1.ActionGuid) && JadeStaffPolicy.SupportsChargeHold(b2.ActionGuid) &&
         !JadeStaffPolicy.SupportsChargeHold(finisher.ActionGuid) && !JadeStaffPolicy.SupportsChargeHold(kicks.ActionGuid) &&
         b1.StaminaCost == 12 && b2.StaminaCost == 14 && finisher.StaminaCost == 18 && kicks.StaminaCost == 16 &&
@@ -356,24 +359,51 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         NearD(kicks.HitWindows[0].KickbackMulti, 0.40, 1e-6) && !kicks.HitWindows[0].KnockDown &&
         NearD(kicks.HitWindows[1].KickbackMulti, 1.45, 1e-6) && kicks.HitWindows[1].KnockDown,
         "Scimitar-parity sticky kickback (0.32-0.45) on light/spin hits and heavy 1.45 knockdown on final kick");
-    foreach (long ng in new[] { b1.ActionGuid, b2.ActionGuid, finisher.ActionGuid, kicks.ActionGuid })
+    var expectedForwardExtras = new (long Guid, double Scale, double OptDist, double RotVel, double ExtraFwd)[]
+    {
+        (b1.ActionGuid, 1.45, 0.70, 720.0, 0.35),
+        (b2.ActionGuid, 1.40, 0.70, 660.0, 0.40),
+        (finisher.ActionGuid, 1.35, 0.70, 660.0, 0.45),
+        (kicks.ActionGuid, 1.30, 0.65, 660.0, 0.15),
+    };
+    foreach (var (ng, expScale, expOpt, expRot, expFwd) in expectedForwardExtras)
     {
         Assert(JadeStaffPolicy.IsNormalComboActionGuid(ng) && JadeStaffPolicy.DefaultClampBackwardRm(ng) &&
+            NearD(JadeStaffPolicy.DefaultExtraForwardMeters(ng), expFwd, 1e-6) &&
             JadeStaffPolicy.TryGetDefaultMovementSpec(ng, out var mv) &&
-            mv.RootMotionScale >= 1.25 && mv.RootMotionScale <= 1.35 &&
-            NearD(mv.RootMotionCrossfadeDuration, 0.14, 1e-6) &&
+            NearD(mv.RootMotionScale, expScale, 1e-6) &&
+            NearD(mv.RootMotionCrossfadeDuration, 0.10, 1e-6) &&
             !mv.DisableOptimalDistance &&
-            mv.OptimalDistanceToTarget >= 1.25 && mv.OptimalDistanceToTarget <= 1.35 &&
-            mv.UseLinearRootMotionStretch &&
-            mv.RotateToTargetAngularVelocity >= 540.0 && mv.RotateToTargetAngularVelocity <= 720.0,
-            "normal combo default Movement & backward-RM clamp invariants for " + ng);
+            mv.OptimalDistanceToTarget <= 0.70 + 1e-6 &&
+            NearD(mv.OptimalDistanceToTarget, expOpt, 1e-6) &&
+            !mv.UseLinearRootMotionStretch &&
+            NearD(mv.RotateToTargetAngularVelocity, expRot, 1e-6) &&
+            NearD(mv.DirectionControlAngularVelocity, 300.0, 1e-6),
+            "normal combo Scimitar/Halberd-parity Movement, backward-RM clamp & extra forward lunge for " + ng);
     }
-    Assert(!JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionRunShadowKickGuid) &&
-        !JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionRunFlowerGuid) &&
-        !JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionChargeHoldGuid) &&
-        !JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionParryGuid) &&
-        !JadeStaffPolicy.DefaultClampBackwardRm(JadeStaffPolicy.ActionRazorRang1Guid),
-        "DefaultClampBackwardRm never touches 187F run, ChargeHold, Parry, or RazorRang");
+    foreach (long nonNormal in new[]
+    {
+        JadeStaffPolicy.ActionRunShadowKickGuid,
+        JadeStaffPolicy.ActionRunFlowerGuid,
+        JadeStaffPolicy.ActionChargeHoldGuid,
+        JadeStaffPolicy.ActionChargeEarlyGuid,
+        JadeStaffPolicy.ActionChargeD2Guid,
+        JadeStaffPolicy.ActionParryGuid,
+        JadeStaffPolicy.ActionRiposteGuid,
+        JadeStaffPolicy.ActionRollTripGuid,
+        JadeStaffPolicy.ActionQuickstepStrikeGuid,
+        JadeStaffPolicy.ActionPlungeSlamGuid,
+        JadeStaffPolicy.ActionRazorRang1Guid,
+        JadeStaffPolicy.ActionRazorRang2Guid,
+        JadeStaffPolicy.ActionRuneSpinningBoGuid,
+        JadeStaffPolicy.ActionRuneStaffSlamGuid,
+    })
+    {
+        Assert(!JadeStaffPolicy.DefaultClampBackwardRm(nonNormal) &&
+            NearD(JadeStaffPolicy.DefaultExtraForwardMeters(nonNormal), 0.0, 1e-6) &&
+            !JadeStaffPolicy.TryGetDefaultMovementSpec(nonNormal, out _),
+            "non-normal action leaves backward-RM clamp, extra forward lunge, and default Movement untouched: " + nonNormal);
+    }
     var fast = JadeStaffPolicy.ResolveTimeScaleRegions(b1, JadeStaffPolicy.GetMoveFeelSpec(b1.ActionGuid), 1.5);
     Assert(fast[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame && fast[0].BaseLine <= 0.85, "B1 charge window preserved at max speed");
 
@@ -1049,6 +1079,37 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     float oneFrame = blend.ReleaseWeight(1f / 60);
     Assert(oneFrame > 0.7f && oneFrame < 1f, "one missing action frame fades instead of snapping to idle");
     Assert(blend.ReleaseWeight(0.1f) == 0, "interrupted pose fully returns to native animation");
+
+    // Dual release durations (0.16s idle vs 0.075s action cancel) and startWeight continuity (no pop 0.45 -> 1.0)
+    Assert(Near(JadePoseBlend.IdleRelease, 0.16f) && Near(JadePoseBlend.ActionCancelRelease, 0.075f) &&
+        Near(JadePoseBlend.NaturalBlendOutSeconds, 0.18f),
+        "JadePoseBlend release durations and natural blend-out constants verified");
+    blend.BeginRelease(source, startWeight: 0.45f, duration: JadePoseBlend.IdleRelease);
+    Assert(blend.Releasing, "BeginRelease marks blend as releasing immediately");
+    float idleZero = blend.ReleaseWeight(0f);
+    float idleHalf = blend.ReleaseWeight(JadePoseBlend.IdleRelease * 0.5f);
+    float idleAfterCancelWindow = blend.ReleaseWeight(0.01f);
+    float idleDone = blend.ReleaseWeight(JadePoseBlend.IdleRelease);
+    Assert(Near(idleZero, 0.45f) && idleHalf < 0.45f && Near(idleHalf, 0.225f) &&
+        idleAfterCancelWindow > 0.15f && Near(idleDone, 0f),
+        "idle release preserves startWeight=0.45 continuity without popping to 1.0 and eases over 0.16s");
+
+    blend.BeginRelease(source, startWeight: 1f, duration: JadePoseBlend.IdleRelease);
+    float idleAt75ms = blend.ReleaseWeight(JadePoseBlend.ActionCancelRelease);
+    blend.BeginRelease(source, startWeight: 1f, duration: JadePoseBlend.ActionCancelRelease);
+    float cancelAt75ms = blend.ReleaseWeight(JadePoseBlend.ActionCancelRelease);
+    Assert(idleAt75ms > 0.5f && Near(cancelAt75ms, 0f),
+        "idle release (0.16s) stays smooth past 75ms while dodge/action cancel (0.075s) completes snappily");
+
+    // Per-clip adaptive BlendOutSeconds: 0.18s for Kicks/normal combos, safely clamped on short moves & ChargeHold
+    float kicksBlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultB2124KicksSpec, 63f / 60f, 60f);
+    float holdBlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.ChargeHoldSpec, 54f / 60f, 60f);
+    float shortSpecBlendOut = JadePoseBlend.ComputeBlendOutSeconds(
+        JadeStaffPolicy.DefaultChargeD2Spec with { RecoveryFrames = 10 }, 40f / 60f, 60f);
+    Assert(Near(kicksBlendOut, 0.18f) && holdBlendOut < 0.02f &&
+        shortSpecBlendOut < 0.10f && shortSpecBlendOut > 0.08f,
+        "ComputeBlendOutSeconds gives 0.18s on Kicks and clamps <= 0.55*recoveryTail on ChargeHold/short moves");
+
     blend.Begin(source, resumeSeconds: 0.55f);
     Assert(Near(blend.Weight(0.55f), 0), "mid-action resume starts at last rendered pose");
     Assert(blend.Weight(0.58f) > 0 && blend.Weight(0.58f) < 0.5f, "resume advances relative to restored action time");
