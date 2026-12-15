@@ -70,6 +70,7 @@ namespace NRFWJadeStaff
             internal bool ReleaseAdvancesClip;
             internal bool ReleaseFromFolded;
             internal int RecoveryReports;
+            internal int GripReports;
 
             internal void Snapshot(int count, float resumeSeconds = 0)
             {
@@ -514,7 +515,8 @@ namespace NRFWJadeStaff
                 state.ReleaseAdvancesClip = canAdvanceClip;
                 state.ReleaseFromFolded = fromFolded;
                 if (canAdvanceClip)
-                    state.Blend.BeginRelease(state.LastAppliedWeapon, startWeight, JadePoseBlend.IdleRelease);
+                    state.Blend.BeginRelease(state.LastAppliedWeapon, startWeight,
+                        JadePoseBlend.InGripRecovery(state.LastClip, state.LastClipTime) ? JadePoseBlend.GripRelease : JadePoseBlend.IdleRelease);
                 else
                     state.Blend.BeginRelease(state.LastAppliedWeapon, 1f,
                         idleExit ? JadePoseBlend.IdleRelease : JadePoseBlend.ActionCancelRelease);
@@ -530,7 +532,15 @@ namespace NRFWJadeStaff
             var advancingClip = state.ReleaseAdvancesClip ? state.LastClip : null;
             float beforeRelease = state.LastClipTime;
             float weight = state.Blend.AdvanceRelease(deltaTime, advancingClip, ref state.LastClipTime);
-            if (weight <= 0.001f) return false;
+            if (weight <= 0.001f)
+            {
+                if (state.GripReports < 8 && state.Blend.GripSamples > 0)
+                {
+                    state.GripReports++;
+                    JadeStaffMod.Write($"grip return clip={state.LastClip?.ClipId} idle={idleExit} samples={state.Blend.GripSamples} peakDeg={state.Blend.PeakGripDegrees:F1}");
+                }
+                return false;
+            }
 
             long lastActionGuid = state.Cues.Action;
             if (advancingClip is { } lastClip &&
@@ -557,7 +567,9 @@ namespace NRFWJadeStaff
                 // A hidden throw track still owns the renderer until this fade ends.
                 if (state.LastWeaponViewPtr != IntPtr.Zero && state.DrivingWeapon)
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
-                        state.LastWeaponViewPtr, rig.RootJnt, weaponPose, weight, lastActionGuid);
+                        state.LastWeaponViewPtr, rig.RootJnt, weaponPose, weight, lastActionGuid,
+                        state.LastClipTime >= lastClip.DurationSeconds && JadePoseBlend.FinishBeforeFade(lastClip.StudioTiming)
+                            ? state.Blend : null);
                 if (state.RecoveryReports < 8 && beforeRelease < lastClip.DurationSeconds &&
                     state.LastClipTime >= lastClip.DurationSeconds && JadePoseBlend.FinishBeforeFade(lastClip.StudioTiming))
                 {
@@ -571,7 +583,8 @@ namespace NRFWJadeStaff
             // A hidden throw track still owns the renderer until this fade ends.
             if (state.LastWeaponViewPtr != IntPtr.Zero && state.DrivingWeapon)
                 state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
-                    state.LastWeaponViewPtr, rig.RootJnt, state.Blend.Source, weight, lastActionGuid);
+                    state.LastWeaponViewPtr, rig.RootJnt, state.Blend.Source, weight, lastActionGuid,
+                    JadePoseBlend.FinishBeforeFade(state.LastClip?.StudioTiming) ? state.Blend : null);
             return true;
         }
 

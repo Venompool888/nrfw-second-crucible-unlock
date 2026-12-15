@@ -1038,6 +1038,56 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(chLateOut == JadeChargeHoldOutcome.KeepNormalAttack, "late-start hold < 0.15s does not misfire Charge D2");
 }
 
+// The rest socket follows the returning wrist. Its angle relative to a fixed
+// end pose can cross 180 degrees even when the wrist moves continuously.
+{
+    static Quat Yaw(float degrees)
+    {
+        float half = degrees * MathF.PI / 360;
+        return new Quat(0, MathF.Sin(half), 0, MathF.Cos(half));
+    }
+    static float Degrees(Quat a, Quat b) =>
+        360f / MathF.PI * MathF.Acos(Math.Clamp(MathF.Abs(a.X*b.X + a.Y*b.Y + a.Z*b.Z + a.W*b.W), 0, 1));
+    var end = new WeaponPose6DoF(Vec3.Zero, Quat.Identity, Vec3.One, true);
+    var blend = new JadePoseBlend();
+    foreach (int hz in new[] { 30, 60, 120 })
+    {
+        blend.BeginRelease(end, 1f, JadePoseBlend.GripRelease);
+        var previous = end;
+        float peak = 0;
+        int frames = (int)MathF.Ceiling(hz * JadePoseBlend.GripRelease);
+        for (int i = 0; i <= frames; i++)
+        {
+            float weight = blend.ReleaseWeight(i == 0 ? 0 : 1f / hz);
+            var socket = end with { LocalRotation = Yaw(50 + 170 * (1 - weight)) };
+            var current = blend.ReturnToGrip(socket, end, weight);
+            peak = Math.Max(peak, Degrees(previous.LocalRotation, current.LocalRotation));
+            previous = current;
+        }
+        Assert(peak < 1300f / hz, $"Moving grip never flips at 180 degrees ({hz} Hz, peak {peak:F1})");
+        Assert(blend.GripSamples == frames + 1 && Near(blend.PeakGripDegrees, peak, 0.1f),
+            "Grip diagnostics capture peak rotation over one release");
+        Assert(Degrees(previous.LocalRotation, Yaw(220)) < 0.1f, "Release reaches the live socket");
+
+        var snapshot = end with { LocalPosition = new Vec3(1, 2, 3), LocalScale = new Vec3(1, 1, 0.5f) };
+        blend.BeginRelease(snapshot, 1, JadePoseBlend.ActionCancelRelease);
+        var first = blend.ReturnToGrip(end with { LocalRotation = Yaw(150) }, snapshot, 1);
+        Assert(blend.GripSamples == 1 && Near(first.LocalPosition.X, 1) && Near(first.LocalPosition.Z, 3) &&
+            Degrees(first.LocalRotation, Quat.Identity) < 0.1f, "Dodge starts from the snapshot without stale grip offsets");
+        var a = blend.ReturnToGrip(end with { LocalRotation = Yaw(170) }, snapshot, 0.583f);
+        var b = blend.ReturnToGrip(end with { LocalRotation = Yaw(190) }, snapshot, 0.259f);
+        Assert(Degrees(a.LocalRotation,b.LocalRotation) < 75 && Near(b.LocalScale.Z, 0.8705f),
+            "Quick release stays on one arc when the hand passes 180 degrees and unfolds to normal size");
+        var socketEnd = end with { LocalRotation = Yaw(220), LocalPosition = new Vec3(2,1,0) };
+        var restored = blend.ReturnToGrip(socketEnd, snapshot, 0);
+        Assert(restored.LocalPosition == socketEnd.LocalPosition && restored.LocalScale == Vec3.One &&
+            Degrees(restored.LocalRotation, socketEnd.LocalRotation) < 0.1f, "No residual grip translation, rotation or scale");
+        blend.BeginRelease(socketEnd, 1, JadePoseBlend.GripRelease);
+        blend.ReturnToGrip(end, end, 1);
+        Assert(blend.PeakGripDegrees < 0.1f, "First grip sample excludes accumulated motion before the final frame");
+    }
+}
+
 // The rendered pose, not frame cadence, determines the segment boundary.
 {
     var blend = new JadePoseBlend();

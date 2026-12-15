@@ -292,7 +292,8 @@ namespace NRFWJadeStaff
             Transform rootJnt,
             WeaponPose6DoF pose,
             float blendWeight,
-            long activeActionGuid = 0)
+            long activeActionGuid = 0,
+            JadePoseBlend? returningGrip = null)
         {
             if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null ||
                 !StatesByView.TryGetValue(heroWeaponViewPtr, out var state) || state == null || !state.IsAlive)
@@ -315,15 +316,25 @@ namespace NRFWJadeStaff
                 Quaternion targetLocalRot = new Quaternion(pose.LocalRotation.X, pose.LocalRotation.Y, pose.LocalRotation.Z, pose.LocalRotation.W);
 
                 Transform? restRef = state.RestParent ?? state.HandRoot;
-                if (blendWeight < 0.999f && restRef != null)
+                if ((returningGrip != null || blendWeight < 0.999f) && restRef != null)
                 {
                     Vector3 restLocalPos = rootJnt.InverseTransformPoint(restRef.TransformPoint(state.RestLocalPosition));
                     Quaternion restLocalRot = Quaternion.Inverse(rootJnt.rotation) * (restRef.rotation * state.RestLocalRotation);
                     float w = Mathf.Clamp01(blendWeight);
-                    targetLocalPos = Vector3.Lerp(restLocalPos, targetLocalPos, w);
-                    targetLocalRot = Quaternion.Slerp(restLocalRot, targetLocalRot, w);
-                    // A cancel during retraction must also fade the displayed length back to rest.
-                    pose = pose with { LocalScale = Vec3.Lerp(Vec3.One, pose.LocalScale, w) };
+                    if (returningGrip != null)
+                    {
+                        var socket = new WeaponPose6DoF(new Vec3(restLocalPos.x, restLocalPos.y, restLocalPos.z),
+                            new Quat(restLocalRot.x, restLocalRot.y, restLocalRot.z, restLocalRot.w), Vec3.One, true);
+                        pose = returningGrip.ReturnToGrip(socket, pose, w);
+                        targetLocalPos = new Vector3(pose.LocalPosition.X, pose.LocalPosition.Y, pose.LocalPosition.Z);
+                        targetLocalRot = new Quaternion(pose.LocalRotation.X, pose.LocalRotation.Y, pose.LocalRotation.Z, pose.LocalRotation.W);
+                    }
+                    else
+                    {
+                        targetLocalPos = Vector3.Lerp(restLocalPos, targetLocalPos, w);
+                        targetLocalRot = Quaternion.Slerp(restLocalRot, targetLocalRot, w);
+                        pose = pose with { LocalScale = Vec3.Lerp(Vec3.One, pose.LocalScale, w) };
+                    }
                 }
 
                 staffTf.localRotation = targetLocalRot;

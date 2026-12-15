@@ -276,6 +276,10 @@ internal static class StudioComboTests
         }
 
         var interrupted = new JadePoseBlend();
+        check(!JadePoseBlend.InGripRecovery(clips[2], 60f/60) &&
+            JadePoseBlend.InGripRecovery(clips[2], 117f/60) && JadePoseBlend.InGripRecovery(clips[3], 61f/60) &&
+            !JadePoseBlend.InGripRecovery(clips[1], clips[1].DurationSeconds),
+            "Only late Spin and Kicks returns use the longer wrist handoff");
         float spinTime = 97f / 60;
         interrupted.BeginRelease(WeaponPose6DoF.Hidden, 1, JadePoseBlend.IdleRelease);
         interrupted.AdvanceRelease(1f / 60, clips[2], ref spinTime);

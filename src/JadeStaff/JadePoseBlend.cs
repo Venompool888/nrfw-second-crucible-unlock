@@ -1,5 +1,7 @@
 #nullable enable
 using System;
+using Q = System.Numerics.Quaternion;
+using V = System.Numerics.Vector3;
 
 namespace NRFWJadeStaff
 {
@@ -149,6 +151,7 @@ namespace NRFWJadeStaff
         private const float Handoff = 5f / 60f;
         internal const float ActionCancelRelease = 0.075f;
         internal const float IdleRelease = 0.16f;
+        internal const float GripRelease = 0.30f;
         internal const float NaturalBlendOutSeconds = 0.18f;
         private int _tick;
         private float _previous, _current;
@@ -156,6 +159,11 @@ namespace NRFWJadeStaff
         private float _releaseTime;
         private float _releaseStartWeight = 1f;
         private float _releaseDuration = ActionCancelRelease;
+        private WeaponPose6DoF? _gripOffset;
+        private Quat _lastGripRotation;
+        private float _minGripDot;
+        internal int GripSamples { get; private set; }
+        internal float PeakGripDegrees => MathF.Acos(Math.Clamp(_minGripDot, 0, 1)) * (360f / MathF.PI);
         private float _resumeSeconds;
         private JadeMotionClip? _followThrough;
         private float _followFrom;
@@ -166,6 +174,11 @@ namespace NRFWJadeStaff
         internal static bool FinishBeforeFade(JadeActionTimingSpec? spec) =>
             spec?.Studio is { UseComboCadence: true } &&
             spec.ActionGuid is JadeStaffPolicy.ActionJadeB2124Guid or JadeStaffPolicy.ActionJadeB2124KicksGuid;
+
+        // Allow two frames of interpolation at the recovery boundary.
+        internal static bool InGripRecovery(JadeMotionClip? clip, float seconds) =>
+            clip?.StudioTiming is { } spec && FinishBeforeFade(spec) &&
+            seconds * clip.FrameRate >= spec.NextAttackStartFrame - 2;
 
         internal static float ComputeBlendOutSeconds(JadeActionTimingSpec? spec, float clipDurationSeconds, float frameRate)
         {
@@ -187,6 +200,9 @@ namespace NRFWJadeStaff
             _releaseTime = 0;
             _releaseStartWeight = 1f;
             _releaseDuration = ActionCancelRelease;
+            _gripOffset = null;
+            GripSamples = 0;
+            _minGripDot = 1f;
         }
 
         internal void BeginRelease(WeaponPose6DoF source, float startWeight, float duration)
@@ -195,6 +211,36 @@ namespace NRFWJadeStaff
             Releasing = true;
             _releaseStartWeight = float.IsFinite(startWeight) ? Math.Clamp(startWeight, 0f, 1f) : 0f;
             _releaseDuration = float.IsFinite(duration) && duration > 1e-4f ? duration : ActionCancelRelease;
+        }
+
+        // The wrist is itself blending back to locomotion. Fade one fixed
+        // hand-relative offset, not a fresh shortest arc from the moving socket
+        // to the final root-space pose (which flips when the wrist passes 180°).
+        internal WeaponPose6DoF ReturnToGrip(WeaponPose6DoF socket, WeaponPose6DoF end, float weight)
+        {
+            static Q Rotation(Quat q) => new(q.X, q.Y, q.Z, q.W);
+            static Quat ToQuat(Q q) => new(q.X, q.Y, q.Z, q.W);
+            static V Position(Vec3 v) => new(v.X, v.Y, v.Z);
+            static Vec3 ToVec(V v) => new(v.X, v.Y, v.Z);
+            var hand = Rotation(socket.LocalRotation);
+            if (_gripOffset == null)
+            {
+                var inverse = Q.Inverse(hand);
+                _gripOffset = new WeaponPose6DoF(
+                    ToVec(V.Transform(Position(end.LocalPosition) - Position(socket.LocalPosition), inverse)),
+                    ToQuat(inverse * Rotation(end.LocalRotation)).Normalized(), end.LocalScale, true);
+            }
+            var offset = _gripOffset.Value;
+            float w = Math.Clamp(weight, 0, 1);
+            var rotation = ToQuat(hand * Rotation(Quat.Slerp(Quat.Identity, offset.LocalRotation, w))).Normalized();
+            if (GripSamples > 0)
+                _minGripDot = MathF.Min(_minGripDot, MathF.Abs(Dot(_lastGripRotation, rotation)));
+            _lastGripRotation = rotation;
+            GripSamples++;
+            return new WeaponPose6DoF(
+                ToVec(Position(socket.LocalPosition) + V.Transform(Position(offset.LocalPosition) * w, hand)),
+                rotation,
+                Vec3.Lerp(socket.LocalScale, offset.LocalScale, w), true);
         }
 
         // B2 starts from neutral. Let B1 keep retracting while B2 reaches a
@@ -338,11 +384,9 @@ namespace NRFWJadeStaff
             if (clip != null)
             {
                 float step = float.IsFinite(delta) && delta > 0f ? MathF.Min(delta, 0.05f) : 0f;
-                var spec = clip.StudioTiming;
-                // Allow two frames of render interpolation at the recovery boundary.
                 // Once a normal fade has begun, never ramp its weight back up.
-                bool finishing = _releaseTime == 0f && FinishBeforeFade(spec) && seconds < clip.DurationSeconds &&
-                    seconds * clip.FrameRate >= spec!.NextAttackStartFrame - 2 && float.IsFinite(delta) && delta >= 0f;
+                bool finishing = _releaseTime == 0f && InGripRecovery(clip, seconds) && seconds < clip.DurationSeconds &&
+                    float.IsFinite(delta) && delta >= 0f;
                 seconds = MathF.Min(clip.DurationSeconds, seconds + step);
                 if (finishing) return _releaseStartWeight; // display the final sample before starting the fade
             }
