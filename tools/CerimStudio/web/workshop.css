@@ -186,6 +186,10 @@ header .primary {font-size:13px;padding:8px 14px}
 .workshop .tip {left:14px;right:14px;bottom:13px;color:#dbe4e8;opacity:1;gap:9px}
 .tip b {font-weight:550;color:var(--jade);background:#10211ede;padding:4px 8px;border-radius:5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:60%}
 .tip .gearLabel {margin-left:auto;color:var(--jade);background:#10211ede;padding:4px 8px;border-radius:5px;max-width:40%}
+.view:has(.canvas canvas[data-grip="right"]) .gearLabel::after {content:" · 右手"}
+.view:has(.canvas canvas[data-grip="left"]) .gearLabel::after {content:" · 左手"}
+.view:has(.canvas canvas[data-grip="both"]) .gearLabel::after {content:" · 双手"}
+.view:has(.canvas canvas[data-grip="free"]) .gearLabel::after {content:" · 脱手"}
 .tip span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-shadow:0 1px 5px #000}
 .message,.loading,.rec,.waiting {z-index:4}
 .waiting {position:absolute;right:14px;bottom:14px;padding:6px 9px;border-radius:5px;background:#171c20e8;gap:6px;font-size:12px}

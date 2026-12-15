@@ -26,6 +26,7 @@ import { WorkshopPanel } from './WorkshopPanel.tsx';
 import { autoLoadout, extendPreview, outdatedPreview } from './loadout.ts';
 import { commandList, motionKey, motionTitle, remember, slotMotion, stored } from './library.ts';
 import { bakeMotion, initialTiming, type Timing } from './timing.ts';
+import { makeGripSpan } from './grip.ts';
 import { composeKombo, describeMove, expandSlot, type LoadedMove } from './kombo.ts';
 import './style.css';
 import './workshop.css';
@@ -434,6 +435,7 @@ function App() {
       secondary: showWeapon ? secondaryWep : undefined,
       models, attachmentBones:catalog?.attachmentBones,
       weaponTracks: take?.mk11?.weaponTracks,
+      grips: take?.mk11?.grips,
     };
     refStage?.setWeaponConfig(config);
     stage.setWeaponConfig({...config,
@@ -483,6 +485,7 @@ function App() {
                 secondary: segment.assignment.secondaryWeapon,
                 models, attachmentBones: catalog?.attachmentBones,
                 weaponTracks: cached.meta?.weaponTracks,
+                grips: cached.meta?.grips,
               };
               refStage?.setWeaponConfig(config);
               stage.setWeaponConfig({...config,
@@ -606,13 +609,20 @@ function App() {
       signal.throwIfAborted();
       entry=composeKombo(m,parts);
     } else {
-      const res=await fetch(m.url,{cache:'no-store',signal});
+      const [res,props]=await Promise.all([
+        fetch(m.url,{cache:'no-store',signal}),
+        m.gripUrl ? fetch(m.gripUrl,{cache:'no-store',signal}).then(r=>r.ok?r.json():undefined)
+          .catch(()=>undefined) : undefined,
+      ]);
       if (!res.ok) throw new Error('读取动作失败。'+m.sourceAnim);
       const text=await res.text();
       signal.throwIfAborted();
       const meta=(JSON.parse(text) as {mk11?:Mk11MotionMeta}).mk11;
       if (!meta || meta.char!==code) throw Error('动作来源与当前角色不符');
       entry={clip:readClip(text,stage.rest,m.name),meta};
+      if(props && Object.keys(props).length) {
+        meta.grips=[makeGripSpan(m.name,props,entry.clip.duration)];
+      }
     }
     // Keep a whole combo resident, evicting older previews first.
     cache.set(m.url,entry);
@@ -1020,6 +1030,7 @@ function App() {
               setSecondaryWep(secondary);
             }}
             setPrimary={setPrimaryWep} setSecondary={setSecondaryWep} tracks={Object.keys(take.mk11?.weaponTracks ?? {})}
+            grips={take.mk11?.grips}
             duration={duration} travel={activeChain?chainClipRef.current?.meta?.rootDisplacementZ:take.mk11?.rootDisplacementZ}
             blueprint={blueprint} loadSlot={id=>{
               setActiveSlot(id);

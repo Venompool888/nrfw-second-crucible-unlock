@@ -7,6 +7,8 @@ import { readClip } from '../web/clips.ts';
 import { Object3D, Quaternion, Vector3 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { commandList } from '../web/library.ts';
+import { makeGripSpan } from '../web/grip.ts';
+import { probes, checkContact, checkMounts } from './checkGrips.mjs';
 import { autoLoadout } from '../web/loadout.ts';
 import { composeKombo, spliceClips, linkedReference } from '../web/kombo.ts';
 
@@ -28,6 +30,9 @@ let clips = 0,
   parts = 0,
   aliases = 0;
 const missing = [];
+let fittedClips = 0,
+  fittedProps = 0,
+  mounts = 0;
 const joins = new Map([
   ['kan_attack4towards_3', [0, 'BackKick_3', 26]],
   ['mil_attack2towards_3', [1, 'BackPunch_3_2ndFrontKick', 19]],
@@ -59,10 +64,28 @@ for (const { code } of roster) {
   commands += cat.moves.length;
   aliases += cat.moves.length - new Set(cat.moves.map((m) => m.id)).size;
   const samples = new Map();
+  if (code === 'JAD')
+    assert(
+      cat.motions.some((m) => m.name === 'Spinning_Bo_Miss' && m.gripUrl),
+      'staff spin must carry contact data',
+    );
   for (const m of cat.motions) {
     const data = m.archive ? await routes.get(m.url).render() : read('work/runtime' + m.url);
     assert.equal(data.mk11.char, code);
     const anim = readClip(JSON.stringify(data), rig);
+    if (m.gripUrl) {
+      const props = await routes.get(m.gripUrl).render();
+      for (const values of Object.values(props)) {
+        assert(values.length >= 10 && values.length % 10 === 0 && values.every(Number.isFinite), m.name);
+        fittedProps++;
+      }
+      if (Object.keys(props).length) fittedClips++;
+      data.mk11.grips = [makeGripSpan(m.name, props, anim.duration)];
+      if (code === 'JAD' && m.name === 'Spinning_Bo_Miss') {
+        const { primary } = autoLoadout(cat, m, data.mk11, anim.duration);
+        assert.match(primary.mode, /^grip/, 'staff spin must use measured contact');
+      }
+    }
     samples.set(m.id, { clip: anim, meta: data.mk11 });
     assert.equal(anim.tracks.length, 22);
     assert(data.mk11.rootMotion.positions.every(Number.isFinite));
@@ -87,8 +110,11 @@ for (const { code } of roster) {
   );
   const refs = new Map(glb.animations.map((a) => [a.name.toLowerCase(), a]));
   const body = readFileSync(routes.get(cat.reference.bodyUrl).file);
+  const bodyNodes = JSON.parse(body.subarray(20, 20 + body.readUInt32LE(12))).nodes;
+  const playerNodes = read('work/bindings.json').bones;
+  mounts += await checkMounts(cat, routes, bodyNodes, playerNodes);
   const bind = new Map(
-    JSON.parse(body.subarray(20, 20 + body.readUInt32LE(12))).nodes.map((n) => [
+    bodyNodes.map((n) => [
       n.name,
       {
         quaternion: new Quaternion().fromArray(n.rotation ?? [0, 0, 0, 1]),
@@ -96,6 +122,12 @@ for (const { code } of roster) {
       },
     ]),
   );
+  if (probes[code]) {
+    const move = cat.motions.find((m) => m.name === probes[code][0]);
+    const { clip, meta } = samples.get(move.id);
+    checkContact(cat, move, meta, clip, playerNodes, false);
+    checkContact(cat, move, meta, refs.get(move.name.toLowerCase()), bodyNodes, true);
+  }
   for (const m of commandList(cat)) {
     if (m.missingPart) continue;
     const { primary, secondary } = autoLoadout(cat, m, samples.get(m.parts?.at(-1)?.id ?? m.id).meta, m.duration);
@@ -131,6 +163,15 @@ for (const { code } of roster) {
       assert.equal(seq[1].blendFrames, 0, id);
       assert(!meta.sequenceNote, id);
       joins.delete(id);
+    }
+    if (raw.some((part) => part.meta.grips)) {
+      assert.equal(meta.grips.length, seq.length, id);
+      for (const [i, span] of meta.grips.entries()) {
+        assert.equal(span.start, seq[i].startFrame / 60);
+        assert.equal(span.end, seq[i].endFrame / 60);
+        assert.equal(span.duration, raw[i].clip.duration);
+        assert.equal(span.retain, raw[i].meta.grips?.[0]?.retain);
+      }
     }
     assert.equal(seq.length, m.parts.length);
     assert.equal(seq[0].startFrame, 0);
@@ -179,6 +220,7 @@ for (const { code } of roster) {
   }
   console.log('PASS', code, cat.moves.length, 'commands,', cat.motions.length, 'clips');
 }
+console.log('PASS · relative contacts', { fittedClips, fittedProps, mounts });
 console.log('Unplayable commands', missing);
 assert.deepEqual(missing, ['kit_attack2towards_2_2']);
 assert.equal(joins.size, 0);

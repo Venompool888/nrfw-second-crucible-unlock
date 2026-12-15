@@ -22,8 +22,37 @@ export function previewLinks(base) {
     const rows = read(join(base, manifest));
     if (rows.format !== 1 || !mk11GameDir) return {};
     const pending = new Map();
+    // Resolve only the actor selected in the local manifest. Each HTTP
+    // route is bound to one known motion, never a caller-supplied path.
+    const actors = new Map();
     return {
       rows: rows.characters,
+      gripReader(code) {
+        if (
+          !/^[A-Z0-9]{3}$/.test(code) ||
+          rows.characters?.[code]?.code !== code ||
+          !existsSync(helper(base)) ||
+          !existsSync(join(mk11GameDir, 'Asset', 'CHAR_' + code + '_ScriptAssets.xxx'))
+        )
+          return;
+        return async (key) => {
+          if (!actors.has(code)) {
+            const task = run(
+              dotnet(base),
+              [helper(base), '--preview-grips', '--char', code, '--mk11-game-dir', mk11GameDir],
+              { cwd: base, timeout: 20000, windowsHide: true, maxBuffer: 32 * 1024 * 1024 },
+            )
+              .then(({ stdout }) => JSON.parse(stdout))
+              .catch(() => {
+                if (actors.get(code) === task) actors.delete(code);
+                return {};
+              });
+            actors.set(code, task);
+            if (actors.size > 3) actors.delete(actors.keys().next().value);
+          }
+          return (await actors.get(code))[key] ?? {};
+        };
+      },
       local(code, name) {
         if (
           !known[code]?.includes(name) ||

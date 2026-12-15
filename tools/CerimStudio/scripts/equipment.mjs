@@ -40,6 +40,14 @@ const loadouts = {
   RAM: ['b:Knife', 'c:Bow', 'M60_A:M60'],
 };
 
+// Usable handle intervals in the local model's Z coordinates, excluding
+// caps and wide ends. Other props use their own grab_location socket.
+const shafts = {
+  JAD: { gear_c: [-0.95, 0.95] },
+  RAI: { gear_b: [-0.94, 0.94] },
+  SHA: { gear_a: [-0.21, 0.71] },
+  SIN: { gear_c: [-0.9, 0.75] },
+};
 const triple = (v, def = [0, 0, 0]) => (v?.length === 3 && v.every(Number.isFinite) ? v : def);
 const grip = (p) => ({ pos: triple(p.offset), rotation: triple(p.rotation), scale: triple(p.scale, [1, 1, 1]) });
 
@@ -73,6 +81,7 @@ export function rosterGear(person, asset, pack = []) {
       url,
       slot,
       rank,
+      shaft: shafts[code]?.[slot],
       match,
       hand,
       paired,

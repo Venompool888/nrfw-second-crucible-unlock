@@ -11,6 +11,7 @@ import {
   type WeaponBlueprint,
   type WeaponSlotId,
 } from './weapon.ts';
+import type { GripSpan } from './grip.ts';
 import { mountMode } from './loadout.ts';
 import { category, motionTitle, slotMotion } from './library.ts';
 import { Inputs } from './MotionLibrary.tsx';
@@ -20,10 +21,11 @@ type AttachmentProps = {
   value: WeaponAttachment;
   change: (next: WeaponAttachment) => void;
   tracks: string[];
+  grips?: GripSpan[];
   duration: number;
   primary: boolean;
 };
-function Attachment({ catalog, value: a, change, tracks, duration, primary }: AttachmentProps) {
+function Attachment({ catalog, value: a, change, tracks, grips, duration, primary }: AttachmentProps) {
   const label = primary ? '主武器' : '副武器';
   const mount = catalog.weapons.find(w=>w.id===a.gearId)?.mount;
   const patch = (changes: Partial<WeaponAttachment>) => change({ ...a, ...changes });
@@ -42,7 +44,7 @@ function Attachment({ catalog, value: a, change, tracks, duration, primary }: At
           const gear = catalog.weapons.find((w) => w.id === e.target.value);
           patch({
             gearId: gear?.id || '',
-            mode: gear ? mountMode(gear,!primary || gear.hand==='left') : 'hidden',
+            mode: gear ? mountMode(gear, !primary || gear.hand==='left', grips) : 'hidden',
             companionKey: undefined,
           });
         }}
@@ -71,6 +73,10 @@ function Attachment({ catalog, value: a, change, tracks, duration, primary }: At
           <option value="track6dof" disabled={!tracks.length || mount==='skin'}>
             6DoF 伴随轨
           </option>
+          {mount==='palm' && <>
+            <option value="gripRight">随招握持 · 右手优先</option>
+            <option value="gripLeft">随招握持 · 左手优先</option>
+          </>}
           <option value="rightHand" disabled={mount==='skin'}>右手挂点</option>
           <option value="leftHand" disabled={mount==='skin'}>左手挂点</option>
           <option value="hidden">隐藏</option>
@@ -153,6 +159,7 @@ type Props = {
   setPrimary: (a: WeaponAttachment) => void;
   setSecondary: (a: WeaponAttachment) => void;
   tracks: string[];
+  grips?: GripSpan[];
   duration: number;
   travel?: number;
   children: ReactNode;
@@ -176,7 +183,7 @@ export function WorkshopPanel(p: Props) {
     slot = p.activeSlot;
   const name = WEAPON_SLOTS.find((s) => s.id === slot)!.label;
   const count = Object.keys(bp.slots).length;
-  const attachment = { catalog: p.catalog, tracks: p.tracks, duration: p.duration };
+  const attachment = { catalog: p.catalog, tracks: p.tracks, grips: p.grips, duration: p.duration };
   const playback = (ids: WeaponSlotId[], title: string) => (
     <button
       className="miniBtn"

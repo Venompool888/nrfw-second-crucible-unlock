@@ -29,7 +29,7 @@ internal static class Program
         {
             if (args[0] == "--self-test")
                 return RunSelfTests();
-            if (args[0] is "--preview-index" or "--preview-link")
+            if (args[0] is "--preview-index" or "--preview-link" or "--preview-grips")
             {
                 var opt = ParseOpts(args, 1);
                 return PreviewLinks.Run(args[0], RequirePath(opt, "mk11-game-dir"),
@@ -598,6 +598,14 @@ internal static class Program
         Check(FormatMoveZh("Spear", "夺命飞镖", new[] { "B", "F", "1" }) == "夺命飞镖", "FormatMoveZh prefers explicit nameZh");
         Check(FormatMoveZh("Kombo F,4,2", null, new[] { "F", "4", "2" }) == "连段 →42", "FormatMoveZh formats Kombo inputs");
         Check(FormatMoveZh("Back Back Punch (B,2)", null, new[] { "B", "2" }) == "后重拳 (←2)", "FormatMoveZh formats normal attack");
+
+        // Both wrists, prop and actor undergo the same travel and rotation.
+        var orientation = Quaternion.CreateFromAxisAngle(Vector3.UnitY, MathF.PI / 2);
+        var origin = new Vector3(-4, 2, 3);
+        var grip = new float[10];
+        GripContacts.Store(grip, origin + Vector3.UnitX, origin - Vector3.UnitX, orientation, origin, orientation);
+        Check(grip.Take(4).SequenceEqual(new[] { 0f, 0f, 0f, 1f }), "wrist relative rotation");
+        Check(grip.Skip(4).SequenceEqual(new[] { 0f, 0f, 1f, 0f, 0f, -1f }), "palm coordinates cancel travel");
 
         Console.WriteLine($"PASS · Mk11StudioTool self-test ({passed} assertions)");
         return 0;

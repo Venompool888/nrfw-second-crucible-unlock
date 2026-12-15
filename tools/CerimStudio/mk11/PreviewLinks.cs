@@ -34,7 +34,7 @@ internal static class PreviewLinks
             if (link != null && (pkg.GetObjectName(e.OuterIndex) != "Attacks" ||
                 !(e.ObjectName == link || e.ObjectName.StartsWith(link + "_", StringComparison.Ordinal)))) continue;
             try { clips.Add(Mk11AnimDecoder.DecodeExport(pkg, e)); }
-            catch (Exception) when (mode == "--preview-index" || e.ObjectName != link) { }
+            catch (Exception) when (mode != "--preview-link" || e.ObjectName != link) { }
         }
         var pairs = Program.PairCompanionAnimations(clips.Select(c => (c.OuterName,c.Name,c.FindTrack("Hips") != null)));
         if (mode == "--preview-index")
@@ -46,15 +46,26 @@ internal static class PreviewLinks
             Console.Write(JsonSerializer.Serialize(new {code,linked,props}));
             return 0;
         }
+        if (mode == "--preview-grips")
+        {
+            Console.Write(JsonSerializer.Serialize(GripContacts.Measure(LoadBody(code), clips, pairs)));
+            return 0;
+        }
         return Preview(code, link!, clips, pairs);
+    }
+
+    private static RigHierarchy LoadBody(string code)
+    {
+        var dir = Path.Combine("web","public","assets",code,"meshes");
+        using var cfg = JsonDocument.Parse(File.ReadAllText("studio.local.json"));
+        var body = RigHierarchy.LoadFromGlb(Path.Combine(cfg.RootElement.GetProperty("mk11ArchiveDir").GetString()!,dir,code+"_SKIN_A.glb"));
+        return body;
     }
 
     private static int Preview(string code, string link, List<Mk11AnimClip> clips, Dictionary<string,List<string>> pairs)
     {
         var source = clips.Single(c=>c.Name == link && c.FindTrack("Hips") != null);
-        var dir = Path.Combine("web","public","assets",code,"meshes");
-        using var cfg = JsonDocument.Parse(File.ReadAllText("studio.local.json"));
-        var body = RigHierarchy.LoadFromGlb(Path.Combine(cfg.RootElement.GetProperty("mk11ArchiveDir").GetString()!,dir,code+"_SKIN_A.glb"));
+        var body = LoadBody(code);
         var target = RigHierarchy.LoadFromCerimBindings(Path.Combine("work","bindings.json"));
         var props = clips.Where(c=>pairs[source.FullKey].Contains(c.FullKey)).ToList();
         var pose = CerimRetargeter.RetargetForStudio("linked_"+link,code,body,target,source,props);

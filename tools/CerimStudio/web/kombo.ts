@@ -248,6 +248,15 @@ export function composeKombo(move: Mk11MotionInfo, parts: LoadedMove[]): LoadedM
       rootDisplacementZ: base.z,
       maxDisplacement,
       maxHipsLiftY: Math.max(...parts.map((p) => p.meta.maxHipsLiftY)),
+      grips: parts.some((p) => p.meta.grips)
+        ? parts.map(({ clip, meta }, i) => ({
+            start: sequence[i].startFrame / fps,
+            end: sequence[i].endFrame / fps,
+            duration: clip.duration,
+            props: meta.grips?.[0]?.props ?? {},
+            retain: meta.grips?.[0]?.retain,
+          }))
+        : undefined,
       weaponTracks: companions(parts, sequence),
       sequenceNote: note ?? (approximate ? '源片段姿势不匹配，衔接处使用短过渡' : undefined),
     },

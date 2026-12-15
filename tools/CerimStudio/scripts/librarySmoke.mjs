@@ -201,6 +201,28 @@ export async function librarySmoke(page, base, prior) {
     await wait();
     await button('挂载').click();
     assert.match(await page.getByLabel('主武器模型').inputValue(), /^JAD_GEAR_C_/);
+    if (process.env.STUDIO_SMOKE_ROSTER === '1') {
+      assert.match(await page.getByLabel('主武器驱动方式').inputValue(), /^grip/);
+      await button('暂停').click();
+      for (const frame of [35, 18, 5, 80]) {
+        await field('当前帧').fill(String(frame));
+        await field('当前帧').press('Enter');
+        await page.waitForSelector('.refCanvas canvas[data-gear^="JAD_GEAR_C_"]');
+        await page.waitForSelector('.canvas canvas[data-gear^="JAD_GEAR_C_"]');
+        const grip = frame === 18 || frame === 35 ? 'both' : 'right';
+        for (const scope of ['.canvas', '.refCanvas']) {
+          await page.waitForSelector(scope + ' canvas[data-grip="' + grip + '"]', { timeout: 5000 });
+        }
+        await page.screenshot({ path: 'work/grip-spin-' + frame + '.png' });
+      }
+      const selector = page.getByLabel('主武器模型');
+      const nextModel = await selector.locator('option[value^="JAD_GEAR_C_"]').nth(1).getAttribute('value');
+      await selector.selectOption(nextModel);
+      assert.match(await page.getByLabel('主武器驱动方式').inputValue(), /^grip/);
+      await page.getByLabel('主武器驱动方式').selectOption('leftHand');
+      await button('按招式配装').click();
+      assert.match(await page.getByLabel('主武器驱动方式').inputValue(), /^grip/);
+    }
     await assign.click();
     await page.getByRole('button', { name: /^槽位/ }).click();
     await button('播普攻连段').click();

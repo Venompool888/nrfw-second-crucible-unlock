@@ -8,6 +8,7 @@ import {
   type WeaponAttachMode,
 } from './weapon.ts';
 
+import { gripTrack } from './grip.ts';
 import { initialTiming } from './timing.ts';
 
 // Last frame and first peak of the previously generated previews. Upgrade
@@ -51,7 +52,12 @@ export function extendPreview(
   return { ...slot, ...markers, trimEnd: duration, primaryWeapon: gear.primary, secondaryWeapon: gear.secondary };
 }
 
-export function mountMode(gear: Mk11WeaponInfo, left = gear.hand === 'left'): WeaponAttachMode {
+export function mountMode(
+  gear: Mk11WeaponInfo,
+  left = gear.hand === 'left',
+  grips?: Mk11MotionMeta['grips'],
+): WeaponAttachMode {
+  if (grips?.some((span) => gripTrack(span, gear, left))) return left ? 'gripLeft' : 'gripRight';
   return gear.mount === 'skin' || gear.mount === 'head' ? 'equipped' : left ? 'leftHand' : 'rightHand';
 }
 
@@ -90,7 +96,7 @@ export function autoLoadout(
   const right = cues.some((s) => /(?:_R|Right|FanR)(?:_|$)/i.test(s));
   const paired = gear.paired || (left && right && gear.mount === 'palm');
   const side = paired ? gear.hand === 'left' : left !== right ? left : gear.hand === 'left';
-  const primary = defaultAttachment(gear.id, mountMode(gear, side), duration);
+  const primary = defaultAttachment(gear.id, mountMode(gear, side, meta.grips), duration);
   // A partial or unrelated track must not make the attachment disappear
   // during a different section of the string.
   const key = keys.find((k) => {
@@ -104,7 +110,7 @@ export function autoLoadout(
     }
     return covered >= duration - 1e-4;
   });
-  if (key && !paired && gear.mount === 'palm') {
+  if (key && !paired && gear.mount === 'palm' && !primary.mode.startsWith('grip')) {
     primary.mode = 'track6dof';
     primary.companionKey = key;
   }
@@ -114,6 +120,6 @@ export function autoLoadout(
       : paired
         ? gear
         : undefined;
-  const secondary = second ? defaultAttachment(second.id, mountMode(second, !side), duration) : none();
+  const secondary = second ? defaultAttachment(second.id, mountMode(second, !side, meta.grips), duration) : none();
   return { primary, secondary };
 }

@@ -190,9 +190,18 @@ export function openArchive(base) {
       const props = new Map();
       for (const [key, names] of Object.entries(row?.props ?? {})) {
         const name = key.slice(key.indexOf('.') + 1);
-        if (!props.has(name) || key.startsWith('Attacks.')) props.set(name, names);
+        if (!props.has(name) || key.startsWith('Attacks.')) props.set(name, { key, names });
       }
-      for (const m of motions) m.companions = props.get(m.name);
+      const readGrips = links.gripReader?.(code);
+      for (const [i, m] of motions.entries()) {
+        const prop = props.get(m.name);
+        if (!prop) continue;
+        const key = row.props[m.sourceAnim] ? m.sourceAnim : prop.key;
+        m.companions = row.props[key];
+        if (!readGrips) continue;
+        m.gripUrl = url + 'grips/' + i + '.json';
+        routes.set(m.gripUrl, { render: () => readGrips(key) });
+      }
       // Several commands can legitimately share a clip. Keep every command,
       // without duplicating the underlying animation or its editable slot ID.
       const moves = [];

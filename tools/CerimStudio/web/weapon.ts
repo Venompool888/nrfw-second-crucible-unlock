@@ -3,6 +3,7 @@ import {
 } from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { clone as cloneSkeleton } from 'three/examples/jsm/utils/SkeletonUtils.js';
+import { fingerPose, fitRestGrip, gripSolver, gripTrack, palmCenters, type GripSpan } from './grip.ts';
 import { bindWearable } from './wearable.ts';
 import { joints, type Correction } from './clips.ts';
 
@@ -27,7 +28,7 @@ export const WEAPON_SLOTS: { id: WeaponSlotId; label: string; group: string }[] 
   { id: 'rune4', label: '符文 4', group: '符文' },
 ];
 
-export type WeaponAttachMode = 'track6dof' | 'rightHand' | 'leftHand' | 'equipped' | 'hidden';
+export type WeaponAttachMode = 'gripRight' | 'gripLeft' | 'track6dof' | 'rightHand' | 'leftHand' | 'equipped' | 'hidden';
 
 export type WeaponAttachment = {
   gearId: string;
@@ -76,6 +77,7 @@ type Grip = { pos: number[]; rotation: number[]; scale: number[] };
 export type AttachmentBones = Record<string, { target: string; rotation: number[] }>;
 
 export type Mk11WeaponInfo = {
+  shaft?: [number,number];
   rank?: number;
   match?: string;
   mount?: 'palm' | 'skin' | 'head';
@@ -99,6 +101,7 @@ export type Mk11MotionInfo = {
   linked?: boolean;
   missingPart?: string;
   companions?: string[];
+  gripUrl?: string;
   parts?: Mk11MotionInfo[];
   sequenceNote?: string;
   archive?: boolean;
@@ -200,6 +203,7 @@ export type KomboSegment = {
   blendFrames: number;
 };
 export type Mk11MotionMeta = {
+  grips?: GripSpan[];
   viewOffsets?: Record<string,number[]>;
   linkedViews?: Record<string,{ times:number[];offsets:Record<string,number[]> }>;
   sequence?: KomboSegment[];
@@ -364,7 +368,7 @@ export function sampleChainSegment(chain: ChainTimeline, globalTime: number): {
 }
 
 const VALID_SLOTS = new Set<string>(WEAPON_SLOTS.map(s => s.id));
-const VALID_MODES = new Set<string>(['track6dof', 'rightHand', 'leftHand', 'equipped', 'hidden']);
+const VALID_MODES = new Set<string>(['track6dof', 'gripRight', 'gripLeft', 'rightHand', 'leftHand', 'equipped', 'hidden']);
 
 export function serializeBlueprint(bp: WeaponBlueprint): string {
   return JSON.stringify(bp, null, 2);
@@ -460,6 +464,7 @@ export function sampleQuatTrack(times: number[], values: number[], t: number, ou
 }
 
 export type WeaponRigConfig = {
+  grips?: GripSpan[];
   primary?: WeaponAttachment;
   secondary?: WeaponAttachment;
   models: Map<string, Mk11WeaponInfo>;
@@ -474,11 +479,10 @@ export function createWeaponRig(actor: Object3D, reference = false) {
   const bones = new Map<string,Object3D>();
   actor.traverse(n=>{ if(n.name && !bones.has(n.name)) bones.set(n.name,n); });
   const wearables: Array<(() => void) | undefined> = [];
-  const palm = (side:'Right'|'Left')=>{
-    const mid=bones.get(reference ? side+'HandMiddle1' : 'middle'+side[0]+'1_base1_SKN');
-    return mid ? mid.position.clone().multiplyScalar(.5) : new Vector3();
-  };
-  const palms = [palm('Right'),palm('Left')];
+  const palms = palmCenters(bones, reference);
+  const poseFingers = reference ? undefined : fingerPose(bones);
+  const solveGrip = gripSolver(bones,palms,reference);
+  const rest=[0,1].map(()=>({p:new Vector3(), q:new Quaternion()}));
 
   const slotNodes = [new Group(), new Group()];
   const innerNodes = [new Group(), new Group()];
@@ -552,7 +556,7 @@ export function createWeaponRig(actor: Object3D, reference = false) {
     const tracked=att.mode==='track6dof' && !reference;
     const skin=info.mount==='skin';
     const head=info.mount==='head' && att.mode==='equipped';
-    const left=att.mode==='leftHand' || (att.mode==='track6dof' && info.hand==='left');
+    const left=att.mode==='leftHand' || att.mode==='gripLeft' || (att.mode==='track6dof' && info.hand==='left');
     const other=left !== (info.hand==='left');
     const url=(other && info.offhandUrl) || info.url;
     const bone=head?'Head':left?'LeftHand':'RightHand';
@@ -565,15 +569,27 @@ export function createWeaponRig(actor: Object3D, reference = false) {
     outer.position.set(0,0,0);
     outer.quaternion.identity();
     outer.scale.setScalar(1);
-    const grip=other ? info.left : info.right;
-    if(!skin && !tracked && grip) {
-      if(!reference && mapping) outer.quaternion.fromArray(mapping.rotation);
-      outer.position.fromArray(grip.pos).applyQuaternion(outer.quaternion);
-      if(!head) outer.position.add(palms[+left]);
-      outer.quaternion.multiply(new Quaternion().setFromEuler(new Euler(...grip.rotation)));
+    const separate = other && !!info.offhandUrl;
+    const grip = separate ? info.left : info.right;
+    if (!skin && !tracked && !head) outer.position.copy(palms[+left]);
+    if (!skin && !tracked && grip) {
+      if (!reference && mapping) outer.quaternion.fromArray(mapping.rotation);
+      // The catalog display offset is already accounted for by the palm
+      // and grab_location. Keep non-hand offsets such as headwear.
+      if (info.mount !== 'palm') {
+        outer.position.add(new Vector3().fromArray(grip.pos).applyQuaternion(outer.quaternion));
+      }
+      const local = new Quaternion().setFromEuler(new Euler(...grip.rotation));
+      if (other && !separate && !head) local.multiply(new Quaternion(1, 0, 0, 0));
+      const fitted = !reference && info.mount === 'palm'
+        ? fitRestGrip(bones, left, local, !!info.shaft) : undefined;
+      if (fitted) outer.quaternion.copy(fitted);
+      else outer.quaternion.multiply(local);
       outer.scale.fromArray(grip.scale);
     }
 
+    rest[idx].p.copy(outer.position);
+    rest[idx].q.copy(outer.quaternion);
     if(loadedUrls[idx]===url) return;
     clearSlot(idx);
     loadedUrls[idx]=url;
@@ -581,6 +597,10 @@ export function createWeaponRig(actor: Object3D, reference = false) {
     void pending.then(proto=>{
       if(disposed || loadedUrls[idx]!==url || meshCache.get(url)!==pending || inner.children.length) return;
       const model=skin ? cloneSkeleton(proto) : proto.clone(true);
+      if (info.mount==='palm') {
+        const anchor=model.getObjectByName('grab_location');
+        if(anchor) model.position.sub(anchor.getWorldPosition(new Vector3()));
+      }
       inner.add(model);
       if(skin) wearables[idx]=bindWearable(model,actor,bones,reference ? undefined : currentConfig.attachmentBones);
     }).catch(()=>{
@@ -611,6 +631,7 @@ export function createWeaponRig(actor: Object3D, reference = false) {
         [currentConfig.primary, 0],
         [currentConfig.secondary, 1],
       ];
+      let rightGrip = 0, leftGrip = 0, measured = false;
       for (const [att, idx] of pairs) {
         const outer = slotNodes[idx];
         const inner = innerNodes[idx];
@@ -644,12 +665,41 @@ export function createWeaponRig(actor: Object3D, reference = false) {
         inner.quaternion.setFromEuler(eulerTmp);
         const sc = Number.isFinite(att.scale) && att.scale > 0.05 ? att.scale : 1;
         inner.scale.setScalar(sc);
+        const gear = currentConfig.models.get(att.gearId);
+        let contacts: number[] | undefined;
+        if (att.mode === 'gripRight' || att.mode === 'gripLeft') {
+          outer.position.copy(rest[idx].p);
+          outer.quaternion.copy(rest[idx].q);
+          const span = currentConfig.grips?.find((s, i, list) => time >= s.start &&
+            (time < s.end || (i === list.length - 1 && time <= s.end + 1e-5)));
+          const values = span && gear && gripTrack(span, gear, att.mode === 'gripLeft');
+          if (span && gear && values) {
+            // Some commands use a single model twice, with distinct L/R
+            // channels even though the catalog has no dedicated offhand.
+            const paired = !!gear.paired || currentConfig.primary?.gearId === currentConfig.secondary?.gearId;
+            contacts = solveGrip(outer, gear, currentConfig.attachmentBones, span, values, time,
+              sc * outer.scale.z, paired);
+          }
+        }
+        if (contacts) {
+          measured = true;
+          rightGrip = Math.max(rightGrip, contacts[0]);
+          leftGrip = Math.max(leftGrip, contacts[1]);
+        } else if (gear?.mount === 'palm' && att.mode !== 'track6dof') {
+          if (att.mode === 'leftHand' || att.mode === 'gripLeft') leftGrip = 1;
+          else rightGrip = 1;
+        }
         wearables[idx]?.();
       }
+
+      poseFingers?.(rightGrip, leftGrip);
 
       if(canvas) {
         const gear = [currentConfig.primary,currentConfig.secondary].map((a,i)=>slotNodes[i].visible ? a?.gearId : '').filter(Boolean).join(' ');
         if(canvas.dataset.gear!==gear) canvas.dataset.gear=gear;
+        const grip = rightGrip >= 0.5 ? (leftGrip >= 0.5 ? 'both' : 'right')
+          : leftGrip >= 0.5 ? 'left' : measured ? 'free' : '';
+        if (canvas.dataset.grip !== grip) canvas.dataset.grip = grip;
       }
 
       const hw = currentConfig.hitWindow;
@@ -667,6 +717,7 @@ export function createWeaponRig(actor: Object3D, reference = false) {
     },
     dispose() {
       disposed = true;
+      poseFingers?.(0, 0);
       slotNodes.forEach((outer,i)=>{clearSlot(i); outer.removeFromParent();});
       hitHelper.removeFromParent();
       meshCache.forEach(releaseMesh);
