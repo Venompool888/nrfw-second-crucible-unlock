@@ -5,8 +5,8 @@
     <PlatformTarget>x64</PlatformTarget>
     <AssemblyName>NRFWDarakDualBoss</AssemblyName>
     <RootNamespace>DarakDualBoss</RootNamespace>
-    <Version>0.1.0</Version>
-    <InformationalVersion>0.1.0-t194.1</InformationalVersion>
+    <Version>0.1.1</Version>
+    <InformationalVersion>0.1.1</InformationalVersion>
     <LangVersion>latest</LangVersion>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>disable</Nullable>

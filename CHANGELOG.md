@@ -1,5 +1,9 @@
 # Version history
 
+## NRFW Darak Dual Boss 0.1.1 — 2026-12-15 (excavation line)
+
+- **T-194** ([PR #360](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/360), merge `d087951`): Fixed Phase-2 severed-head spawn-flight blocking in `NRFWDarakDualBoss.dll` (`0.1.1`) on the `excavation` line by preserving vanilla `darakMutantHeadCharCtrlData` (`4381682650162677348`, `CollidersMask=0x00400800`) and `CollisionShapeConfig=None` during the 296-frame `darakMutantHeadSpawnActionData` `RmCurve` flight, and promoting to the combat Cylinder collider + `darakMutantCharCtrlData` (`0xFE4BFF37`) via rollback-safe native `PhysicsComponent.Init` + `GetBroadRadius2D` + `CharacterControllerComponent.InitCachedValues` + `EntityHelper.GetEntityScale` on `[wake]`; verified by `DarakDualBossTests` (439/439), `DarakDualBossHookAudit` (20 hooks / 89 APIs / 29 offsets / 334 interop calls / 0 stubs + 3 negative guards), `ExcavationIcfAudit` (0 violations), and live `combo/excavation-20261215-3` Crucible Floor 4 playtest (`26-12-15_19-47-16.log`: `distFromSpawn=7.98m`, `distFromMutant=6.49m`, `physicsPromoted=True`, `colliderType=3`, `collidersMask=0xFE4BFF37`, `ccRadius=0.863m`, 0 errors).
+
 ## NRFW Winged Mother 0.1.0 — 2026-12-15 (excavation line)
 
 - **T-175** ([PR #358](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/358), merge `fb2c2ad`): Added standalone offline overlay plugin `NRFWWingedMother.dll` (`0.1.0`) on the `excavation` line restoring The Winged Mother (`npcSpiderBatBoss`) boss encounter, native Bat Parasite (`npcBatParasite`) summons, and Fourth Trial Floor 1 integration:

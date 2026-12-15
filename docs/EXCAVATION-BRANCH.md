@@ -36,7 +36,7 @@
 | [T-059](tickets/T-059.md) | 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完 | `NRFWExotics.dll` | `0.1.2` | 城镇商人商店 | `ExoticsTests` / `ExoticsHookAudit` |
 | [T-060](tickets/T-060.md) | 世界导演（活动日历倍率、自定义难度、昼夜天气与模块化硬核开关） | `NRFWWorldEvents.dll` | `0.1.0-t060.1` | 配置文件 | `WorldEventsTests` / `WorldEventsHookAudit` |
 | [T-061](tickets/T-061.md) | 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem | `NRFWBountiesWillem.dll` | `0.1.0-t061.1` | 配置文件 | `BountiesWillemTests` / `BountiesWillemHookAudit` |
-| [T-183](tickets/T-183.md) | 达拉克二阶段残肢双 Boss 战还原（残肢 AI / 毒洼 / 双血条 / 狂暴） | `NRFWDarakDualBoss.dll` | `0.1.0` | 配置文件 | `DarakDualBossTests` / `DarakDualBossHookAudit` |
+| [T-183](tickets/T-183.md) | 达拉克二阶段残肢双 Boss 战还原（残肢 AI / 毒洼 / 双血条 / 狂暴） | `NRFWDarakDualBoss.dll` | `0.1.1` | 配置文件 | `DarakDualBossTests` / `DarakDualBossHookAudit` |
 | [T-175](tickets/T-175.md) | 飞翼母虫（The Winged Mother）Boss 战复原（产卵、尖啸召援、寄生蝠与落石） | `NRFWWingedMother.dll` | `0.1.0` | `F7` / `Shift+F7`（焦点/安全区门控）与配置文件 | `WingedMotherTests` / `WingedMotherHookAudit` |
 
 ---
