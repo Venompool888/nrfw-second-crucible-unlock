@@ -144,7 +144,8 @@ namespace NRFWJadeStaff
         }
     }
 
-    internal readonly record struct JadeGuardTarget(Quat Rotation, Vec3 Palm, Vec3 Support);
+    internal readonly record struct JadeGuardTarget(Quat Rotation, Vec3 Palm, Vec3 Support, Vec3? RestLever = null);
+    internal readonly record struct JadeWristPose(Vec3 Palm, Quat Rotation);
 
     internal sealed class JadePoseBlend
     {
@@ -162,10 +163,20 @@ namespace NRFWJadeStaff
         private float _releaseStartWeight = 1f;
         private float _releaseDuration = ActionCancelRelease;
         private WeaponPose6DoF? _gripOffset;
+        private float _guardWeight;
+        private Quat _guardRotation;
+        internal JadeWristPose? DisplayedWrist { get; set; }
+        private (Vec3 Hips, Quat Rotation, Quat? Mount)? _native;
+        internal bool LateChange { get; private set; }
+        internal int StaleMounts { get; private set; }
+        internal int PeakGripSample { get; private set; }
         private Quat _lastGripRotation;
         private float _minGripDot;
         internal int GripSamples { get; private set; }
         internal float PeakGripDegrees => MathF.Acos(Math.Clamp(_minGripDot, 0, 1)) * (360f / MathF.PI);
+        internal float HandoffDegrees(Quat target) => GripSamples > 0 ? Degrees(_lastGripRotation, target) : 0;
+        private static float Degrees(Quat a, Quat b) =>
+            MathF.Acos(Math.Clamp(MathF.Abs(Dot(a, b)), 0, 1)) * (360f / MathF.PI);
         private float _resumeSeconds;
         private JadeMotionClip? _followThrough;
         private float _followFrom;
@@ -214,6 +225,10 @@ namespace NRFWJadeStaff
             _releaseStartWeight = 1f;
             _releaseDuration = ActionCancelRelease;
             _gripOffset = null;
+            DisplayedWrist = null;
+            _native = null;
+            LateChange = false;
+            StaleMounts = PeakGripSample = 0;
             GripSamples = 0;
             _minGripDot = 1f;
         }
@@ -224,6 +239,61 @@ namespace NRFWJadeStaff
             Releasing = true;
             _releaseStartWeight = float.IsFinite(startWeight) ? Math.Clamp(startWeight, 0f, 1f) : 0f;
             _releaseDuration = float.IsFinite(duration) && duration > 1e-4f ? duration : ActionCancelRelease;
+        }
+
+        // Spend only the fraction of the remaining pose lost this tick. For
+        // a fixed destination this traces the original smoothstep exactly.
+        // A changed destination cannot rotate the already displayed arc.
+        internal static float ReturnFraction(float last, float current) =>
+            last > 0 ? Math.Clamp(1 - current / last, 0, 1) : 1;
+
+        internal static bool JointWasReset(Quat current, Quat written) =>
+            MathF.Abs(Dot(current, written)) < .9998f;
+
+        // When prediction briefly clears a live execution near its end,
+        // a fresh five-key crossfade can outlast the entire remaining take.
+        internal bool CanResumeSpin(JadeMotionClip clip, bool changed, float shown, float incoming) =>
+            !changed && Releasing && clip.TwoHandedRecovery &&
+            InGripRecovery(clip, shown) && InGripRecovery(clip, incoming);
+
+        // If the graph changes stance on the last couple of samples, even a
+        // relative blend has virtually no time left. Retain the current weight
+        // and stretch just the visual return, once, by at most one grip blend.
+        internal void ObserveNative(Vec3 hips, Quat rotation, Quat? mount, float lastWeight, float deltaTime)
+        {
+            if (LateChange) return;
+            var prior = _native;
+            _native = (hips, rotation, mount);
+            if (prior is not { } p) return;
+            var delta = new V(hips.X - p.Hips.X, hips.Y - p.Hips.Y, hips.Z - p.Hips.Z);
+            float step = MathF.Max(Degrees(p.Rotation, rotation),
+                p.Mount is { } a && mount is { } b ? Degrees(a, b) : 0);
+            if (delta.LengthSquared() < .01f && step < Math.Clamp(720 * deltaTime, 6, 18)) return;
+            // Smoothstep peaks at 1.5 times its mean speed. Reserve more time
+            // for a near half-turn than for an ordinary late stance change.
+            float settle = Math.Clamp(MathF.Max(step / 560, delta.Length() / 3), .10f, GripRelease);
+            if (_releaseDuration - _releaseTime >= settle) return;
+            _releaseTime = 0;
+            _releaseStartWeight = lastWeight;
+            _releaseDuration = settle;
+            LateChange = true;
+        }
+
+        // A separately updated weaponRoot may still follow the last displayed
+        // hand. Rebase only when its position agrees with that old palm and
+        // disagrees with the fresh pose from the graph.
+        internal Quat MountRotation(Quat mounted, Vec3 origin, JadeWristPose native)
+        {
+            static V Position(Vec3 v) => new(v.X, v.Y, v.Z);
+            static Q Rotation(Quat q) => new(q.X, q.Y, q.Z, q.W);
+            if (DisplayedWrist is not { } previous) return mounted;
+            float priorError = V.DistanceSquared(Position(previous.Palm), Position(origin));
+            if (priorError > .02f * .02f ||
+                V.DistanceSquared(Position(native.Palm), Position(origin)) <= priorError + .002f * .002f)
+                return mounted;
+            StaleMounts++;
+            var q = Rotation(native.Rotation) * Q.Inverse(Rotation(previous.Rotation)) * Rotation(mounted);
+            return new Quat(q.X, q.Y, q.Z, q.W).Normalized();
         }
 
         // The wrist is itself blending back to locomotion. Fade one fixed
@@ -239,6 +309,8 @@ namespace NRFWJadeStaff
             var hand = Rotation(guard?.Rotation ?? socket.LocalRotation);
             if (_gripOffset == null)
             {
+                _guardRotation = end.LocalRotation;
+                _guardWeight = 1;
                 var inverse = Q.Inverse(hand);
                 var offsetPosition = guard is { } grip
                     ? V.Transform(Position(end.LocalPosition) - Position(grip.Palm), Q.Inverse(Rotation(end.LocalRotation)))
@@ -248,10 +320,16 @@ namespace NRFWJadeStaff
             }
             var offset = _gripOffset.Value;
             float w = Math.Clamp(weight, 0, 1);
-            var rotation = ToQuat(hand * Rotation(Quat.Slerp(Quat.Identity, offset.LocalRotation, w))).Normalized();
+            Quat rotation;
             V center;
             if (guard is { } target)
             {
+                // The mount can lag behind the wrist until post-processing.
+                // Track the native rotation separately from the support-hand
+                // correction, so that correction never feeds back next tick.
+                rotation = _guardRotation = Quat.Slerp(_guardRotation, target.Rotation,
+                    ReturnFraction(_guardWeight, w));
+                _guardWeight = w;
                 // Blend lever arms in staff space. Its centre must orbit the displayed
                 // palm, even when the wrist rolls almost 180 degrees on the way back.
                 var pivot = Position(target.Palm);
@@ -265,21 +343,35 @@ namespace NRFWJadeStaff
                     var axis = V.Transform(V.UnitZ, Rotation(rotation));
                     var aim = span / length;
                     float dot = V.Dot(axis, aim);
-                    if (dot > .5f)
+                    if (dot > 0f)
                     {
-                        var swing = Q.Normalize(new Q(V.Cross(axis, aim), 1 + dot));
-                        float strength = Smooth((dot - .5f) * 3) * Smooth(10 * MathF.Min(w, 1 - w)) *
+                        var cross = V.Cross(axis, aim);
+                        var swing = Q.Normalize(new Q(cross, 1 + dot));
+                        // A moving or non-polearm left hand is only a hint.
+                        // Bound the correction itself, not just its blend weight.
+                        float limit = .22f / MathF.Max(.22f, cross.Length());
+                        float strength = limit * Smooth(2 * dot) * Smooth(6 * MathF.Min(w, 1 - w)) *
                             Smooth(5 * MathF.Min(length - .2f, 1.2f - length));
                         rotation = ToQuat(Q.Slerp(Q.Identity, swing, strength) * Rotation(rotation)).Normalized();
                     }
                 }
-                var rest = V.Transform(Position(socket.LocalPosition) - pivot, Q.Inverse(Rotation(socket.LocalRotation)));
+                var rest = target.RestLever is { } lever ? Position(lever) : V.UnitZ * JadeSpinRecovery.RestGrip;
                 center = pivot + V.Transform(V.Lerp(rest, Position(offset.LocalPosition), w), Rotation(rotation));
             }
             else
+            {
+                rotation = ToQuat(hand * Rotation(Quat.Slerp(Quat.Identity, offset.LocalRotation, w))).Normalized();
                 center = Position(socket.LocalPosition) + V.Transform(Position(offset.LocalPosition) * w, hand);
+            }
             if (GripSamples > 0)
-                _minGripDot = MathF.Min(_minGripDot, MathF.Abs(Dot(_lastGripRotation, rotation)));
+            {
+                float dot = MathF.Abs(Dot(_lastGripRotation, rotation));
+                if (dot < _minGripDot)
+                {
+                    _minGripDot = dot;
+                    PeakGripSample = GripSamples + 1;
+                }
+            }
             _lastGripRotation = rotation;
             GripSamples++;
             return new WeaponPose6DoF(ToVec(center), rotation, Vec3.Lerp(socket.LocalScale, offset.LocalScale, w), true);

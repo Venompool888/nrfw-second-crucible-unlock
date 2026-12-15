@@ -289,13 +289,26 @@ namespace NRFWJadeStaff
 
         // Sample the polearm target before WriteBody rotates the wrist. Reading it
         // only afterwards would apply the wrist turn twice during a two-hand catch.
-        internal static Quat? NativeGripRotation(IntPtr view, Transform root)
+        internal static Quat? NativeGripRotation(IntPtr view, Transform root, JadePoseBlend blend,
+            Transform? rightWrist, Transform? leftGrip)
         {
             if (!StatesByView.TryGetValue(view, out var state) || !state.IsAlive) return null;
             var parent = state.RestParent ?? state.HandRoot;
             if (parent == null) return null;
             var q = Quaternion.Inverse(root.rotation) * (parent.rotation * state.RestLocalRotation);
-            return new Quat(q.x, q.y, q.z, q.w).Normalized();
+            var mounted = new Quat(q.x, q.y, q.z, q.w).Normalized();
+            if (rightWrist == null || leftGrip == null || blend.DisplayedWrist == null) return mounted;
+            var origin = root.InverseTransformPoint(parent.position);
+            return blend.MountRotation(mounted, new Vec3(origin.x, origin.y, origin.z),
+                ReadWrist(root, rightWrist, leftGrip));
+        }
+
+        private static JadeWristPose ReadWrist(Transform root, Transform wrist, Transform leftGrip)
+        {
+            var v = leftGrip.localPosition;
+            var palm = root.InverseTransformPoint(wrist.TransformPoint(new Vector3(-v.x, -v.y, -v.z)));
+            Quaternion q = Quaternion.Inverse(root.rotation) * wrist.rotation;
+            return new JadeWristPose(new Vec3(palm.x, palm.y, palm.z), new Quat(q.x, q.y, q.z, q.w).Normalized());
         }
 
         // Called inside MoonAnimator evaluation window to drive the Bo Staff directly under root_JNT
@@ -308,7 +321,8 @@ namespace NRFWJadeStaff
             long activeActionGuid = 0,
             JadePoseBlend? returningGrip = null,
             Quat? nativeGrip = null,
-            Transform? leftGrip = null)
+            Transform? leftGrip = null,
+            Transform? rightWrist = null)
         {
             if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null ||
                 !StatesByView.TryGetValue(heroWeaponViewPtr, out var state) || state == null || !state.IsAlive)
@@ -342,10 +356,23 @@ namespace NRFWJadeStaff
                             new Quat(restLocalRot.x, restLocalRot.y, restLocalRot.z, restLocalRot.w), Vec3.One, true);
                         if (nativeGrip is { } direction)
                         {
-                            var palm = rootJnt.InverseTransformPoint(restRef.position);
-                            var support = leftGrip != null ? rootJnt.InverseTransformPoint(leftGrip.position) : palm;
+                            var origin = rootJnt.InverseTransformPoint(restRef.position);
+                            var palm = new Vec3(origin.x, origin.y, origin.z);
+                            // Use the same mirrored palm centre as the imported
+                            // recovery. weaponRoot can still be at the prior pose.
+                            if (rightWrist != null && leftGrip != null)
+                            {
+                                var displayed = ReadWrist(rootJnt, rightWrist, leftGrip);
+                                returningGrip.DisplayedWrist = displayed;
+                                palm = displayed.Palm;
+                            }
+                            var support = leftGrip != null ? rootJnt.InverseTransformPoint(leftGrip.position) : origin;
+                            var p = state.RestLocalPosition;
+                            var q = state.RestLocalRotation;
+                            var lever = System.Numerics.Vector3.Transform(new System.Numerics.Vector3(p.x, p.y, p.z),
+                                System.Numerics.Quaternion.Inverse(new System.Numerics.Quaternion(q.x, q.y, q.z, q.w)));
                             pose = returningGrip.ReturnToGrip(socket, pose, w, new JadeGuardTarget(direction,
-                                new Vec3(palm.x, palm.y, palm.z), new Vec3(support.x, support.y, support.z)));
+                                palm, new Vec3(support.x, support.y, support.z), new Vec3(lever.X, lever.Y, lever.Z)));
                         }
                         else
                             pose = returningGrip.ReturnToGrip(socket, pose, w);
