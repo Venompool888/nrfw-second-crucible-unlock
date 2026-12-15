@@ -16,7 +16,7 @@ namespace DarakDualBoss
     /// Registers 7 private DynamicAssetDB clones and InstanceDataStorageSystem entries for the
     /// Darak Phase-2 severed head (npcDarakMutantHead) without mutating shipped QDB assets:
     ///   1. Clones darakMutantHeadMovementData -> PrivateHeadMovementDataGuid (330 deg/s turning, MaxPlanarSpeed = 0).
-    ///   2. Clones darakMutantHeadData -> PrivateHeadEntityDataGuid (Cylinder collider + hurtbox + boss flags + fast MovementData).
+    ///   2. Clones darakMutantHeadData -> PrivateHeadEntityDataGuid (boss flags + hurtbox + fast MovementData; keeps vanilla spawn-flight collider &amp; CharCtrlData until [wake]).
     ///   3. Clones darakHeadPoisonPuddleData -> PrivateHeadPoisonPuddleGuid (continuous Plague DoT, 1.75m radius, polished VFX).
     ///   4. Clones spikedSludgeProjectileData -> PrivateHeadSludgeOrbGuid (100% textured linear plague spit orb, no untextured explosion/puddle).
     ///   5. Clones tentacleAoESmallData -> PrivateHeadEruptionRingGuid (100% textured 3.2m plague shockwave ring).
@@ -122,6 +122,12 @@ namespace DarakDualBoss
         {
             var rm = frame?.Context?.ResourceManager;
             return FindShippedAsset<EntityData>(rm, DarakDualBossPolicy.TentaclePopupEntityDataGuid);
+        }
+
+        internal static CharacterControllerData ResolveMutantCharCtrlData(Frame frame)
+        {
+            var rm = frame?.Context?.ResourceManager;
+            return FindShippedAsset<CharacterControllerData>(rm, DarakDualBossPolicy.DarakMutantCharCtrlDataGuid);
         }
 
         [MethodImpl(MethodImplOptions.NoInlining)]
@@ -296,8 +302,10 @@ namespace DarakDualBoss
             }
 
             // 2. Private cloned NpcEntityData for npcDarakMutantHead:
-            //    Shipped darakMutantHeadData has DamageReceiversConfigs=[], PhysicsColliderType.None,
-            //    Immovable=true, IsBoss=false, CullingBoundsExtents=(0,0,0), broken CharCtrlData, and 180 deg/s MovementData.
+            //    Shipped darakMutantHeadData has DamageReceiversConfigs=[], Immovable=true, IsBoss=false,
+            //    CullingBoundsExtents=(0,0,0), and 180 deg/s MovementData. Its shipped CollisionShapeConfig (None)
+            //    and CharacterControllerData (darakMutantHeadCharCtrlData, 0x00400800) are preserved for the
+            //    296-frame spawn flight and promoted to combat physics on [wake] in DarakDualBossRuntime.
             var headEntity = FindDynamicAsset<NpcEntityData>(verifiedFrame, DarakDualBossPolicy.PrivateHeadEntityDataGuid);
             if (headEntity == null)
             {
@@ -548,20 +556,13 @@ namespace DarakDualBoss
                 Y = FP.FromRaw(DarakDualBossPolicy.HeadCullingBoundsRaw),
                 Z = FP.FromRaw(DarakDualBossPolicy.HeadCullingBoundsRaw),
             };
-            headEntity.CharacterControllerData = new AssetRefCharacterControllerData
-            {
-                Id = new AssetGuid { Value = DarakDualBossPolicy.DarakMutantCharCtrlDataGuid },
-            };
             headEntity.MovementData = new AssetRefMovementData(
                 new AssetGuid { Value = DarakDualBossPolicy.PrivateHeadMovementDataGuid });
 
-            var colShape = donorMutantEntity.CollisionShapeConfig;
-            colShape.ColliderType = PhysicsColliderType.Cylinder;
-            colShape.Center = default;
-            colShape.Radius = FP.FromRaw(DarakDualBossPolicy.HeadColliderRadiusRaw);
-            colShape.CylinderHeight = FP.FromRaw(DarakDualBossPolicy.HeadColliderHeightRaw);
-            colShape.PlaceBottomOnGround = true;
-            headEntity.CollisionShapeConfig = colShape;
+            // T-194: Intentionally do NOT overwrite CharacterControllerData or CollisionShapeConfig here.
+            // Shipped darakMutantHeadData uses darakMutantHeadCharCtrlData (0x00400800) + PhysicsColliderType.None
+            // so darakMutantHeadSpawnActionData's +6.936m RmCurve launch (f=0..296) runs 100% identically to vanilla.
+            // DarakDualBossRuntime.EnsureHeadCombatPhysicsPromoted upgrades both on [wake] once spawn flight ends.
 
             var donorRecvs = donorMutantEntity.DamageReceiversConfigs;
             if (donorRecvs == null || donorRecvs.Length == 0 || donorRecvs[0] == null)

@@ -203,11 +203,12 @@ var requiredApis = new[]
     ("Il2CppQuantum.Engine", Q + "IAssetSerializerExtensions", "AssetToByteArray", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray`1<System.Byte>", new[] { Q + "IAssetSerializer", Q + "AssetObject" }),
     ("Il2CppQuantum.Engine", Q + "IAssetSerializerExtensions", "AssetsFromByteArray", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<Il2CppQuantum.AssetObject>", new[] { Q + "IAssetSerializer", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppStructArray`1<System.Byte>" }),
     (QAsm, Q + "AiControllerComponent", "SetAttackTarget", "Void", new[] { Q + "Frame", Q + "EntityRef" }),
+    (QAsm, Q + "PhysicsComponent", "Init", "Void", new[] { Q + "Frame", Q + "PhysicsShapeConfig&", "System.Int32", "Il2CppPhoton.Deterministic.FP", "System.Boolean", "System.Boolean" }),
+    (QAsm, Q + "PhysicsComponent", "GetBroadRadius2D", "Il2CppPhoton.Deterministic.FP", new[] { Q + "Frame" }),
+    (QAsm, Q + "CharacterControllerComponent", "InitCachedValues", "Void", new[] { Q + "CharacterControllerData" }),
+    (QAsm, Q + "EntityHelper", "GetEntityScale", "Il2CppPhoton.Deterministic.FP", new[] { Q + "EntityRef", Q + "Frame" }),
     (QAsm, Q + "CharacterData", "set_Immovable", "Void", new[] { "System.Boolean" }),
-    (QAsm, Q + "CharacterData", "set_CharacterControllerData", "Void", new[] { Q + "AssetRefCharacterControllerData" }),
     (QAsm, Q + "CharacterData", "set_CullingBoundsExtents", "Void", new[] { "Il2CppPhoton.Deterministic.FPVector3" }),
-    (QAsm, Q + "CharacterData", "get_CollisionShapeConfig", Q + "PhysicsShapeConfig", Array.Empty<string>()),
-    (QAsm, Q + "CharacterData", "set_CollisionShapeConfig", "Void", new[] { Q + "PhysicsShapeConfig" }),
     (QAsm, Q + "CharacterData", "get_DamageReceiversConfigs", "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<" + Q + "CharacterData+DamageReceiverConfig>", Array.Empty<string>()),
     (QAsm, Q + "CharacterData", "set_DamageReceiversConfigs", "Void", new[] { "Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray`1<" + Q + "CharacterData+DamageReceiverConfig>" }),
     (QAsm, Q + "NpcEntityData", "set_IsBoss", "Void", new[] { "System.Boolean" }),
@@ -320,6 +321,7 @@ var expectedEnums = new[]
     (Q + "SpawnOrientationType", "PlayerOrientation", 0),
     (Q + "AssetGuidType", "DynamicExplicit", 3),
     (Q + "PhysicsColliderType", "Cylinder", 3),
+    (Q + "PhysicsColliderType", "None", 6),
     (Q + "ViewSidePickupIntegerContentsType", "CrucibleTrace", 0),
     (Q + "DamageSchool", "Plague", 7),
     (Q + "ProjectileMode", "Linear", 1),
@@ -361,6 +363,12 @@ var expectedOffsets = new[]
     (Q + "ActionRuntime", "SpeedScalar", "Il2CppPhoton.Deterministic.FP", 0x50),
     (Q + "ActionRuntime", "Time", "Il2CppPhoton.Deterministic.FP", 0x68),
     (Q + "TransformComponent", "RawPosition", "Il2CppPhoton.Deterministic.FPVector3", 0x08),
+    (Q + "PhysicsComponent", "Layer", "System.Int32", 0x00),
+    (Q + "PhysicsComponent", "ColliderType", Q + "PhysicsColliderType", 0x04),
+    (Q + "CharacterControllerComponent", "CollidersMask", "System.Int32", 0x00),
+    (Q + "CharacterControllerComponent", "Flags", "System.Int32", 0x0C),
+    (Q + "CharacterControllerComponent", "Data", Q + "AssetRefCharacterControllerData", 0x20),
+    (Q + "CharacterControllerComponent", "Radius", "Il2CppPhoton.Deterministic.FP", 0x40),
     (Q + "RuntimeDamageBalanceData", "KickbackMulti", "Il2CppPhoton.Deterministic.FP", 0x40),
     (Q + "AssetRefCommonActionData", "Id", Q + "AssetGuid", 0x0),
     (Q + "AssetGuid", "Value", "System.Int64", 0x0),
@@ -388,7 +396,10 @@ bool callsSetAttackTarget = false;
 bool callsSetElementsCount = false;
 bool callsSettingsAccount = false;
 bool callsAccountLanguage = false;
-bool callsSetCollisionShape = false;
+bool callsPhysicsInit = false;
+bool callsGetBroadRadius2D = false;
+bool callsInitCachedValues = false;
+bool callsGetEntityScale = false;
 bool callsSetApplyDamageOnce = false;
 bool callsSetDamageRadius = false;
 bool callsSetStrikeData = false;
@@ -417,17 +428,32 @@ foreach (var mh in pr.MemberReferences)
 {
     var mref = pr.GetMemberReference(mh);
     string memberName = pr.GetString(mref.Name);
+    string parentType = mref.Parent.Kind == HandleKind.TypeReference
+        ? provider.GetTypeFromReference(pr, (TypeReferenceHandle)mref.Parent, 0)
+        : mref.Parent.Kind == HandleKind.TypeSpecification
+            ? provider.GetTypeFromSpecification(pr, null, (TypeSpecificationHandle)mref.Parent, 0)
+            : "";
     if (forbiddenWriteMembers.Contains(memberName))
         throw new Exception($"FAIL: compiled plugin references forbidden persistent-progress mutation API: {memberName}");
     if (memberName == "TryGetAiControllerComponentFromPawn")
         throw new Exception("FAIL: compiled plugin calls AiUtils.TryGetAiControllerComponentFromPawn (UIntPtr..ctor MissingMethodException in .NET 6.0.36).");
     if (memberName == "GetIntValue")
         throw new Exception("FAIL: compiled plugin calls broken private generic PlayerSettingOptions<T>.GetIntValue() instead of non-generic SettingsData.Account.Language.");
+    // T-194 negative regression guards: never overwrite spawn-time head physics on CharacterData, and never call ICF-folded PhysicsFlagsComponent.set_Enabled.
+    if (parentType == Q + "CharacterData" && memberName == "set_CollisionShapeConfig")
+        throw new Exception("FAIL: compiled plugin calls CharacterData.set_CollisionShapeConfig (breaks Darak Phase-2 head spawn flight; must defer promotion to [wake]).");
+    if (parentType == Q + "CharacterData" && memberName == "set_CharacterControllerData")
+        throw new Exception("FAIL: compiled plugin calls CharacterData.set_CharacterControllerData (breaks Darak Phase-2 head spawn flight; must defer promotion to [wake]).");
+    if (parentType == Q + "PhysicsFlagsComponent" && memberName == "set_Enabled")
+        throw new Exception("FAIL: compiled plugin calls PhysicsFlagsComponent.set_Enabled (ICF-folded with 12 methods; PhysicsComponent.Init updates flags directly).");
     if (memberName == "SetAttackTarget") callsSetAttackTarget = true;
     if (memberName == "SetElementsCount") callsSetElementsCount = true;
     if (memberName == "get_Account") callsSettingsAccount = true;
     if (memberName == "get_Language") callsAccountLanguage = true;
-    if (memberName == "set_CollisionShapeConfig") callsSetCollisionShape = true;
+    if (parentType == Q + "PhysicsComponent" && memberName == "Init") callsPhysicsInit = true;
+    if (parentType == Q + "PhysicsComponent" && memberName == "GetBroadRadius2D") callsGetBroadRadius2D = true;
+    if (parentType == Q + "CharacterControllerComponent" && memberName == "InitCachedValues") callsInitCachedValues = true;
+    if (parentType == Q + "EntityHelper" && memberName == "GetEntityScale") callsGetEntityScale = true;
     if (memberName == "set_ApplyDamageOnce") callsSetApplyDamageOnce = true;
     if (memberName == "set_DamageRadius") callsSetDamageRadius = true;
     if (memberName == "set_StrikeData") callsSetStrikeData = true;
@@ -485,8 +511,8 @@ if (!callsSetElementsCount)
     throw new Exception("FAIL: compiled plugin does not call BossStatsView.SetElementsCount (World Plague Outbreak ghost bar trim).");
 if (!callsSettingsAccount || !callsAccountLanguage)
     throw new Exception("FAIL: compiled plugin does not use non-generic SettingsData.Account.Language.");
-if (!callsSetCollisionShape)
-    throw new Exception("FAIL: compiled plugin does not configure CharacterData.CollisionShapeConfig.");
+if (!callsPhysicsInit || !callsGetBroadRadius2D || !callsInitCachedValues || !callsGetEntityScale)
+    throw new Exception("FAIL: compiled plugin missing deferred [wake] combat-physics promotion calls (PhysicsComponent.Init / GetBroadRadius2D / CharacterControllerComponent.InitCachedValues / EntityHelper.GetEntityScale).");
 if (!callsSetApplyDamageOnce || !callsSetDamageRadius || !callsSetStrikeData || !callsSetViewData)
     throw new Exception("FAIL: compiled plugin does not configure cloned ContinuousAreaDamageData (ApplyDamageOnce / DamageRadius / StrikeData / ViewData).");
 if (!callsSetOrientBypass || !callsSetOrientAccept || !callsSetForceOrient || !callsGetTreeNodes || !callsSetRootMotionStretch)
@@ -501,7 +527,7 @@ if (!callsSetRotationChangeSpeed || !callsSetOrientAnglesMul || !callsCreateSing
     throw new Exception("FAIL: compiled plugin missing MovementData.RotationChangeSpeed / non-null BalanceCurve.CreateSingleValueCurve OrientAnglesMulByDist / ActionTask.SpeedScale configuration.");
 if (!callsNullableLongCtor)
     throw new Exception("FAIL: compiled plugin must construct non-null Il2CppSystem.Nullable<long>() for InstantiationAPI.Create (passing C# default/null throws NRE in Il2CppInterop unbox).");
-Console.WriteLine("PASS: compiled plugin verifies ExcavationModeGate, deferred view/audio hooks, FrameVerified, CollisionShapeConfig, 7 private assets, non-null BalanceCurve OrientAnglesMulByDist, non-null Nullable<long> InstantiationAPI.Create, 3D Wwise SoundHost, ProjectileUtils/InstantiationAPI, zero-skating + SpeedScale, SetElementsCount, SettingsData.Account.Language, and zero WorldEvent/Quest writes.");
+Console.WriteLine("PASS: compiled plugin verifies ExcavationModeGate, deferred view/audio hooks, FrameVerified, deferred [wake] combat-physics promotion (zero spawn-time CollisionShapeConfig/CharacterControllerData overrides and zero PhysicsFlagsComponent.set_Enabled), 7 private assets, non-null BalanceCurve OrientAnglesMulByDist, non-null Nullable<long> InstantiationAPI.Create, 3D Wwise SoundHost, ProjectileUtils/InstantiationAPI, zero-skating + SpeedScale, SetElementsCount, SettingsData.Account.Language, and zero WorldEvent/Quest writes.");
 
 foreach (var h in hooks)
 {
