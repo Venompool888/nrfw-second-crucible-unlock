@@ -194,8 +194,14 @@ namespace CrucibleUnlock
             return true;
         }
 
-        internal static bool IsSimulationViewsReady(Frame frame) => CurrentViewsReady && frame != null &&
-            frame.Context.ResourceManager?.Pointer == _readyViewManager;
+        internal static bool IsSimulationViewsReady(Frame frame)
+        {
+            if (!_enabled || frame == null) return false;
+            var managerPointer = frame.Context.ResourceManager?.Pointer ?? IntPtr.Zero;
+            if (managerPointer == IntPtr.Zero) return false;
+            lock (ViewSnapshotGate)
+                return _enabled && _currentViewsReady && _readyViewManager == managerPointer;
+        }
 
         private static void BeforeResourceManagerReset()
         {
@@ -282,7 +288,7 @@ namespace CrucibleUnlock
                     return;
                 }
                 if (BoundViewContexts.TryGetValue(ctx.Pointer, out var bound) &&
-                    bound.Manager == managerPointer && !ReferenceEquals(bound.Snapshot, snapshot))
+                    (bound.Manager != managerPointer || !ReferenceEquals(bound.Snapshot, snapshot)))
                 {
                     RetireBoundViews(ctx, managerPointer);
                 }
@@ -335,14 +341,26 @@ namespace CrucibleUnlock
                     catch { current=false; }
                     current = current && Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer == ctx.Pointer &&
                         Il2CppMoon.Forsaken.Core.ResourceManager?.Pointer == managerPointer;
-                    bool changedReadyManager = _readyViewManager != managerPointer;
-                    bool changedReadySnapshot = !ReferenceEquals(_readySnapshot, snapshot);
-                    if (current)
+                    bool changedReadyManager = false, changedReadySnapshot = false;
+                    lock (ViewSnapshotGate)
                     {
-                        _readyViewManager = managerPointer;
-                        _readySnapshot = snapshot;
+                        if (!ViewSnapshots.TryGetValue(managerPointer, out var latest) || !ReferenceEquals(latest, snapshot))
+                        {
+                            _currentViewsReady = false;
+                            _readyViewManager = IntPtr.Zero;
+                            _readySnapshot = null;
+                            _lastReadyViewContext = IntPtr.Zero;
+                            return;
+                        }
+                        changedReadyManager = _readyViewManager != managerPointer;
+                        changedReadySnapshot = !ReferenceEquals(_readySnapshot, snapshot);
+                        if (current)
+                        {
+                            _readyViewManager = managerPointer;
+                            _readySnapshot = snapshot;
+                        }
+                        _currentViewsReady = current;
                     }
-                    _currentViewsReady=current;
                     if(!current) { ReportViewWait(4, "global wrapper resolution"); return; }
                     EnemyRestorationVoiceRepair.ResumeAfterViewPublication();
                     try

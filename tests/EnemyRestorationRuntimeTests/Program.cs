@@ -298,8 +298,12 @@ static class Program
             // Partial overlap (mixed Session 1 + Session 2 pointers) must still be rejected.
             var session2View0 = session2.DynamicAssetDB.Assets[reentryProfiles[0].ViewGuid];
             session2.DynamicAssetDB.Assets[reentryProfiles[0].ViewGuid] = session1View0;
-            Check(RejectsPublication(session2, storage: false), "T-195: partial overlap between Session 1 and Session 2 rejected");
+            Check(RejectsPublication(session2, storage: false), "T-195: partial view overlap between Session 1 and Session 2 rejected");
             session2.DynamicAssetDB.Assets[reentryProfiles[0].ViewGuid] = session2View0;
+            var session2Weapon1 = session2.DynamicAssetDB.Assets[reentryProfiles[1].PrivateWeaponGuid];
+            session2.DynamicAssetDB.Assets[reentryProfiles[1].PrivateWeaponGuid] = session1Weapon1;
+            Check(RejectsPublication(session2, storage: false), "T-195: partial weapon overlap between Session 1 and Session 2 rejected");
+            session2.DynamicAssetDB.Assets[reentryProfiles[1].PrivateWeaponGuid] = session2Weapon1;
 
             int retiresV = EnemyRestorationViews.Retires, retiresW = EnemyRestorationWeaponViews.Retires;
             int readyLogsBefore = TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY"));
@@ -308,7 +312,6 @@ static class Program
             Check(EnemyRestorationRuntime.CurrentViewsReady, "T-195: Session 2 becomes ready immediately");
             Check(EnemyRestorationViews.Retires == retiresV + 1 && EnemyRestorationWeaponViews.Retires == retiresW + 1,
                 "T-195: Session 2 retired Session 1 view and weapon registrations on reused resolver");
-            var session2Weapon1 = session2.DynamicAssetDB.Assets[reentryProfiles[1].PrivateWeaponGuid];
             Check(reusedCtx.m_assetByGuid[session2View0.Guid].Pointer == session2View0.Pointer &&
                 reusedCtx.m_assetByGuid[session2Weapon1.Guid].Pointer == session2Weapon1.Pointer &&
                 session2View0.Pointer != session1View0.Pointer,
