@@ -1,5 +1,12 @@
 # Version history
 
+## NRFW Darak Dual Boss 0.1.0 — 2026-12-15
+
+- **T-192** ([PR #356](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/356), merge `fa238ac`): Initial public-line release of standalone plugin `NRFWDarakDualBoss.dll` (`0.1.0`), ported from `excavation` `T-183`/`T-194` to restore the Darak Phase 2 severed-head (`npcDarakMutantHead`) dual-boss encounter across the Sewer, Crucible Floor 4, and World Plague Outbreak:
+  - Registers 7 private `DynamicExplicit` cloned assets (`0xC000543138330001..0008`, verified-frame registration with predicted-frame bridging and zero stock QDB mutation), preserves the vanilla 296-frame `RmCurve` spawn flight (`ColliderType=None`, `darakMutantHeadCharCtrlData`) before deferred `[wake]` combat-physics promotion (`PhysicsComponent.Init` / `GetBroadRadius2D` / `CharacterControllerComponent.InitCachedValues`, zero ICF-folded `PhysicsFlagsComponent.set_Enabled` calls), and enables lock-on `DamageReceiversConfigs` plus `380°/s` zero-slide turning.
+  - Restores the 9-move zero-dead-zone tactical AI, true dual-boss `IsMainBossProxy=true` progression with survivor enrage, dual Boss HUD (`MultipleHealthBarsForMultipleBossesStrategy` with deferred mount and 23 `NpcEntityData` subclass MethodTable preloads), `InfiniteDungeonDirector.GetAmountForEnemy` CrucibleTrace double-drop suppression, and 21 3D Wwise audio cues on a private child `SoundHost`.
+  - Enforces a strict public-line offline gate (`Frame.Game?.IsOffline == true`, full online co-op bypass) with cross-session `TryCleanLeapPoisonPuddleIfInjected` cleanup on `InitializeContentSystem.OnInit` and non-offline `EndOfFrame`. Verified via L1 (`DarakDualBossTests` 441/441, `DarakDualBossHookAudit` 20 hooks / 90 APIs / 29 offsets / 334 interop / 0 stubs), L2 (`verify-local.ps1` 8 plugins / 1 tool / 16 test suites / 10 PS regressions / 8 audits), read-only `ExcavationIcfAudit` (`icfHooks=16`, `interopCalls=369`, `icfViol=0`, `stubs=0`, `bannedImgui=0`, `bannedGen=0`), and independent code review (0 high / 0 medium).
+
 ## Playtest tools — 2026-12-13
 
 - **T-188** ([PR #348](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/348)) adds a local playtest queue for each line. The maintainer selects a batch and confirms installation in the desktop page. The installer checks revisions and dependencies, preserves unplayed work, runs verification, and reports the result. Developer sessions can queue requests without replacing the current build. Plugin versions are unchanged.
