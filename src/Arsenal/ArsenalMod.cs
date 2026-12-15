@@ -81,6 +81,8 @@ namespace Arsenal
                 description: "Enable Blood Bomb and Poison Bomb at Markos.").Value;
             bool enableVendorStocking = category.CreateEntry("enable_vendor_stocking", true,
                 description: "Inject enabled items into Sacrament vendor restock tables and top up existing live shelves.").Value;
+            ArsenalUpgradeCostGuard.Enabled = category.CreateEntry("upgrade_cost_guard", true,
+                description: "Clamp the upgrade-cost level of unreleased gear to its upgrade template entry count so rune/upgrade UI hovers stop the native error storm (T-126).").Value;
             string language = category.CreateEntry("text_language", "zh",
                 description: "Override text language for unnamed/placeholder runes: zh or en.").Value;
             bool useEnglish = string.Equals(language?.Trim(), "en", StringComparison.OrdinalIgnoreCase);
@@ -128,6 +130,8 @@ namespace Arsenal
                     new[] { typeof(Frame), typeof(WeaponComponent).MakePointerType(), typeof(HeroRuneData) }, nameof(AfterCompatibleByComponent), typeof(bool));
                 if (_config.EnableShieldRunes)
                     ArsenalBucklerRepair.InstallHooks(_simHarmony, Write);
+                if (ArsenalUpgradeCostGuard.Enabled)
+                    ArsenalUpgradeCostGuard.InstallHooks(_simHarmony, Write);
                 _enabled = true;
                 Write("installed " + ArsenalCatalog.Version + "; modules: shieldRunes=" + _config.EnableShieldRunes +
                       "(anyShield=" + _config.ShieldRunesAnyShield + ") plugRunes=" + _config.EnablePlugAndPlayRunes +
