@@ -49,7 +49,8 @@ $plugins = @(
     'src/WorldEvents/WorldEvents.csproj',
     'src/BountiesWillem/BountiesWillem.csproj',
     'src/DarakDualBoss/DarakDualBoss.csproj',
-    'src/JadeStaff/JadeStaff.csproj'
+    'src/JadeStaff/JadeStaff.csproj',
+    'src/WingedMother/WingedMother.csproj'
 )
 
 $modeTests = 'tests/ExcavationModeTests/ExcavationModeTests.csproj'
@@ -77,7 +78,8 @@ $tests = @(
     'tests/WorldEventsTests/WorldEventsTests.csproj',
     'tests/BountiesWillemTests/BountiesWillemTests.csproj',
     'tests/DarakDualBossTests/DarakDualBossTests.csproj',
-    'tests/JadeStaffTests/JadeStaffTests.csproj'
+    'tests/JadeStaffTests/JadeStaffTests.csproj',
+    'tests/WingedMotherTests/WingedMotherTests.csproj'
 )
 
 $audits = @(
@@ -98,7 +100,8 @@ $audits = @(
     @{ Tool = 'tools/WorldEventsHookAudit/WorldEventsHookAudit.csproj';             Dll = 'src/WorldEvents/bin/Release/NRFWWorldEvents.dll' },
     @{ Tool = 'tools/BountiesWillemHookAudit/BountiesWillemHookAudit.csproj';       Dll = 'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll' },
     @{ Tool = 'tools/DarakDualBossHookAudit/DarakDualBossHookAudit.csproj';         Dll = 'src/DarakDualBoss/bin/Release/NRFWDarakDualBoss.dll' },
-    @{ Tool = 'tools/JadeStaffHookAudit/JadeStaffHookAudit.csproj';                 Dll = 'src/JadeStaff/bin/Release/NRFWJadeStaff.dll' }
+    @{ Tool = 'tools/JadeStaffHookAudit/JadeStaffHookAudit.csproj';                 Dll = 'src/JadeStaff/bin/Release/NRFWJadeStaff.dll' },
+    @{ Tool = 'tools/WingedMotherHookAudit/WingedMotherHookAudit.csproj';           Dll = 'src/WingedMother/bin/Release/NRFWWingedMother.dll' }
 )
 
 $allPluginDlls = @(
@@ -122,7 +125,8 @@ $allPluginDlls = @(
     'src/WorldEvents/bin/Release/NRFWWorldEvents.dll',
     'src/BountiesWillem/bin/Release/NRFWBountiesWillem.dll',
     'src/DarakDualBoss/bin/Release/NRFWDarakDualBoss.dll',
-    'src/JadeStaff/bin/Release/NRFWJadeStaff.dll'
+    'src/JadeStaff/bin/Release/NRFWJadeStaff.dll',
+    'src/WingedMother/bin/Release/NRFWWingedMother.dll'
 )
 
 Write-Host "=== [1/4] Building all $($plugins.Count) plugins (Release) ==="

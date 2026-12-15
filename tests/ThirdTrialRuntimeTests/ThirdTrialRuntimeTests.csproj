@@ -4,6 +4,8 @@
   <ItemGroup>
     <Compile Include="../../src/CrucibleUnlock/FourthTrialRuntime.cs" Link="FourthTrialRuntime.cs" />
     <Compile Include="../../src/CrucibleUnlock/FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialOpeningConfig.cs" Link="FourthTrialOpeningConfig.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialBossApi.cs" Link="FourthTrialBossApi.cs" />
     <Compile Include="../../src/CrucibleUnlock/TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />
     <Compile Include="../../src/CrucibleUnlock/FourthKeepersPolicy.cs" Link="FourthKeepersPolicy.cs" />
     <Compile Include="../../src/CrucibleUnlock/BossRoomEncounterPolicy.cs" Link="BossRoomEncounterPolicy.cs" />

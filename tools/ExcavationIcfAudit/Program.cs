@@ -284,7 +284,7 @@ foreach (string dllPath in pluginDlls)
     var pr = ppe.GetMetadataReader();
 
     // --- Gate 1: Extract Harmony/NativeHook targets and enforce ICF RVA uniqueness ---
-    var extractedHooks = ExtractHookTargets(ppe, pr, p, knownGeneratedTypes);
+    var extractedHooks = ExtractHookTargets(ppe, pr, p, knownGeneratedTypes, typeMethods);
     var icfViolations = new List<string>();
     var icfAllowNotes = new List<string>();
     int icfChecked = 0;
@@ -527,7 +527,12 @@ static string NormalizeTypeName(string s)
     return s.Replace('/', '+').Trim();
 }
 
-static List<HookTargetRef> ExtractHookTargets(PEReader pe, MetadataReader r, Names p, HashSet<string> knownTypes)
+static List<HookTargetRef> ExtractHookTargets(
+    PEReader pe,
+    MetadataReader r,
+    Names p,
+    HashSet<string> knownTypes,
+    Dictionary<(string TypeName, string MethodName), List<GeneratedMethodEntry>> typeMethods)
 {
     var results = new List<HookTargetRef>();
     var seen = new HashSet<string>(StringComparer.Ordinal);
@@ -593,13 +598,57 @@ static List<HookTargetRef> ExtractHookTargets(PEReader pe, MetadataReader r, Nam
             var recentTypes = new List<(int Idx, string TypeName)>();
             var recentStrings = new List<(int Idx, string Value)>();
             bool inTypeArray = false;
+            int expectedArrayLen = -1;
+            int arrayStelemCount = 0;
             var currentArgTypes = new List<string>();
             var lastCompletedArgTypes = (string[])null;
             int lastArgArrayIdx = -100;
+            int opSeq = 0;
 
             for (int i = 0; i < ops.Count; ++i)
             {
                 var op = ops[i];
+                if (op.Opcode == 0x20) // normalized ldc.i4*
+                {
+                    continue;
+                }
+                if (op.Opcode == 0xA2) // stelem.ref
+                {
+                    if (inTypeArray)
+                    {
+                        arrayStelemCount++;
+                        if (expectedArrayLen > 0 && arrayStelemCount >= expectedArrayLen)
+                        {
+                            lastCompletedArgTypes = currentArgTypes.ToArray();
+                            lastArgArrayIdx = opSeq;
+                            inTypeArray = false;
+                            expectedArrayLen = -1;
+                            arrayStelemCount = 0;
+                            currentArgTypes.Clear();
+                        }
+                    }
+                    continue;
+                }
+
+                if (op.Opcode == 0x7E) // ldsfld (only track System.Type.EmptyTypes without shifting opSeq for unrelated fields)
+                {
+                    string fieldDecl = ResolveCalleeName(r, p, op.Token, out string fieldName);
+                    if (fieldDecl == "System.Type" && fieldName == "EmptyTypes")
+                    {
+                        lastCompletedArgTypes = Array.Empty<string>();
+                        lastArgArrayIdx = opSeq;
+                        if (inTypeArray)
+                        {
+                            inTypeArray = false;
+                            expectedArrayLen = -1;
+                            arrayStelemCount = 0;
+                            currentArgTypes.Clear();
+                        }
+                    }
+                    continue;
+                }
+
+                opSeq++;
                 if (op.Opcode == 0xD0) // ldtoken
                 {
                     string tname = ResolveTokenToTypeName(r, p, op.Token);
@@ -608,7 +657,7 @@ static List<HookTargetRef> ExtractHookTargets(PEReader pe, MetadataReader r, Nam
                         if (inTypeArray)
                             currentArgTypes.Add(tname);
                         else
-                            recentTypes.Add((i, tname));
+                            recentTypes.Add((opSeq, tname));
                     }
                 }
                 else if (op.Opcode == 0x72) // ldstr
@@ -617,7 +666,7 @@ static List<HookTargetRef> ExtractHookTargets(PEReader pe, MetadataReader r, Nam
                     {
                         string s = r.GetUserString(MetadataTokens.UserStringHandle(op.Token & 0x00FFFFFF));
                         if (!string.IsNullOrEmpty(s))
-                            recentStrings.Add((i, s));
+                            recentStrings.Add((opSeq, s));
                     }
                     catch { }
                 }
@@ -626,8 +675,25 @@ static List<HookTargetRef> ExtractHookTargets(PEReader pe, MetadataReader r, Nam
                     string arrElem = ResolveTokenToTypeName(r, p, op.Token);
                     if (arrElem == "System.Type")
                     {
-                        inTypeArray = true;
-                        currentArgTypes.Clear();
+                        int arrLen = -1;
+                        if (i > 0 && ops[i - 1].Opcode == 0x20 && op.Offset - ops[i - 1].Offset <= 5)
+                            arrLen = ops[i - 1].Token;
+                        if (arrLen == 0)
+                        {
+                            lastCompletedArgTypes = Array.Empty<string>();
+                            lastArgArrayIdx = opSeq;
+                            inTypeArray = false;
+                            expectedArrayLen = -1;
+                            arrayStelemCount = 0;
+                            currentArgTypes.Clear();
+                        }
+                        else
+                        {
+                            inTypeArray = true;
+                            expectedArrayLen = arrLen;
+                            arrayStelemCount = 0;
+                            currentArgTypes.Clear();
+                        }
                     }
                 }
                 else if (op.Opcode == 0x28 || op.Opcode == 0x6F || op.Opcode == 0x73) // call, callvirt, newobj
@@ -650,15 +716,17 @@ static List<HookTargetRef> ExtractHookTargets(PEReader pe, MetadataReader r, Nam
                     if (calleeName == "Empty" && calleeDecl == "System.Array")
                     {
                         lastCompletedArgTypes = Array.Empty<string>();
-                        lastArgArrayIdx = i;
+                        lastArgArrayIdx = opSeq;
                         continue;
                     }
 
                     if (inTypeArray)
                     {
                         lastCompletedArgTypes = currentArgTypes.ToArray();
-                        lastArgArrayIdx = i;
+                        lastArgArrayIdx = opSeq;
                         inTypeArray = false;
+                        expectedArrayLen = -1;
+                        arrayStelemCount = 0;
                         currentArgTypes.Clear();
                     }
 
@@ -671,7 +739,7 @@ static List<HookTargetRef> ExtractHookTargets(PEReader pe, MetadataReader r, Nam
                         // Walk forward from the earliest string in this spec constructor (target type comes before method name and parameter array!)
                         for (int k = 0; k < recentStrings.Count; ++k)
                         {
-                            if (i - recentStrings[k].Idx > 40) continue;
+                            if (opSeq - recentStrings[k].Idx > 40) continue;
                             string cand = NormalizeTypeName(recentStrings[k].Value);
                             if (knownTypes.Contains(cand))
                             {
@@ -701,35 +769,38 @@ static List<HookTargetRef> ExtractHookTargets(PEReader pe, MetadataReader r, Nam
 
                     if (isPatchOrResolveCall)
                     {
-                        // Match the nearest preceding generated IL2CPP type + plausible method name string
+                        // Match the nearest preceding generated IL2CPP type that actually declares a following method name
+                        // in typeMethods (so trailing typeof(ReturnType) args like ProjectileData + "AfterGetProjectileData"
+                        // or expectedReturnType: typeof(EntityRef) never shadow the true target type).
                         string targetType = null;
-                        int targetTypeIdx = -1;
-                        for (int k = recentTypes.Count - 1; k >= 0 && i - recentTypes[k].Idx <= 25; --k)
+                        string methodStr = null;
+                        for (int k = recentTypes.Count - 1; k >= 0 && opSeq - recentTypes[k].Idx <= 25; --k)
                         {
-                            if (knownTypes.Contains(recentTypes[k].TypeName))
+                            string normCand = NormalizeTypeName(recentTypes[k].TypeName);
+                            if (!knownTypes.Contains(normCand)) continue;
+                            int candIdx = recentTypes[k].Idx;
+                            string candMethod = null;
+                            for (int m = recentStrings.Count - 1; m >= 0 && recentStrings[m].Idx > candIdx; --m)
                             {
-                                targetType = recentTypes[k].TypeName;
-                                targetTypeIdx = recentTypes[k].Idx;
+                                string s = recentStrings[m].Value;
+                                if (IsPlausibleMethodName(s) && typeMethods.ContainsKey((normCand, s)))
+                                {
+                                    // Prefer the earliest declared method name on normCand right after targetType
+                                    // (method name comes before prefix/postfix handler names!).
+                                    candMethod = s;
+                                }
+                            }
+                            if (candMethod != null)
+                            {
+                                targetType = normCand;
+                                methodStr = candMethod;
                                 break;
                             }
                         }
-                        if (targetType != null)
+                        if (targetType != null && methodStr != null)
                         {
-                            string methodStr = null;
-                            for (int k = recentStrings.Count - 1; k >= 0 && recentStrings[k].Idx > targetTypeIdx; --k)
-                            {
-                                string s = recentStrings[k].Value;
-                                if (IsPlausibleMethodName(s))
-                                {
-                                    // Prefer the first string right after targetType (method name comes before prefix/postfix handler names!)
-                                    methodStr = s;
-                                }
-                            }
-                            if (methodStr != null)
-                            {
-                                string[] argTypes = (i - lastArgArrayIdx <= 20) ? lastCompletedArgTypes : null;
-                                Add(targetType, methodStr, argTypes, $"{declType}.{declMethod} -> {calleeName}");
-                            }
+                            string[] argTypes = (opSeq - lastArgArrayIdx <= 20) ? lastCompletedArgTypes : null;
+                            Add(targetType, methodStr, argTypes, $"{declType}.{declMethod} -> {calleeName}");
                         }
                         recentStrings.Clear();
                         recentTypes.Clear();
@@ -845,13 +916,27 @@ static List<(int Offset, byte Opcode, int Token)> DecodeIlTokens(byte[] il)
                 if (pos + 4 <= il.Length)
                 {
                     int tok = BitConverter.ToInt32(il, pos);
-                    if (op is 0xD0 or 0x72 or 0x8D or 0x28 or 0x6F or 0x73)
+                    if (op is 0xD0 or 0x72 or 0x7E or 0x8D or 0x28 or 0x6F or 0x73)
                         result.Add((start, op, tok));
                 }
                 pos += 4;
                 break;
 
+            case 0x16: case 0x17: case 0x18: case 0x19:
+            case 0x1A: case 0x1B: case 0x1C: case 0x1D: case 0x1E: // ldc.i4.0..ldc.i4.8
+                result.Add((start, 0x20, op - 0x16));
+                break;
+
+            case 0xA2: // stelem.ref
+                result.Add((start, 0xA2, 0));
+                break;
+
             case 0x20: // ldc.i4
+                if (pos + 4 <= il.Length)
+                    result.Add((start, 0x20, BitConverter.ToInt32(il, pos)));
+                pos += 4;
+                break;
+
             case 0x22: // ldc.r4
             case 0x38: case 0x39: case 0x3A: case 0x3B: case 0x3C:
             case 0x3D: case 0x3E: case 0x3F: case 0x40: case 0x41:
@@ -865,8 +950,13 @@ static List<(int Offset, byte Opcode, int Token)> DecodeIlTokens(byte[] il)
                 pos += 8;
                 break;
 
-            case 0x0E: case 0x0F: case 0x10: case 0x11: case 0x12: case 0x13: // ldarg.s..stloc.s
             case 0x1F: // ldc.i4.s
+                if (pos < il.Length)
+                    result.Add((start, 0x20, (sbyte)il[pos]));
+                pos += 1;
+                break;
+
+            case 0x0E: case 0x0F: case 0x10: case 0x11: case 0x12: case 0x13: // ldarg.s..stloc.s
             case 0x2B: case 0x2C: case 0x2D: case 0x2E: case 0x2F:
             case 0x30: case 0x31: case 0x32: case 0x33: case 0x34:
             case 0x35: case 0x36: case 0x37: // br.s..blt.un.s
