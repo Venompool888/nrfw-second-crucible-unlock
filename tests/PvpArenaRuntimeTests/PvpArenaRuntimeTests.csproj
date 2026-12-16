@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks><ImplicitUsings>enable</ImplicitUsings><NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/PvpArena/PvpArenaSession.cs;../../src/PvpArena/PvpArenaPresentation.cs;../../src/PvpArena/PvpArenaPolicy.cs;../../src/PvpArena/PvpArena*Module.cs;../../src/PvpArena/PvpArenaRollback.cs" />
+  </ItemGroup>
+</Project>

@@ -30,9 +30,6 @@ namespace PvpArena
         private static HarmonyLib.Harmony _harmony;
         private static bool _enabled;
         private static string _logPath;
-        private static long _heroRaw;
-        private static int _simErrors;
-        private static int _verifiedFrames;
 
         // Shared MelonPreferences category & entries.
         internal static MelonPreferences_Category PrefCategory;
@@ -121,7 +118,6 @@ namespace PvpArena
 
         public override void OnDeinitializeMelon()
         {
-            ResetFfaStateOnShutdown();
             if (_harmony != null)
             {
                 try { _harmony.UnpatchSelf(); } catch { }
@@ -129,13 +125,6 @@ namespace PvpArena
             }
             _enabled = false;
             Write("deinitialized");
-            FlushLogs();
-        }
-
-        public override void OnUpdate()
-        {
-            if (!_enabled) return;
-            CaptureLocalHero();
             FlushLogs();
         }
 
@@ -212,6 +201,7 @@ namespace PvpArena
 
         private static void InstallHooks(HarmonyLib.Harmony harmony)
         {
+            Patch(harmony, typeof(MoonQuantumGame), "OnDestroy", Type.EmptyTypes, prefix: nameof(BeforeGameDestroy));
             Patch(harmony, typeof(SystemSetup), "CreateSystems",
                 new[] { typeof(RuntimeConfig), typeof(SimulationConfig) },
                 postfix: nameof(AfterCreateSystems),
@@ -289,58 +279,6 @@ namespace PvpArena
             harmony.Patch(method, prefix: pre, postfix: post);
         }
 
-        private static void AfterCreateSystems(ref Il2CppReferenceArray<SystemBase> __result)
-        {
-            if (!_enabled || __result == null) return;
-            Interlocked.Exchange(ref _heroRaw, 0L);
-            _verifiedFrames = 0;
-            ResetDuelStateOnReload();
-            ResetFfaStateOnShutdown();
-            ResetArenaStateOnReload();
-            Write("new Quantum simulation session detected; PvP/FFA/Arena session state reset");
-        }
-
-        private static void AfterEndOfFrame(Frame __0)
-        {
-            if (!_enabled || __0 == null || !__0.IsVerified) return;
-            try
-            {
-                ++_verifiedFrames;
-                TickDuelModule(__0);
-                TickFfaModule(__0);
-                TickArenaModule(__0);
-            }
-            catch (Exception ex)
-            {
-                if (Interlocked.Increment(ref _simErrors) <= 8)
-                    Write("sim-tick ERROR " + ex.GetType().Name + ": " + ex.Message);
-            }
-        }
-
-        private static void CaptureLocalHero()
-        {
-            try
-            {
-                var view = ViewFrame.Active;
-                ulong raw = 0;
-                if (view != null && !view.IsDisposed)
-                {
-                    var players = view.Players.Item2;
-                    if (players != null && players.TryGetBoundHeroEntity(out EntityRef hero) && hero.IsValid)
-                        raw = hero.Raw;
-                }
-                long previous = Interlocked.Exchange(ref _heroRaw, unchecked((long)raw));
-                if (unchecked((ulong)previous) != raw && raw != 0)
-                    Write("local hero bound=" + raw);
-            }
-            catch (Exception ex)
-            {
-                if (Interlocked.Increment(ref _simErrors) <= 8)
-                    Write("capture-hero ERROR " + ex.GetType().Name + ": " + ex.Message);
-            }
-        }
-
-        internal static EntityRef GetLocalHeroRef() => new EntityRef { Raw = unchecked((ulong)Interlocked.Read(ref _heroRaw)) };
 
         internal static FP SecondsToFp(float seconds) => new FP { RawValue = (long)System.Math.Round(seconds * 65536.0) };
 
@@ -363,9 +301,10 @@ namespace PvpArena
         internal static void Write(string message)
         {
             string line = DateTime.Now.ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture) + " [NRFWPvpArena] " + message;
-            PendingLogs.Enqueue(line);
             lock (RecentLogLock)
             {
+                PendingLogs.Enqueue(line);
+                if (PendingLogs.Count > 256) PendingLogs.TryDequeue(out _);
                 RecentLogs.Enqueue(line);
                 while (RecentLogs.Count > MaxRecentLogs) RecentLogs.Dequeue();
             }
