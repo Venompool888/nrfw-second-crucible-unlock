@@ -1039,7 +1039,7 @@ namespace NRFWJadeStaff
                 DefaultFocusCost: DefaultStaffSlamFocusCost),
         };
 
-        // All 21 audited Harmony hook targets (100% UNIQUE RVAs in MethodAddressToToken.db, zero ICF collisions).
+        // All 22 audited Harmony hook targets (100% UNIQUE RVAs in MethodAddressToToken.db, zero ICF collisions).
         private const string Q = "Il2CppQuantum.";
         private const string F = "Il2CppMoon.Forsaken.";
         private const string D = "Il2CppPhoton.Deterministic.";

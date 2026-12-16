@@ -518,6 +518,14 @@ internal static class LiveTuningTests
             check(JadeLiveTuning.CanApplyStudioReloadClips(fourStageActions.Contains, studioClips, out string? okErr) &&
                   okErr == null,
                 "Studio reload allows 4-stage hot-reload when all four normal combo actions are registered");
+
+            // Baseline kicksHits match ResolveHitImpactTuning directions (Left/Thrust/Overhead) and stagger (12.5/12.5/26.0)
+            var kh = baseline.Actions!["jade_b2124_kicks"].Hits!;
+            check(kh.Length == 3 &&
+                  kh[0].AttackDirection == "Left" && Near(kh[0].BaseStaggerOffset, 12.5) && !kh[0].KnockDown &&
+                  kh[1].AttackDirection == "Thrust" && Near(kh[1].BaseStaggerOffset, 12.5) && !kh[1].KnockDown &&
+                  kh[2].AttackDirection == "Overhead" && Near(kh[2].BaseStaggerOffset, 26.0) && kh[2].KnockDown,
+                "baseline jade_b2124_kicks matches ResolveHitImpactTuning directions and stagger");
         }
     }
 }

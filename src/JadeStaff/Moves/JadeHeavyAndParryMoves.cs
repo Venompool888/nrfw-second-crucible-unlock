@@ -424,7 +424,7 @@ namespace NRFWJadeStaff
                 if (hit?.Part == JadeHitPart.RightFoot)
                     return new(hit.DamageCompoundingMod, 20.0, 12.5, 0.40, false, false,
                         JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Thrust);
-                // B2124 Spin (Studio 3 hits: 1.85x) or non-Studio 4-hit fallback (3.00x with knockdown on hit 3).
+                // B2124 Spin (Studio 2 hits: 1.17x) or non-Studio 4-hit fallback (3.00x with knockdown on hit 3).
                 return subDamageId switch
                 {
                     0 => new(-0.45, 14.0, 8.5, 0.35, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),

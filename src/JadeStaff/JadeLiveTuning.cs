@@ -683,6 +683,46 @@ namespace NRFWJadeStaff
                 },
             };
 
+            var kicksHits = new[]
+            {
+                new JadeLiveHitConfig
+                {
+                    SubDamageId = 0,
+                    KickbackMulti = 0.42,
+                    BasePoiseOffset = 20.0,
+                    BaseStaggerOffset = 12.5,
+                    DamageCompoundingMod = -0.32,
+                    KnockDown = false,
+                    AttackDirection = DirLeft,
+                    VisualType = VisCrushLight,
+                    UseThrustTipCollider = false,
+                },
+                new JadeLiveHitConfig
+                {
+                    SubDamageId = 1,
+                    KickbackMulti = 0.40,
+                    BasePoiseOffset = 20.0,
+                    BaseStaggerOffset = 12.5,
+                    DamageCompoundingMod = -0.55,
+                    KnockDown = false,
+                    AttackDirection = DirThrust,
+                    VisualType = VisCrushLight,
+                    UseThrustTipCollider = false,
+                },
+                new JadeLiveHitConfig
+                {
+                    SubDamageId = 2,
+                    KickbackMulti = 1.45,
+                    BasePoiseOffset = 38.0,
+                    BaseStaggerOffset = 26.0,
+                    DamageCompoundingMod = -0.30,
+                    KnockDown = true,
+                    AttackDirection = DirOverhead,
+                    VisualType = VisCrushHeavy,
+                    UseThrustTipCollider = false,
+                },
+            };
+
             var actions = new Dictionary<string, JadeLiveActionConfig>(StringComparer.Ordinal)
             {
                 [KeyJadeB1] = ActionFromPolicySpec(JadeStaffPolicy.DefaultB1Spec),
@@ -697,7 +737,16 @@ namespace NRFWJadeStaff
                     Movement = JadeLiveMovementConfig.Default,
                     Hits = b2124Hits,
                 },
-                [KeyJadeB2124Kicks] = ActionFromPolicySpec(JadeStaffPolicy.DefaultB2124KicksSpec),
+                [KeyJadeB2124Kicks] = new JadeLiveActionConfig
+                {
+                    SpeedScale = 1.0,
+                    RmForwardScale = 1.0,
+                    ClampBackwardRm = true,
+                    ExtraForwardMeters = JadeStaffPolicy.DefaultExtraForwardMeters(JadeStaffPolicy.ActionJadeB2124KicksGuid),
+                    ThrustAudio = false,
+                    Movement = JadeLiveMovementConfig.Default,
+                    Hits = kicksHits,
+                },
                 [KeyChargeD2] = ActionFromPolicySpec(JadeStaffPolicy.DefaultChargeD2Spec),
                 [KeyRunShadowKick] = ActionFromPolicySpec(JadeStaffPolicy.DefaultRunShadowKickSpec),
                 [KeyRollTrip] = ActionFromPolicySpec(JadeStaffPolicy.DefaultRollTripSpec),
@@ -881,7 +930,7 @@ namespace NRFWJadeStaff
                 SpeedScale = 1.10,
                 RmForwardScale = 1.20,
                 ClampBackwardRm = true,
-                ExtraForwardMeters = 0.30,
+                ExtraForwardMeters = 0.45,
             };
 
             actions[KeyJadeB2124Kicks] = actions[KeyJadeB2124Kicks] with

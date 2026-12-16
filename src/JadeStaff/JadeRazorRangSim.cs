@@ -322,7 +322,7 @@ namespace NRFWJadeStaff
                 if (_pawnIdx > 0 && _playerCtrlIdx > 0 && f.Has(hero, _pawnIdx))
                 {
                     var pawn = (PawnComponent*)f.GetPointer(hero, _pawnIdx);
-                    if (pawn != null && pawn->ControllerRef.IsValid && f.Has(pawn->ControllerRef, _playerCtrlIdx))
+                    if (pawn != null && pawn->ControllerRef.IsValid && f.Exists(pawn->ControllerRef) && f.Has(pawn->ControllerRef, _playerCtrlIdx))
                     {
                         var pc = (PlayerControllerComponent*)f.GetPointer(pawn->ControllerRef, _playerCtrlIdx);
                         if (pc != null)

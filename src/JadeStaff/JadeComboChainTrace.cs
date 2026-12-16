@@ -116,10 +116,10 @@ namespace NRFWJadeStaff
             internal int ComboLen;
             internal long ComboNextGuid;
             internal bool? AffordKicksEntry;
-            internal bool? AffordKicksAt90;
+            internal bool? AffordKicksAtWin;
             internal bool? AffordKicksExit;
-            internal bool? IntNextAt90;
-            internal bool? IntKicksAt90;
+            internal bool? IntNextAtWin;
+            internal bool? IntKicksAtWin;
             internal bool HadQueueSetDuringStage;
             internal bool HadQueueDropDuringStage;
             internal string? DropContext;
@@ -204,6 +204,8 @@ namespace NRFWJadeStaff
                         bool continuesSameChain = IsNextStageInChain(current.ActionGuid, s.ActionGuid);
                         if (continuesSameChain)
                         {
+                            // Reset prior stage's terminal queue snapshot so a fresh first-tick queue is detected cleanly.
+                            _prevQueuedPluginIndex = -1;
                             var next = BeginStage(s, prevStageEndedAttackDown: current.LastAttackDown);
                             _stages.Add(next);
                             RecordTick(next, s, isStageFirstTick: true);
@@ -333,9 +335,9 @@ namespace NRFWJadeStaff
                     st.AffordKicksEntry = s.CanAffordKicks.Value;
                 if (s.LocalFrame >= _spinComboWindowFrame - 2 && s.LocalFrame <= _spinComboWindowFrame + 6)
                 {
-                    if (s.CanAffordKicks.HasValue) st.AffordKicksAt90 = s.CanAffordKicks.Value;
-                    if (s.InterruptibleNext.HasValue) st.IntNextAt90 = s.InterruptibleNext.Value;
-                    if (s.InterruptibleByKicks.HasValue) st.IntKicksAt90 = s.InterruptibleByKicks.Value;
+                    if (s.CanAffordKicks.HasValue) st.AffordKicksAtWin = s.CanAffordKicks.Value;
+                    if (s.InterruptibleNext.HasValue) st.IntNextAtWin = s.InterruptibleNext.Value;
+                    if (s.InterruptibleByKicks.HasValue) st.IntKicksAtWin = s.InterruptibleByKicks.Value;
                 }
                 if (s.CanAffordKicks.HasValue)
                     st.AffordKicksExit = s.CanAffordKicks.Value;
@@ -431,7 +433,7 @@ namespace NRFWJadeStaff
                 return "SPIN_COMBO_NEXT_MISMATCH";
 
             if ((spin.LastStamina.HasValue && spin.LastStamina.Value <= 0L) ||
-                spin.AffordKicksAt90 == false ||
+                spin.AffordKicksAtWin == false ||
                 spin.AffordKicksExit == false)
                 return "SPIN_EXHAUSTED";
 
@@ -506,10 +508,10 @@ namespace NRFWJadeStaff
                 sb.Append(",cLen=").Append(st.ComboLen)
                   .Append(",cNext=").Append(st.ComboNextGuid != 0 ? ShortActionName(st.ComboNextGuid) : "?")
                   .Append(",affordK=").Append(FmtBool(st.AffordKicksEntry))
-                  .Append('/').Append(FmtBool(st.AffordKicksAt90))
+                  .Append('/').Append(FmtBool(st.AffordKicksAtWin))
                   .Append('/').Append(FmtBool(st.AffordKicksExit))
-                  .Append(",int90=").Append(FmtBool(st.IntNextAt90))
-                  .Append('/').Append(FmtBool(st.IntKicksAt90))
+                  .Append(",intWin=").Append(FmtBool(st.IntNextAtWin))
+                  .Append('/').Append(FmtBool(st.IntKicksAtWin))
                   .Append(",qExit=").Append(st.ExitQueuedPluginIndex);
             }
             sb.Append(')');
@@ -579,6 +581,6 @@ namespace NRFWJadeStaff
         private static string FmtBool(bool? value) => value.HasValue ? (value.Value ? "1" : "0") : "?";
 
         private static string FmtStamina(long? raw) =>
-            raw.HasValue ? (raw.Value / (double)JadeStaffPolicy.RawFpOne).ToString("0.0") : "?";
+            raw.HasValue ? (raw.Value / (double)JadeStaffPolicy.RawFpOne).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) : "?";
     }
 }
