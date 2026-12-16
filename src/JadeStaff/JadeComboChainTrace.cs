@@ -156,6 +156,9 @@ namespace NRFWJadeStaff
                 or JadeStaffPolicy.ActionJadeB2124Guid
                 or JadeStaffPolicy.ActionJadeB2124KicksGuid;
 
+        private static bool IsChainStarter(long guid) =>
+            guid is JadeStaffPolicy.ActionJadeB1Guid or JadeStaffPolicy.ActionJadeB2Guid;
+
         internal static string ShortActionName(long guid) => guid switch
         {
             JadeStaffPolicy.ActionJadeB1Guid => "B1",
@@ -236,7 +239,7 @@ namespace NRFWJadeStaff
                                 }
                             }
 
-                            if (s.ActionGuid == JadeStaffPolicy.ActionJadeB1Guid && _chainsLogged < MaxChains)
+                            if (IsChainStarter(s.ActionGuid) && _chainsLogged < MaxChains)
                             {
                                 StartNewChain(s, prevEndedAttackDown: current.LastAttackDown);
                                 RecordTick(_stages[^1], s, isStageFirstTick: true);
@@ -248,7 +251,7 @@ namespace NRFWJadeStaff
                         RecordTick(current, s, isStageFirstTick: false);
                     }
                 }
-                else if (s.ActionGuid == JadeStaffPolicy.ActionJadeB1Guid && _chainsLogged < MaxChains)
+                else if (IsChainStarter(s.ActionGuid) && _chainsLogged < MaxChains)
                 {
                     StartNewChain(s, prevEndedAttackDown: false);
                     RecordTick(_stages[^1], s, isStageFirstTick: true);
@@ -425,7 +428,7 @@ namespace NRFWJadeStaff
             if (kicks != null) return "COMPLETED_KICKS";
             if (spin == null) return "STOPPED_BEFORE_SPIN";
 
-            bool exitedToNonCombo = nextActionGuid != 0L && nextActionGuid != JadeStaffPolicy.ActionJadeB1Guid;
+            bool exitedToNonCombo = nextActionGuid != 0L && !IsChainStarter(nextActionGuid);
             if (spin.LastFrame < spinComboWindowFrame || exitedToNonCombo)
                 return "SPIN_INTERRUPTED_OTHER";
 

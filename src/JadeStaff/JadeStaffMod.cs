@@ -39,6 +39,7 @@ namespace NRFWJadeStaff
         private static int _focusCost = JadeStaffPolicy.DefaultFocusCost;
         private static float _attackSpeedScale = 1.0f;
         private static bool _enableCustomWwiseAudio = JadeStaffPolicy.DefaultEnableCustomWwiseAudio;
+        private static bool _includeB1Opener = JadeStaffPolicy.DefaultIncludeB1Opener;
         private static string _starterGrant = JadeStaffPolicy.DefaultStarterGrant;
         private static volatile string _grantedCharacters = "";
         private static int _grantDirty;
@@ -55,6 +56,7 @@ namespace NRFWJadeStaff
         internal static int ConfiguredFocusCost => _focusCost;
         internal static float ConfiguredAttackSpeedScale => _attackSpeedScale;
         internal static bool EnableCustomWwiseAudio => _enableCustomWwiseAudio;
+        internal static bool IncludeB1Opener => _includeB1Opener;
         internal static string ConfiguredStarterGrant => _starterGrant;
         internal static string ActiveSkinKey => _skinKey;
         internal static ulong BoundHeroRaw => unchecked((ulong)Interlocked.Read(ref _heroRaw));
@@ -91,6 +93,8 @@ namespace NRFWJadeStaff
                 description: "Global combat pacing multiplier for all Jade Staff moves (0.75..1.50; default 1.0 applies Moon Studios nonlinear TimeScaleRegions).").Value);
             _enableCustomWwiseAudio = category.CreateEntry("enable_custom_wwise_audio", JadeStaffPolicy.DefaultEnableCustomWwiseAudio,
                 description: "Enable native NRFW Wwise Cerim gender-adaptive voice & weapon SFX cues for Jade Staff moves (uses in-game volume sliders and 3D reverb).").Value;
+            _includeB1Opener = category.CreateEntry("include_b1_opener", JadeStaffPolicy.DefaultIncludeB1Opener,
+                description: "Include B1 opener in normal combo (false = seamless 3-stage B2->Spin->Kicks; true = 4-stage B1->B2->Spin->Kicks).").Value;
             _stockFillmore = category.CreateEntry("stock_fillmore_shop", true,
                 description: "Stock Golden Unique Jade Bo Staff at Fillmore's shop in offline mode.").Value;
             string lang = (category.CreateEntry("text_language", "zh",
@@ -104,7 +108,7 @@ namespace NRFWJadeStaff
                   " secondFocusCost=" + JadeStaffPolicy.ComputeSecondThrowFocusCost(_focusCost) +
                   " runeIcons=" + (UseExternalRuneIcons ? "external" : "stone") +
                   " speedScale=" + _attackSpeedScale.ToString("0.00") +
-                  " wwiseAudio=" + _enableCustomWwiseAudio + " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
+                  " wwiseAudio=" + _enableCustomWwiseAudio + " includeB1=" + _includeB1Opener + " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
             Write("UNINSTALL NOTICE: custom-GUID Jade Staff lives in your save while carried/equipped; unequip & discard it or back up your save before uninstalling NRFWJadeStaff.");
 
             if (!masterEnabled)
@@ -342,7 +346,11 @@ namespace NRFWJadeStaff
                 Marshal.OffsetOf<ActionComponent>(nameof(ActionComponent.ActionCtx)).ToInt32() != JadeStaffPolicy.ActionComponentActionCtxOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.StateIndex)).ToInt32() != JadeStaffPolicy.ActionRuntimeStateIndexOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.HoldingInput)).ToInt32() != JadeStaffPolicy.ActionRuntimeHoldingInputOffset ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.IsChargeAttack)).ToInt32() != JadeStaffPolicy.ActionRuntimeIsChargeAttackOffset ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.TargetHit)).ToInt32() != JadeStaffPolicy.ActionRuntimeTargetHitOffset ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.SpeedScalar)).ToInt32() != JadeStaffPolicy.ActionRuntimeSpeedScalarOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Target)).ToInt32() != JadeStaffPolicy.ActionRuntimeTargetOffset ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Weapon)).ToInt32() != JadeStaffPolicy.ActionRuntimeWeaponOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Time)).ToInt32() != JadeStaffPolicy.ActionRuntimeTimeOffset ||
                 Marshal.OffsetOf<FocusComponent>(nameof(FocusComponent.m_amount)).ToInt32() != JadeStaffPolicy.FocusComponentAmountOffset ||
                 Marshal.OffsetOf<FocusComponent>(nameof(FocusComponent.m_maxAmount)).ToInt32() != JadeStaffPolicy.FocusComponentMaxAmountOffset ||
@@ -363,6 +371,7 @@ namespace NRFWJadeStaff
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.DamageId)).ToInt32() != JadeStaffPolicy.ProjectileDamageIdOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.State)).ToInt32() != JadeStaffPolicy.ProjectileStateOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.Data)).ToInt32() != JadeStaffPolicy.ProjectileDataOffset ||
+                Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.DisableHoming)).ToInt32() != JadeStaffPolicy.ProjectileDisableHomingOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.FiringWeaponData)).ToInt32() != JadeStaffPolicy.ProjectileFiringWeaponOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.InstigatorRef)).ToInt32() != JadeStaffPolicy.ProjectileInstigatorOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.StateTime)).ToInt32() != JadeStaffPolicy.ProjectileStateTimeOffset ||

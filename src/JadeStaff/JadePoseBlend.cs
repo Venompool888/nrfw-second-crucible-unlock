@@ -8,6 +8,7 @@ namespace NRFWJadeStaff
     internal struct JadeCueCursor
     {
         internal long Action { get; private set; }
+        internal int RequestId => _requestId;
         private int _requestId, _lastFrame;
 
         internal bool Advance(long action, int requestId, int frame, out int previous)
@@ -21,13 +22,13 @@ namespace NRFWJadeStaff
         }
     }
 
-    // The Studio take supplies a rigid staff transform. Telescope only the rendered
-    // shaft, in action frames, so hit stop, speed changes and scrubbing stay in sync.
+    // Snapshot contact bounds in action frames. Studio telescopes the rendered
+    // shaft outside contact. Charge uses the same bounds only to protect its track.
     internal readonly record struct JadeStaffReach(long Action, float First, float End, int Handoff, int Total, bool HasFootHits = false)
     {
         internal static JadeStaffReach From(JadeActionTimingSpec? spec)
         {
-            if (spec?.Studio == null) return default;
+            if (spec == null || (spec.Studio == null && !JadeChargeGrip.IsRelease(spec.ActionGuid))) return default;
             bool hasFootHits = false;
             int first = int.MaxValue, end = 0;
             foreach (var hit in spec.HitWindows)
@@ -61,7 +62,7 @@ namespace NRFWJadeStaff
 
         internal WeaponPose6DoF Apply(WeaponPose6DoF pose, float frame, bool fromFolded = false)
         {
-            if (Action == 0 || !pose.Visible) return pose;
+            if (Action == 0 || !pose.Visible || JadeChargeGrip.IsRelease(Action)) return pose;
             if (Action == JadeStaffPolicy.ActionJadeB2124KicksGuid)
             {
                 // Keep shaft full 1.0x across Sweep #2 (F9..23, End=24) and pole plant (End..End+7 = F24..31, abs 191..198),
@@ -183,7 +184,13 @@ namespace NRFWJadeStaff
         private float _followFrom;
 
         internal WeaponPose6DoF Source { get; private set; }
+        internal JadeChargeGrip Charge { get; set; }
         internal bool Releasing { get; private set; }
+
+        internal static bool FollowWrist(JadeMotionClip? clip, long action, Vec3? chargePalm) =>
+            clip?.TwoHandedRecovery == true ||
+            (clip?.ClipId == JadeStaffPolicy.ClipChargeD2 && JadeChargeGrip.IsRelease(action) &&
+             chargePalm is { IsFinite: true });
 
         internal static bool FinishBeforeFade(JadeActionTimingSpec? spec) =>
             spec != null &&
@@ -219,6 +226,7 @@ namespace NRFWJadeStaff
         internal void Begin(WeaponPose6DoF source, float resumeSeconds = 0)
         {
             Source = source;
+            Charge = default;
             _followThrough = null;
             _resumeSeconds = resumeSeconds;
             _hasTime = Releasing = false;
@@ -253,9 +261,11 @@ namespace NRFWJadeStaff
 
         // When prediction briefly clears a live execution near its end,
         // a fresh five-key crossfade can outlast the entire remaining take.
-        internal bool CanResumeSpin(JadeMotionClip clip, bool changed, float shown, float incoming) =>
-            !changed && Releasing && clip.TwoHandedRecovery &&
-            InGripRecovery(clip, shown) && InGripRecovery(clip, incoming);
+        internal bool CanResumeGrip(JadeMotionClip clip, bool changed, float shown, float incoming,
+            JadeActionTimingSpec? spec = null, Vec3? chargePalm = null) =>
+            !changed && Releasing && FollowWrist(clip, spec?.ActionGuid ?? 0, chargePalm) &&
+            InGripRecovery(clip, spec ?? clip.StudioTiming, shown) &&
+            InGripRecovery(clip, spec ?? clip.StudioTiming, incoming);
 
         // If the graph changes stance on the last couple of samples, even a
         // relative blend has virtually no time left. Retain the current weight
@@ -390,6 +400,7 @@ namespace NRFWJadeStaff
         // the visual target at f5 and converge at f10, before hold (11) or hit (12).
         private const float B2GripTime = 10f / 60f;
         internal float TargetPoseTime(float seconds) =>
+            Charge.Active ? Charge.TargetTime(seconds) :
             _followThrough != null && seconds < B2GripTime ? (seconds + B2GripTime) * 0.5f : seconds;
 
         internal void SampleFollowThrough(float seconds, Quat[] rotations, ref Vec3 hips)
@@ -401,7 +412,7 @@ namespace NRFWJadeStaff
             Source = staff with { LocalRotation = StaffRotation(_followThrough.WeaponTrack, t * _followThrough.FrameRate) };
         }
 
-        private static float Smooth(float fraction)
+        internal static float Smooth(float fraction)
         {
             float t = Math.Clamp(fraction, 0, 1);
             return t * t * (3 - 2 * t);
@@ -411,7 +422,8 @@ namespace NRFWJadeStaff
 
         // An already aligned cut needs no extra easing. Blending that pair
         // would stall the first frames and then accelerate to catch up.
-        internal static bool MatchesStart(JadeMotionClip clip, Vec3 hips, Quat[] joints, WeaponPose6DoF staff)
+        internal static bool MatchesStart(JadeMotionClip clip, Vec3 hips, Quat[] joints, WeaponPose6DoF staff,
+            Vec3? chargePalm = null)
         {
             static bool Close(Vec3 a, Vec3 b) =>
                 MathF.Abs(a.X - b.X) < 0.01f && MathF.Abs(a.Y - b.Y) < 0.01f && MathF.Abs(a.Z - b.Z) < 0.01f;
@@ -419,6 +431,9 @@ namespace NRFWJadeStaff
             for (int i = 0; i < clip.BoneNames.Length; i++)
                 if (MathF.Abs(Dot(joints[i], clip.BoneLocalRotations[i])) < 0.9998f) return false;
             var first = clip.HasWeaponTrack ? clip.WeaponTrack[0] : WeaponPose6DoF.Hidden;
+            if (clip.ClipId == JadeStaffPolicy.ClipChargeD2 && first.Visible && staff.Visible &&
+                chargePalm is { IsFinite: true } && JadeChargeGrip.TipDistance(staff, first) > .0001f)
+                return false;
             return first.Visible == staff.Visible && (!staff.Visible ||
                 (Close(first.LocalPosition, staff.LocalPosition) && Close(first.LocalScale, staff.LocalScale) &&
                  MathF.Abs(Dot(first.LocalRotation, staff.LocalRotation)) >= 0.9998f));
@@ -434,16 +449,21 @@ namespace NRFWJadeStaff
             if (MathF.Abs(dot) > 0.60f || MathF.Abs(Dot(previous, direct)) > 0.866f)
                 return direct;
 
-            float sign = dot < 0 ? 1 : -1;
+            var other = BlendArc(from, target, weight, dot < 0 ? 1 : -1);
+            return MathF.Abs(Dot(previous, other)) > MathF.Abs(Dot(previous, direct)) ? other : direct;
+        }
+
+        private static Quat BlendArc(Quat from, Quat target, float weight, float sign)
+        {
             var midpoint = new Quat(from.X + sign * target.X, from.Y + sign * target.Y,
                 from.Z + sign * target.Z, from.W + sign * target.W).Normalized();
-            var other = weight < 0.5f ? Quat.Slerp(from, midpoint, weight * 2)
-                                      : Quat.Slerp(midpoint, target, weight * 2 - 1);
-            return MathF.Abs(Dot(previous, other)) > MathF.Abs(Dot(previous, direct)) ? other : direct;
+            return weight < 0.5f ? Quat.Slerp(from, midpoint, weight * 2)
+                : Quat.Slerp(midpoint, target, weight * 2 - 1);
         }
 
         internal float Weight(float seconds, long action = 0)
         {
+            if (Charge.Active) return Charge.Weight(seconds);
             if (_followThrough != null)
                 return Smooth(seconds / B2GripTime);
             // The finisher can end nearly 180 degrees from the next opener.
@@ -455,9 +475,26 @@ namespace NRFWJadeStaff
         internal WeaponPose6DoF BlendStaff(WeaponPose6DoF pose, float weight, Quat previous)
         {
             if (!Source.Visible || !pose.Visible) return pose;
+            var from = Source.LocalRotation;
+            var to = pose.LocalRotation;
+            // B2 to a low release straddles a half turn. Resolve quaternion
+            // signs against the same authored apex on both sides of the tie.
+            // The apex selects the arc only. The body need not visit it.
+            float turn = Charge.TurnWeight(weight);
+            var rotation = Charge.Apex is { } apex && MathF.Abs(Dot(from, to)) < .5f
+                ? BlendArc(from, to, turn, Dot(from, apex) * Dot(to, apex) < 0 ? -1 : 1)
+                : BlendRotation(from, to, previous, turn);
+            rotation = Charge.Steer(rotation, turn);
+            var scale = Vec3.Lerp(Source.LocalScale, pose.LocalScale, weight);
+            if (Charge.Active && Source.LocalScale.Z < pose.LocalScale.Z)
+            {
+                // Delay extension until the turn clears the body. The base
+                // lerp supplies one power of w, for w² on lift and w⁴ on cut.
+                float extension = Charge.Apex.HasValue ? weight * weight * weight : weight;
+                scale = scale with { Z = Source.LocalScale.Z + extension * (scale.Z - Source.LocalScale.Z) };
+            }
             return new WeaponPose6DoF(Vec3.Lerp(Source.LocalPosition, pose.LocalPosition, weight),
-                BlendRotation(Source.LocalRotation, pose.LocalRotation, previous, weight),
-                Vec3.Lerp(Source.LocalScale, pose.LocalScale, weight), true);
+                rotation, scale, true);
         }
 
         // Only the displayed skeleton and prop use interpolation. Keep the
@@ -534,7 +571,8 @@ namespace NRFWJadeStaff
         internal float AdvanceRelease(float delta, JadeMotionClip? clip, ref float seconds) =>
             AdvanceRelease(delta, clip, clip?.StudioTiming, ref seconds);
 
-        internal float AdvanceRelease(float delta, JadeMotionClip? clip, JadeActionTimingSpec? spec, ref float seconds)
+        internal float AdvanceRelease(float delta, JadeMotionClip? clip, JadeActionTimingSpec? spec, ref float seconds,
+            bool followWrist = false)
         {
             if (clip != null)
             {
@@ -544,7 +582,9 @@ namespace NRFWJadeStaff
                     float.IsFinite(delta) && delta >= 0f;
                 seconds = MathF.Min(clip.DurationSeconds, seconds + step);
                 if (finishing) return _releaseStartWeight; // display the final sample before starting the fade
-                if (clip.TwoHandedRecovery && delta > step && float.IsFinite(delta))
+                // Budget the native wrist turn as well as the remaining keys.
+                // A real cancellation passes a null clip and fades immediately.
+                if ((clip.TwoHandedRecovery || followWrist) && delta > step && float.IsFinite(delta))
                     delta = step;
             }
             return ReleaseWeight(delta);

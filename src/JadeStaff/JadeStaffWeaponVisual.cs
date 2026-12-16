@@ -303,12 +303,34 @@ namespace NRFWJadeStaff
                 ReadWrist(root, rightWrist, leftGrip));
         }
 
+        private static Vec3 Palm(Transform root, Transform wrist, Vector3 leftOffset)
+        {
+            var point = root.InverseTransformPoint(wrist.TransformPoint(
+                new Vector3(-leftOffset.x, -leftOffset.y, -leftOffset.z)));
+            return new Vec3(point.x, point.y, point.z);
+        }
+
+        internal static Vec3? ChargePalm(IntPtr view, Transform root, Transform? wrist,
+            Transform? leftGrip, out float scale)
+        {
+            scale = 1f;
+            if (wrist == null || leftGrip == null || !StatesByView.TryGetValue(view, out var state) ||
+                !state.IsAlive) return null;
+            scale = state.ModelScale;
+            var offset = leftGrip.localPosition;
+            float squared = offset.x * offset.x + offset.y * offset.y + offset.z * offset.z;
+            // Same 2–25 cm calibration range as the imported two-hand recovery.
+            if (!float.IsFinite(squared) || squared is < .0004f or > .0625f ||
+                !float.IsFinite(scale) || scale <= 0) return null;
+            var palm = Palm(root, wrist, offset);
+            return palm.IsFinite ? palm : null;
+        }
+
         private static JadeWristPose ReadWrist(Transform root, Transform wrist, Transform leftGrip)
         {
-            var v = leftGrip.localPosition;
-            var palm = root.InverseTransformPoint(wrist.TransformPoint(new Vector3(-v.x, -v.y, -v.z)));
+            var palm = Palm(root, wrist, leftGrip.localPosition);
             Quaternion q = Quaternion.Inverse(root.rotation) * wrist.rotation;
-            return new JadeWristPose(new Vec3(palm.x, palm.y, palm.z), new Quat(q.x, q.y, q.z, q.w).Normalized());
+            return new JadeWristPose(palm, new Quat(q.x, q.y, q.z, q.w).Normalized());
         }
 
         // Called inside MoonAnimator evaluation window to drive the Bo Staff directly under root_JNT

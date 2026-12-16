@@ -243,8 +243,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 
     // GUID uniqueness & disjointness from all external plugins (full Golden Unique 18-action / 3-rune moveset)
     var allGuids = JadeStaffPolicy.AllCustomDynamicGuids;
-    Assert(allGuids.Length == 31, "31 custom dynamic GUIDs declared");
-    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 31 custom GUIDs are unique");
+    Assert(allGuids.Length == 32, "32 custom dynamic GUIDs including a dedicated follow-up projectile");
+    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 32 custom GUIDs are unique");
     Assert(JadeStaffPolicy.AllCustomActionGuids.Length == 18, "18 custom actions declared");
     Assert(JadeStaffPolicy.AllCustomRuneItemGuids.Length == 3, "3 exclusive static runes declared");
     Assert(JadeStaffPolicy.AllRuneDescriptors.Length == 3, "3 rune descriptors declared");
@@ -284,6 +284,13 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(!JadeStaffPolicy.TryGetClipIdForActionGuid(12345L, out _), "unknown action returns false");
     Assert(JadeStaffPolicy.IsJadeStaffWeaponGuid(JadeStaffPolicy.WeaponItemGuid), "weapon GUID query");
     Assert(JadeStaffPolicy.IsJadeRazorRangProjectileGuid(JadeStaffPolicy.RazorRangProjectileGuid), "projectile GUID query");
+    Assert(JadeStaffPolicy.ProjectileForThrow(JadeStaffPolicy.ActionRazorRang1Guid) == JadeStaffPolicy.RazorRangProjectileGuid &&
+           JadeStaffPolicy.ProjectileForThrow(JadeStaffPolicy.ActionRazorRang2Guid) == JadeStaffPolicy.RazorRangSecondProjectileGuid &&
+           JadeStaffPolicy.IsJadeRazorRangProjectileGuid(JadeStaffPolicy.RazorRangSecondProjectileGuid) &&
+           !JadeStaffPolicy.IsJadeRazorRangProjectileGuid(JadeStaffPolicy.ThrowAxeProjectileTemplateGuid),
+        "overlapping throws keep their own projectile identity and leave the template alone");
+    AssertThrows<ArgumentOutOfRangeException>(() => JadeStaffPolicy.ProjectileForThrow(JadeStaffPolicy.ActionJadeB2Guid),
+        "non-throw cannot be mapped to the assisted projectile");
     Assert(JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRazorRang1Guid) &&
            JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRazorRang2Guid) &&
            !JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRuneSpinningBoGuid), "razorRang action GUID query");
@@ -322,12 +329,15 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     var b2 = JadeStaffPolicy.DefaultB2Spec;
     var finisher = JadeStaffPolicy.DefaultB2124Spec;
     var kicks = JadeStaffPolicy.DefaultB2124KicksSpec;
+    Assert(!JadeStaffPolicy.DefaultIncludeB1Opener, "B1 opener is excluded by default for 3-stage B2->Spin->Kicks combo");
+    Assert(JadeStaffPolicy.NormalComboActions(false, true).SequenceEqual(new[] { b2.ActionGuid, finisher.ActionGuid, kicks.ActionGuid }),
+        "default three-stage combo selects B2, B2124_Spin and B2124_Kicks in order when Studio is active");
     Assert(JadeStaffPolicy.NormalComboActions(true, true).SequenceEqual(new[] { b1.ActionGuid, b2.ActionGuid, finisher.ActionGuid, kicks.ActionGuid }),
-        "four taps select B1, B2, B2124_Spin and B2124_Kicks in order when Studio is active");
+        "opt-in four-stage combo selects B1, B2, B2124_Spin and B2124_Kicks in order when Studio is active");
     Assert(JadeStaffPolicy.NormalComboActions(true).SequenceEqual(new[] { b1.ActionGuid, b2.ActionGuid, finisher.ActionGuid }),
-        "three-stage fallback selects B1, B2 and B2124 when Studio is absent");
+        "three-stage B1 fallback selects B1, B2 and B2124 when Studio is absent");
     Assert(JadeStaffPolicy.NormalComboActions(false).SequenceEqual(new[] { b2.ActionGuid, finisher.ActionGuid }),
-        "legacy package has no invisible B1 slot");
+        "legacy package without Kicks or B1 selects B2 and B2124");
     Assert(b1.HitWindows.Length == 1 && b1.HitWindows[0].StartFrame == 14 && b1.HitWindows[0].EndFrame == 20 &&
         b1.QueueStartFrame == 2 && b1.EarlyDodgeCancelFrame == 21 &&
         b1.NextAttackStartFrame == 29 && b1.InterruptActionFrame >= b1.NextAttackStartFrame,
@@ -759,12 +769,12 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     double fallbackAngle = JadeStaffPolicy.ComputeInitialOrbitAngleRad(10.0, 5.0, 10.0, 5.0, 0.0, 1.0);
     Assert(NearD(fallbackAngle, Math.PI * 0.5, 1e-6), "zero-offset fallback places orbit start at chest-front (+Z)");
 
-    // Verify one-shot forward cone soft-lock micro-aim (+-30 deg / 9.5m / max 18 deg correction)
+    // Verify the initial reference direction. The guide approaches it over time.
     var candsNear = new[]
     {
         new RazorRangSoftLockCandidate(1UL, 6.0 * Math.Sin(12.0 * Math.PI / 180.0), 6.0 * Math.Cos(12.0 * Math.PI / 180.0)),
     };
-    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsNear, 9.5, 0.866, 18.0, out double ax1, out double az1),
+    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsNear, 9.5, 0.866, 18.0, out double ax1, out double az1, out var picked) && picked.EntityRaw == 1,
         "soft-lock engages target at +12 deg / 6m inside +-30 deg cone");
     double deg1 = Math.Atan2(ax1, az1) * (180.0 / Math.PI);
     Assert(NearD(deg1, 12.0, 0.1), "soft-lock aligns cleanly to +12 deg target");
@@ -773,7 +783,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     {
         new RazorRangSoftLockCandidate(2UL, 7.0 * Math.Sin(26.0 * Math.PI / 180.0), 7.0 * Math.Cos(26.0 * Math.PI / 180.0)),
     };
-    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsEdge, 9.5, 0.866, 18.0, out double ax2, out double az2),
+    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsEdge, 9.5, 0.866, 18.0, out double ax2, out double az2, out _),
         "soft-lock engages target at +26 deg / 7m inside +-30 deg cone");
     double deg2 = Math.Atan2(ax2, az2) * (180.0 / Math.PI);
     Assert(NearD(deg2, 18.0, 0.1), "soft-lock caps max correction strictly to 18 deg");
@@ -783,7 +793,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         new RazorRangSoftLockCandidate(3UL, 5.0 * Math.Sin(45.0 * Math.PI / 180.0), 5.0 * Math.Cos(45.0 * Math.PI / 180.0)),
         new RazorRangSoftLockCandidate(4UL, 0.0, 12.0),
     };
-    Assert(!JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsOut, 9.5, 0.866, 18.0, out double ax3, out double az3) &&
+    Assert(!JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsOut, 9.5, 0.866, 18.0, out double ax3, out double az3, out _) &&
            NearD(ax3, 0.0, 1e-6) && NearD(az3, 1.0, 1e-6),
         "soft-lock ignores targets outside +-30 deg cone or > 9.5m range");
 }
@@ -973,6 +983,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.DefaultEnableCustomWwiseAudio, "native Wwise audio defaults enabled");
     Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).IsChargedAttack, "Charge D2 marked IsChargedAttack");
     CombatTests.Run(Assert);
+    ChargeGripTests.Run(Assert);
     Assert(JadeStaffPolicy.ChargeHoldSpec.StaminaCost == JadeStaffPolicy.ChargeD2IncrementalStaminaCost &&
            JadeStaffPolicy.DefaultB1Spec.StaminaCost + JadeStaffPolicy.ChargeHoldSpec.StaminaCost == 24 &&
            JadeStaffPolicy.DefaultB2Spec.StaminaCost + JadeStaffPolicy.ChargeHoldSpec.StaminaCost == 26 &&
@@ -1250,6 +1261,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 }
 
 StudioComboTests.Run(Assert, AssertThrows<InvalidDataException>);
+RazorRangFlightTests.Run(Assert);
 LiveTuningTests.Run(Assert);
 ComboChainTraceTests.Run(Assert);
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");

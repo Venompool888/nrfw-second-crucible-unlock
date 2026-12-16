@@ -32,9 +32,17 @@ namespace NRFWJadeStaff
         private const double OpenerTailRate = 1.30;
 
         // Chained B2 removes the <= 1.0x brake so B1 -> B2 flows without hitching.
+        // When B2 opens the 3-stage chain directly, FlurryAsOpener protects F0..11 hold-to-charge windup.
         private static readonly CadenceSpan[] Flurry =
         {
             new(63, 1.30),
+            new(81, 1.35),
+            new(101, 1.50),
+        };
+        private static readonly CadenceSpan[] FlurryAsOpener =
+        {
+            new(58, JadeStaffPolicy.StudioB1WindupBaseTimeScale),
+            new(63, 1.40),
             new(81, 1.35),
             new(101, 1.50),
         };
@@ -59,13 +67,16 @@ namespace NRFWJadeStaff
         };
         private const double KicksTailRate = 1.35;
 
-        internal static JadeTimeScaleRegionSpec[] ApplyCadence(JadeActionTimingSpec spec, JadeTimeScaleRegionSpec[] speed)
+        internal static JadeTimeScaleRegionSpec[] ApplyCadence(
+            JadeActionTimingSpec spec,
+            JadeTimeScaleRegionSpec[] speed,
+            bool b2IsOpener = !JadeStaffPolicy.DefaultIncludeB1Opener)
         {
             if (spec.Studio is not { UseComboCadence: true } studio || speed.Length == 0) return speed;
             (CadenceSpan[] spans, double tailRate) = spec.ActionGuid switch
             {
                 JadeStaffPolicy.ActionJadeB1Guid => (Opener, OpenerTailRate),
-                JadeStaffPolicy.ActionJadeB2Guid => (Flurry, FlurryTailRate),
+                JadeStaffPolicy.ActionJadeB2Guid => (b2IsOpener ? FlurryAsOpener : Flurry, FlurryTailRate),
                 JadeStaffPolicy.ActionJadeB2124Guid => (Spin, SpinTailRate),
                 JadeStaffPolicy.ActionJadeB2124KicksGuid => (Kicks, KicksTailRate),
                 _ => throw new InvalidOperationException("Unknown Studio combo action"),
@@ -75,12 +86,14 @@ namespace NRFWJadeStaff
             double multiplier = speed[^1].BaseLine;
             var result = new JadeTimeScaleRegionSpec[spans.Length + 1];
             int start = 0;
+            bool protectWindup = spec.ActionGuid == JadeStaffPolicy.ActionJadeB1Guid ||
+                (spec.ActionGuid == JadeStaffPolicy.ActionJadeB2Guid && b2IsOpener);
             for (int i = 0; i < spans.Length; i++)
             {
                 int end = Math.Clamp(spans[i].EndAbs - studio.Start, start + 1, spec.TotalFrames);
                 double rate = multiplier * spans[i].Rate;
-                // Protect B1's F0..11 hold-to-charge window without braking chained B2 taps.
-                if (i == 0 && spec.ActionGuid == JadeStaffPolicy.ActionJadeB1Guid)
+                // Protect the Beat-1 F0..11 hold-to-charge window without braking chained B2 taps.
+                if (i == 0 && protectWindup)
                     rate = Math.Clamp(rate, JadeStaffPolicy.StudioB1WindupMinTimeScale, JadeStaffPolicy.StudioB1WindupMaxTimeScale);
                 else
                     rate = Math.Clamp(rate, 0.30, 3.50);
@@ -121,7 +134,9 @@ namespace NRFWJadeStaff
                         (previous == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0 && action != JadeStaffPolicy.ActionJadeB2124KicksGuid))
                     {
                         reports++;
-                        string next = action == JadeStaffPolicy.ActionJadeB1Guid ? "B1" : action == 0 ? "idle" : "other";
+                        string next = action == JadeStaffPolicy.ActionJadeB1Guid ? "B1"
+                            : action == JadeStaffPolicy.ActionJadeB2Guid ? "B2"
+                            : action == 0 ? "idle" : "other";
                         result = $"Studio cadence observed ms from B1: B2={second} Spin={third} Kicks={fourth} F224={recovery}" +
                             $" exit={nowMs - startMs} next={next} lastPose={lastPose} simTicks={tick - firstTick}" +
                             $" localFrame={localFrame} staminaRaw={entryStamina?.ToString() ?? "?"}->{lastStamina?.ToString() ?? "?"}";
@@ -133,8 +148,21 @@ namespace NRFWJadeStaff
                         second = third = fourth = recovery = -1;
                         lastPose = 0;
                     }
-                    else if (action == JadeStaffPolicy.ActionJadeB2Guid && previous == JadeStaffPolicy.ActionJadeB1Guid)
-                        second = nowMs - startMs;
+                    else if (action == JadeStaffPolicy.ActionJadeB2Guid)
+                    {
+                        if (previous == JadeStaffPolicy.ActionJadeB1Guid)
+                        {
+                            second = nowMs - startMs;
+                        }
+                        else
+                        {
+                            startMs = nowMs;
+                            firstTick = tick;
+                            second = 0;
+                            third = fourth = recovery = -1;
+                            lastPose = 47;
+                        }
+                    }
                     else if (action == JadeStaffPolicy.ActionJadeB2124Guid && previous == JadeStaffPolicy.ActionJadeB2Guid && second >= 0)
                         third = nowMs - startMs;
                     else if (action == JadeStaffPolicy.ActionJadeB2124KicksGuid && previous == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0)

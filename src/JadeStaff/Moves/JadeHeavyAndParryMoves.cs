@@ -37,6 +37,7 @@ namespace NRFWJadeStaff
         {
             ChargeStatesByHero.Clear();
             FollowUps.Clear();
+            JadeChargeSetup.Reset();
             _pawnIdx = -1;
             _playerCtrlIdx = -1;
             _staminaIdx = -1;
@@ -165,7 +166,7 @@ namespace NRFWJadeStaff
 
             if (resolved == null || resolved.Length == 0) return;
 
-            resolved = JadeStudioCombo.ApplyCadence(spec, resolved);
+            resolved = JadeStudioCombo.ApplyCadence(spec, resolved, b2IsOpener: !JadeStaffMod.IncludeB1Opener);
             int maxFrames = Math.Max(1, spec.TotalFrames);
             for (int i = 0; i < resolved.Length; ++i)
             {
@@ -486,11 +487,19 @@ namespace NRFWJadeStaff
                 RebuildChargeD2FallbackCollider(td, spec);
 
             var hit = spec.HitWindows[0];
-            var start = JadeStaffRegistry.FrameFP(hit.StartFrame);
-            td.Sections?.Add(JadeStaffRegistry.MakeSection(
-                (QuantumActionSectionId)JadeStaffPolicy.SectionWindup, FP._0, start));
-            td.Sections?.Add(JadeStaffRegistry.MakeSection(
-                (QuantumActionSectionId)JadeStaffPolicy.SectionImpact, start, JadeStaffRegistry.FrameFP(hit.EndFrame)));
+            JadeChargeContact contact = default;
+            contact.Include(hit.StartFrame, hit.EndFrame);
+            SyncChargeSections(action, contact);
+        }
+
+        internal static void SyncChargeSections(ActionData action, JadeChargeContact contact)
+        {
+            var sections = action.TimelineData?.Sections;
+            if (sections == null || !contact.Valid) return;
+            var start = JadeStaffRegistry.FrameFP(contact.Start);
+            UpdateSectionStart(sections, (QuantumActionSectionId)JadeStaffPolicy.SectionWindup, FP._0, start);
+            UpdateSectionStart(sections, (QuantumActionSectionId)JadeStaffPolicy.SectionImpact, start,
+                JadeStaffRegistry.FrameFP(contact.End));
         }
 
         private static void RebuildChargeD2FallbackCollider(TimelineActionData td, JadeActionTimingSpec spec)
@@ -565,6 +574,8 @@ namespace NRFWJadeStaff
 
             int reqId = ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
             long curTimeRaw = ac->ActionCtx.Time.RawValue;
+            JadeChargeSetup.Observe(heroRef.Raw, activeActionGuid, reqId, curTimeRaw,
+                ac->ActionCtx.SpeedScalar.RawValue, ac->ActionCtx.TargetHit.Value != 0);
             if (activeActionGuid is JadeStaffPolicy.ActionChargeHoldGuid or JadeStaffPolicy.ActionParryGuid)
             {
                 ChargeStatesByHero.Remove(heroRef.Raw);
@@ -609,27 +620,53 @@ namespace NRFWJadeStaff
             // Ask the native action first: its overdraft, discounts and exhaustion
             // rules cannot be inferred by comparing the balance to the flat cost.
             EnsureComponentIndices();
-            if (_staminaIdx <= 0 || !f.Has(heroRef, _staminaIdx) ||
-                !holdAction.CanAffordAction(f, heroRef, CostWarnMode.Suppress))
+            bool hasStamina = _staminaIdx > 0 && f.Has(heroRef, _staminaIdx);
+            string origin = $"from={JadeChargeView.Label(activeActionGuid)} lightReq={reqId} lightRaw={curTimeRaw}";
+            if (!hasStamina || !holdAction.CanAffordAction(f, heroRef, CostWarnMode.Suppress))
             {
-                JadeStaffMod.Write("chargeD2 hold-branch skipped (native cost unavailable; keeping light attack)");
+                string reason = hasStamina ? "cost-refused" : "no-stamina-component";
+                JadeStaffMod.Write($"chargeD2 hold-branch skipped (native cost unavailable; keeping light attack) {origin} reason={reason} tick={f.Number}");
                 return false;
             }
 
             // B1/B2 paid 12/14. The hold consumes the remaining 12 through the native
             // cost helper (24/26 total). Both possible releases are free, even on the last point.
-            bool started = TryBranch(f, heroRef, ac, holdAction, JadeStaffPolicy.ActionChargeHoldGuid, out int result);
-            if (started) ChargeStatesByHero.Remove(heroRef.Raw);
-            JadeStaffMod.Write($"charge begin={started} tick={f.Number} heldTicks={state.HeldTicks} exec={result}");
+            var weapon = ac->ActionCtx.Weapon;
+            if (!weapon.IsValid) weapon = EquipmentAPI.GetEquippedMainhand(f, heroRef);
+            var source = new JadeBranchOrigin(activeActionGuid, reqId, weapon.Raw);
+            bool started = TryBranch(f, heroRef, ac, holdAction, JadeStaffPolicy.ActionChargeHoldGuid, out int result, source);
+            if (started)
+            {
+                ChargeStatesByHero.Remove(heroRef.Raw);
+                FollowUps[heroRef.Raw] = JadeFollowUp.ForCharge(result, weapon.Raw);
+            }
+            JadeStaffMod.Write($"charge begin={started} tick={f.Number} heldTicks={state.HeldTicks} exec={result} {origin}");
             return started;
         }
 
         private static unsafe bool StepFollowUp(Frame f, EntityRef hero, ActionComponent* ac, long action,
             int request, long timeRaw, JadeStaffRegistry.RegistrySession session)
         {
+            bool charging = action == JadeStaffPolicy.ActionChargeHoldGuid;
             if (!FollowUps.TryGetValue(hero.Raw, out var state))
+            {
+                // Only the verified hold entry may arm a release. A parry has its own success signal.
+                if (charging) return false;
                 FollowUps[hero.Raw] = state = new JadeFollowUp();
-            bool held = action == JadeStaffPolicy.ActionChargeHoldGuid && ReadIsHoldingNormalAttack(f, hero, ac);
+            }
+            JadeBranchOrigin? source = null;
+            if (charging)
+            {
+                var equipped = EquipmentAPI.GetEquippedMainhand(f, hero);
+                if (!state.OwnsCharge(request, ac->ActionCtx.Weapon.Raw, equipped.Raw))
+                {
+                    FollowUps.Remove(hero.Raw);
+                    JadeStaffMod.Write($"charge cancelled reason=owner-changed tick={f.Number} request={request} timeRaw={timeRaw}");
+                    return false;
+                }
+                source = new JadeBranchOrigin(action, request, equipped.Raw);
+            }
+            bool held = charging && ReadIsHoldingNormalAttack(f, hero, ac);
             long next = state.Decide(action, request, timeRaw, held, ac->ActionCtx.StateIndex);
             if (next == 0 || !session.Actions.TryGetValue(next, out var followUp)) return false;
 
@@ -637,17 +674,16 @@ namespace NRFWJadeStaff
             if (ac->ActionLayerData.Id.Value != action ||
                 ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer] != request) return false;
             bool parried = next == JadeStaffPolicy.ActionRiposteGuid;
-            bool started = TryBranch(f, hero, ac, followUp, next, out int result);
-            if (started && !parried)
-                ac->ActionCtx.IsChargeAttack = new QBoolean { Value = 1 };
+            bool started = TryBranch(f, hero, ac, followUp, next, out int result, source);
             string label = parried ? "DB4 parried -> riposte" :
                 next == JadeStaffPolicy.ActionChargeD2Guid ? "charge full" : "charge release";
-            JadeStaffMod.Write($"{label} started={started} tick={f.Number} request={request} timeRaw={timeRaw} exec={result}");
+            JadeStaffMod.Write($"{label} started={started} tick={f.Number} request={request} timeRaw={timeRaw} exec={result}" +
+                (parried ? "" : $" held={held}"));
             return started;
         }
 
         internal static unsafe bool TryBranch(Frame f, EntityRef hero, ActionComponent* ac, ActionData next,
-            long guid, out int result)
+            long guid, out int result, JadeBranchOrigin? source = null)
         {
             result = -1;
             var mainhand = EquipmentAPI.GetEquippedMainhand(f, hero);
@@ -655,12 +691,43 @@ namespace NRFWJadeStaff
                 ArmamentAPI.TryGetRuntimeArmament(f, mainhand)?.Id.Value != JadeStaffPolicy.ArmamentGuid)
                 return false;
 
-            result = ac->Execute(f, next, null, false, FP._0, ActionComponent.ActionLayer, false, true, default);
-            if (ac->ActionLayerData.Id.Value != guid) return false;
-            // Execute clears the previous ActionRuntime, including its weapon. These
-            // branches bypass the controller's setup callback. Bind the actual staff
-            // before the first collision sample, never a template or an offhand.
-            next.SetWeapon(f, hero, mainhand);
+            ActionComponent.BeforeActionExecutedDelegate? prepare = null;
+            if (source is { } prior)
+            {
+                if (!prior.CanPrepare(guid) || !prior.Matches(ac->ActionLayerData.Id.Value,
+                    ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer], mainhand.Raw)) return false;
+                prepare = JadeChargeSetup.Prepare(f, hero, mainhand, prior, guid, next);
+                // The native getters and delegate binding can run game code. Revalidate
+                // after they return, before aborting the action and consuming its cost.
+                var equipped = EquipmentAPI.GetEquippedMainhand(f, hero);
+                if (!prior.Matches(ac->ActionLayerData.Id.Value,
+                    ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer], equipped.Raw)) return false;
+            }
+
+            // Execute exactly once. A missing callback falls back to the previous post-execute bind.
+            result = ac->Execute(f, next, prepare, false, FP._0, ActionComponent.ActionLayer, false, true, default);
+            if (!source.HasValue)
+            {
+                if (ac->ActionLayerData.Id.Value != guid) return false;
+                next.SetWeapon(f, hero, mainhand);
+                return true;
+            }
+
+            if (EquipmentAPI.GetEquippedMainhand(f, hero).Raw != mainhand.Raw ||
+                !JadeBranchOrigin.Started(guid, result, ac->ActionLayerData.Id.Value,
+                    ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer])) return false;
+            bool ready = ac->ActionCtx.Weapon.Raw == mainhand.Raw;
+            bool charged = ac->ActionCtx.IsChargeAttack.Value != 0;
+            if (!ready)
+            {
+                next.SetWeapon(f, hero, mainhand);
+                if (ac->ActionCtx.Weapon.Raw != mainhand.Raw ||
+                    !JadeBranchOrigin.Started(guid, result, ac->ActionLayerData.Id.Value,
+                        ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer])) return false;
+            }
+            if (!charged && JadeChargeGrip.IsRelease(guid))
+                ac->ActionCtx.IsChargeAttack = new QBoolean { Value = 1 };
+            JadeChargeSetup.Report(hero.Raw, guid, result, prepare != null, ready, charged);
             return true;
         }
 
