@@ -32,13 +32,26 @@ namespace NRFWJadeStaff
             double length = Math.Sqrt(forwardX * forwardX + forwardZ * forwardZ);
             X = length > 1e-5 ? forwardX / length : 0;
             Z = length > 1e-5 ? forwardZ / length : 1;
-            if (!P.ComputeRazorRangSoftLockAim(x, z, X, Z, candidates, manual ? 25 : second ? 22 : P.RazorRangSoftLockRadiusMeters,
-                manual ? 0 : second ? Math.Cos(45 * Rad) : P.RazorRangSoftLockMinDot,
-                manual ? 90 : second ? 52 : P.RazorRangSoftLockMaxCorrectionDeg,
-                out double aimX, out double aimZ, out var chosen)) return default;
+            if (manual && candidates.Count == 1)
+            {
+                // The controller has already selected a living enemy. Orbit exit
+                // can be on the other side of it, and the hero can be moving away.
+                var locked = candidates[0];
+                double dx = locked.X - x, dz = locked.Z - z;
+                double range = Math.Sqrt(dx * dx + dz * dz);
+                if (locked.EntityRaw == 0 || !double.IsFinite(range) || range < 1e-5) return default;
+                X = dx / range;
+                Z = dz / range;
+                Target = locked.EntityRaw;
+                return locked;
+            }
+
+            if (!P.ComputeRazorRangSoftLockAim(x, z, X, Z, candidates, second ? 22 : P.RazorRangSoftLockRadiusMeters,
+                second ? Math.Cos(45 * Rad) : P.RazorRangSoftLockMinDot,
+                second ? 52 : P.RazorRangSoftLockMaxCorrectionDeg,
+                out _, out _, out var chosen)) return default;
 
             Target = chosen.EntityRaw;
-            if (manual) { X = aimX; Z = aimZ; }
             return chosen;
         }
 
@@ -76,8 +89,8 @@ namespace NRFWJadeStaff
         }
     }
 
-    // The height reference is the continuous walkable surface under the actual
-    // curved path. Never use the selected enemy's feet as a vertical destination.
+    // Local terrain under the current heading. A locked upper platform is
+    // handled separately so a missing sample never becomes a climb command.
     internal struct RazorRangGround
     {
         private const double Clearance = P.RazorRangChestHeightOffsetMeters;
@@ -105,14 +118,19 @@ namespace NRFWJadeStaff
         // retaining the exact grade on a uniform ramp. All distances are horizontal.
         internal double Follow(double dt, double y, double distance, double here, double next, double ahead)
         {
+            // A short interruption on a slope can leave the projectile outside
+            // the usual band. Recover only if both forward samples confirm the ramp.
+            double error = here + Clearance - y;
+            bool confirmedRamp = Math.Abs(error) <= .95 && Continuous(next, ahead, distance) &&
+                error * (next - here) > 0 && (ahead - next) * (next - here) > 0;
             HasSurface = dt > 0 && distance > 0 && double.IsFinite(here) &&
-                Math.Abs(here + Clearance - y) <= 0.58 && Continuous(here, next, distance);
+                (Math.Abs(error) <= 0.58 || confirmedRamp) && Continuous(here, next, distance);
             if (!HasSurface) return _grade = 0;
 
             double rise = next - here;
             if (Continuous(next, ahead, distance))
                 rise += (here - 2 * next + ahead) * 0.22;
-            double correction = (here + Clearance - y) * (1 - Math.Exp(-28 * dt));
+            double correction = error * (1 - Math.Exp(-28 * dt));
             double desired = Math.Clamp((rise + correction) / distance, -MaxGrade, MaxGrade);
             _grade += (desired - _grade) * (1 - Math.Exp(-78 * dt));
             return _grade;

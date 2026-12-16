@@ -48,6 +48,7 @@ namespace NRFWJadeStaff
         private static bool _loggedFirstProjSpawn;
         private static int _loggedFlights;
         private static int _retrySurfaceFrame;
+        private static int _retryFloorFrame;
         private static bool _loggedFirstSecondThrow;
 
         private static int _heroIdx = -1;
@@ -112,6 +113,7 @@ namespace NRFWJadeStaff
             _loggedFirstProjSpawn = false;
             _loggedFlights = 0;
             _retrySurfaceFrame = 0;
+            _retryFloorFrame = 0;
             _loggedFirstSecondThrow = false;
             JadeHeavyAndParryMoves.ResetChargeState();
         }
@@ -626,7 +628,7 @@ namespace NRFWJadeStaff
                 {
                     var offset = JadeStaffPolicy.OrbitOffset(stateTimeSec + dtSec, JadeStaffPolicy.RazorRangOrbitDurationSeconds,
                         JadeStaffPolicy.RazorRangOrbitRadiusMeters, state.OrbitStartAngleRad);
-                    double surface = SampleFloor(__0, ownerX + offset.X, ownerY, ownerZ + offset.Z);
+                    double surface = SampleFloor(__0, ownerX + offset.X, ownerY, ownerZ + offset.Z, 1.1, out _);
                     orbitHeight += RazorRangGround.OrbitLift(stateTimeSec + dtSec, surface - ownerY);
                 }
 
@@ -694,14 +696,16 @@ namespace NRFWJadeStaff
                 double dirX = state.Guide.X, dirZ = state.Guide.Z;
                 double speed = JadeStaffPolicy.RazorRangStraightSpeedMetersPerSec;
                 double distance = RazorRangGround.ProbeSpacing(dtSec);
-                double here = SampleFloor(__0, curX, curY - JadeStaffPolicy.RazorRangChestHeightOffsetMeters, curZ);
+                double here = SampleFloor(__0, curX, curY - JadeStaffPolicy.RazorRangChestHeightOffsetMeters, curZ, .96, out string centreSource);
                 double next = double.NaN, ahead = double.NaN;
+                string nextSource = "skipped";
                 if (double.IsFinite(here))
                 {
                     double dx = dirX * distance, dz = dirZ * distance;
-                    next = SampleFloor(__0, curX + dx, here, curZ + dz);
+                    double band = .12 + .85 * distance;
+                    next = SampleFloor(__0, curX + dx, here, curZ + dz, band, out nextSource);
                     if (RazorRangGround.Continuous(here, next, distance))
-                        ahead = SampleFloor(__0, curX + 2 * dx, next, curZ + 2 * dz);
+                        ahead = SampleFloor(__0, curX + 2 * dx, next, curZ + 2 * dz, band, out _);
                 }
                 double grade = state.Ground.Follow(dtSec, curY, distance, here, next, ahead);
                 double horizontal = speed / Math.Sqrt(1 + grade * grade);
@@ -714,12 +718,12 @@ namespace NRFWJadeStaff
                     if (!state.Ground.HasSurface && !state.LoggedGap)
                     {
                         state.LoggedGap = true;
-                        JadeStaffMod.Write($"razorRang level fallback entity={__1.Raw} time={stateTimeSec:F3}");
+                        JadeStaffMod.Write($"razorRang level fallback entity={__1.Raw} time={stateTimeSec:F3} floor={centreSource}/{nextSource} clearance={curY - here:F2} rise={next - here:F2}");
                     }
                     if (!state.LoggedSlope && Math.Abs(grade) > 0.05)
                     {
                         state.LoggedSlope = true;
-                        JadeStaffMod.Write($"razorRang slope entity={__1.Raw} grade={grade:F2} clearance={curY - here:F2}");
+                        JadeStaffMod.Write($"razorRang slope entity={__1.Raw} grade={grade:F2} clearance={curY - here:F2} floor={centreSource}/{nextSource}");
                     }
                 }
             }
@@ -795,8 +799,29 @@ namespace NRFWJadeStaff
             Z = FP.FromRaw(JadeStaffPolicy.ValueToRawFP(z)),
         };
 
-        private static double SampleFloor(Frame f, double x, double y, double z)
+        private static double SampleFloor(Frame f, double x, double y, double z, double band, out string source)
         {
+            // Use the same simulation collision floor as landing and companion
+            // placement. Probe a narrow vertical band, never the closest ledge.
+            source = "none";
+            if (f.Number >= _retryFloorFrame)
+            {
+                try
+                {
+                    var ray = Vector(x, y + band, z);
+                    var reach = FP.FromRaw(JadeStaffPolicy.ValueToRawFP(band * 2 + .02));
+                    if (Physics.TryProjectToFloor(f, ray, reach, out var floor))
+                    {
+                        source = "collision";
+                        return floor.Y.RawValue / (double)JadeStaffPolicy.RawFpOne;
+                    }
+                }
+                catch (Exception e)
+                {
+                    _retryFloorFrame = f.Number + 60;
+                    JadeStaffMod.ReportError("razorRang-floor (nav only for 60 ticks)", e);
+                }
+            }
             if (f.Number < _retrySurfaceFrame) return double.NaN;
             try
             {
@@ -808,14 +833,20 @@ namespace NRFWJadeStaff
                 // to a ledge or to the other side of a wall.
                 int tri = nav.NavMesh.FindTriangle(f, probe, nav.NavMeshDynamicData,
                     out FPVector3 hit, uint.MaxValue, false, -1);
-                if (tri < 0 || Math.Abs(hit.X.RawValue - probe.X.RawValue) > 1024 ||
-                    Math.Abs(hit.Z.RawValue - probe.Z.RawValue) > 1024) return double.NaN;
+                if (tri < 0) return double.NaN;
+                if (Math.Abs(hit.X.RawValue - probe.X.RawValue) > 1024 ||
+                    Math.Abs(hit.Z.RawValue - probe.Z.RawValue) > 1024)
+                {
+                    source = "side";
+                    return double.NaN;
+                }
+                source = "nav";
                 return hit.Y.RawValue / (double)JadeStaffPolicy.RawFpOne;
             }
             catch (Exception e)
             {
                 _retrySurfaceFrame = f.Number + 60;
-                JadeStaffMod.ReportError("razorRang-surface (level flight for 60 ticks)", e);
+                JadeStaffMod.ReportError("razorRang-surface (collision only for 60 ticks)", e);
                 return double.NaN;
             }
         }

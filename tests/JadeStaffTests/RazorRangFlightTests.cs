@@ -27,6 +27,19 @@ internal static class RazorRangFlightTests
         check(guide.X == 0 && guide.Z == 1 && guide.Target == 0, "empty cast cannot latch on mid-flight");
         check(guide.Begin(false, 0, 0, 0, 1, new[] { far }, true).EntityRaw == far.EntityRaw &&
               Math.Abs(guide.X / guide.Z - far.X / far.Z) < 1e-6, "manual aim takes priority over assist");
+        foreach (bool second in new[] { false, true })
+        {
+            foreach (var locked in new[] { new Enemy(21, -3, -4), new Enemy(22, 24, 18), new Enemy(23, -.06, .08) })
+            {
+                var acquired = guide.Begin(second, 0, 0, 0, 1, new[] { locked }, true);
+                check(acquired == locked && guide.Target == locked.EntityRaw &&
+                    Math.Abs(guide.X * locked.Z - guide.Z * locked.X) < 1e-6 &&
+                    guide.X * locked.X + guide.Z * locked.Z > 0,
+                    $"manual release follows live lock even when facing away, distant or close: second={second} id={locked.EntityRaw}");
+            }
+            check(guide.Begin(second, 0, 0, 1, 0, new[] { new Enemy(24, 0, 0) }, true).EntityRaw == 0 &&
+                  guide.X == 1 && guide.Z == 0, "coincident target has no horizontal direction");
+        }
         var symmetric = near with { EntityRaw = 18, X = -near.X };
         check(guide.Begin(true, 0, 0, 0, 1, new[] { near, symmetric }) == near &&
               guide.Begin(true, 0, 0, 0, 1, new[] { symmetric, near }) == near, "ties ignore scan order");
@@ -135,6 +148,17 @@ internal static class RazorRangFlightTests
         check(ground.Follow(.016, Height, .6, double.NaN, 0, 0) == 0, "missing centre height is safe");
         check(!ground.HasSurface && ground.Follow(.016, Height, .6, 0, .14, .28) > 0 && ground.HasSurface,
             "sampling resumes on the original level after a gap");
+        foreach (int sign in new[] { -1, 1 })
+        {
+            var missed = new RazorRangGround();
+            missed.Follow(.016, Height, .6, 0, .2 * sign, .4 * sign);
+            missed.Follow(.016, Height, .6, double.NaN, double.NaN, double.NaN);
+            double recovered = missed.Follow(.016, Height, .6, .65 * sign, .82 * sign, .99 * sign);
+            check(missed.HasSurface && recovered * sign > .1,
+                $"resume a continuous ramp after a missed probe, direction={sign}");
+            check(missed.Follow(.016, Height, .6, .65 * sign, .65 * sign, double.NaN) == 0,
+                "do not capture an unconfirmed shelf when far from nominal clearance");
+        }
         check(RazorRangGround.OrbitLift(.35, double.NaN) == 0 &&
               RazorRangGround.OrbitLift(.35, 2) == 0 &&
               RazorRangGround.OrbitLift(.10, .3) == 0, "orbit ignores cliffs, missing data and early samples");
