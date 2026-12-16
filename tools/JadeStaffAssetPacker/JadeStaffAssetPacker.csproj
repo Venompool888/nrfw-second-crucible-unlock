@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Offline external asset packer for NRFWJadeStaff (T-190). Source only; never bundles copyrighted third-party assets. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/JadeStaff/AssetFormat.cs" Link="AssetFormat.cs" />
+    <Compile Include="../../src/JadeStaff/JadeStaffPolicy.cs" Link="JadeStaffPolicy.cs" />
+  </ItemGroup>
+</Project>

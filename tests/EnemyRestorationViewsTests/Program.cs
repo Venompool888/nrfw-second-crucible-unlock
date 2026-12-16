@@ -154,8 +154,8 @@ internal static class Program
         SetupSources(ctx, catalog);
         created = EntityViewData.Created;
         Check(Ensure(ctx, catalog), "complete fourteen profile canonical graph ready");
-        Check(ctx.m_assetByGuid.Count == 14 && ctx.m_loadedWrappers.Count == 14 && ctx.m_allAssets.Count == 14,
-            "fourteen canonical views registered in all Unity stores");
+        Check(ctx.m_assetByGuid.Count == 14 && ctx.m_loadedWrappers.Count == 14 && ctx.m_allAssets.Count == 0,
+            "fourteen canonical views registered in resolver maps only, never in static m_allAssets");
         foreach (var p in catalog.Profiles)
         {
             var guid = new AssetGuid { Value = p.ViewGuid };
@@ -188,13 +188,13 @@ internal static class Program
         Check(InitializeQuantumAssetDatabase.GeneratedLut == null, "fallback never writes GeneratedLut");
         Check(ctx.m_loadedWrappers[new AssetGuid { Value = OfficialLutGuid }].Pointer == lut.Pointer,
             "fallback preserves official LUT wrapper identity");
-        Check(ctx.m_assetByGuid.Count == 2 && ctx.m_loadedWrappers.Count == 3 && ctx.m_allAssets.Count == 2,
-            "fallback appends only enemy stores alongside original LUT");
+        Check(ctx.m_assetByGuid.Count == 2 && ctx.m_loadedWrappers.Count == 3 && ctx.m_allAssets.Count == 0,
+            "fallback appends only enemy resolver maps alongside original LUT, leaving m_allAssets untouched");
         Check(UnityEngine.ScriptableObject.Created - created == 2 && UnityEngine.Object.Destroyed == destroyed,
             "fallback creates only two enemy wrappers and destroys no source");
         created = UnityEngine.ScriptableObject.Created;
         Check(Ensure(ctx, catalog) && UnityEngine.ScriptableObject.Created == created &&
-            ctx.m_loadedWrappers.Count == 3 && ctx.m_allAssets.Count == 2, "fallback repeat has no additions");
+            ctx.m_loadedWrappers.Count == 3 && ctx.m_allAssets.Count == 0, "fallback repeat has no additions");
 
         ctx = Context(); lut = CacheOfficialLut(ctx);
         ctx.m_loadedWrappers.Remove(new AssetGuid { Value = OfficialLutGuid });
@@ -399,6 +399,67 @@ internal static class Program
         PoolingSystem.Active.m_prefabs[1].RootInstance.Component = new GenericNpcEntityView();
         Check(Ensure(ctx, catalog), "generic profile also accepts empty ViewConfigs array");
     }
+    private static void SharedListShiftAndRetireChecks()
+    {
+        var catalog = Catalog();
+        var ctx = Context();
+        var staticAsset = new EntityViewData { Guid = new AssetGuid { Value = 100 }, Path = "static/asset" };
+        var staticWrapper = new EntityViewDataAsset { AssetGuid = staticAsset.Guid };
+        ctx.m_allAssets.Add(staticAsset);
+        ctx.m_assetByGuid.Add(staticAsset.Guid, staticAsset);
+        ctx.m_loadedWrappers.Add(staticAsset.Guid, staticWrapper);
+        ctx.m_allAssets.ThrowAfterAdd = 1; // Would fail if Ensure ever wrote to m_allAssets.
+        Check(Ensure(ctx, catalog), "enemy views register without touching static m_allAssets");
+        Check(ctx.m_allAssets.Count == 1 && ctx.m_allAssets[0].Pointer == staticAsset.Pointer,
+            "dynamic enemy views never enter static m_allAssets enumeration");
+        ctx.m_allAssets.RemoveAt(0);
+        Check(Ensure(ctx, catalog), "enemy view ownership is immune to m_allAssets shifts/removals");
+        ctx.m_allAssets.ThrowAfterAdd = 0;
+
+        // Multi-session re-entry on the same RuntimeAssetResolutionContext: RetireContext
+        // releases only our owned registrations and destroys only our wrappers, allowing
+        // Session 2's fresh dynamic EntityViewData pointers (and even a replaced pool) to bind cleanly.
+        var retire = typeof(EnemyRestorationViews).GetMethod("RetireContext", BindingFlags.Static | BindingFlags.NonPublic);
+        Check(retire != null, "EnemyRestorationViews exposes RetireContext for session re-entry");
+        int destroyedBefore = UnityEngine.Object.Destroyed;
+        retire.Invoke(null, new object[] { ctx });
+        Check(UnityEngine.Object.Destroyed - destroyedBefore == 2, "RetireContext destroys both Session 1 wrappers");
+        Check(ctx.m_assetByGuid.Count == 1 && ctx.m_assetByGuid[staticAsset.Guid].Pointer == staticAsset.Pointer &&
+            ctx.m_loadedWrappers.Count == 1 && ctx.m_loadedWrappers[staticAsset.Guid].Pointer == staticWrapper.Pointer,
+            "RetireContext removes only owned enemy entries and preserves unrelated resolver entries");
+
+        // Session 2: brand new dynamic EntityViewData pointers + fresh PoolingSystem on the same ctx.
+        var session2 = new EntityViewData[catalog.Profiles.Length];
+        for (int i = 0; i < session2.Length; ++i)
+        {
+            var p = catalog.Profiles[i];
+            session2[i] = new EntityViewData { Guid = new AssetGuid { Value = p.ViewGuid }, Path = p.Path("view") };
+        }
+        SetupSources(ctx, catalog);
+        Check(Ensure(ctx, catalog, session2), "Session 2 binds fresh dynamic views on reused context after RetireContext");
+        for (int i = 0; i < session2.Length; ++i)
+        {
+            var guid = session2[i].Guid;
+            Check(ctx.m_assetByGuid[guid].Pointer == session2[i].Pointer &&
+                ctx.m_loadedWrappers[guid].AssetObject.Pointer == session2[i].Pointer,
+                "Session 2 view lookup resolves new dynamic pointer: " + i);
+        }
+        Check(ctx.m_allAssets.Count == 0, "Session 2 also keeps m_allAssets completely empty");
+
+        // Foreign entry safety during RetireContext: never removes or destroys a foreign wrapper.
+        var foreignWrapper = new EntityViewDataAsset { AssetGuid = session2[0].Guid };
+        ctx.m_loadedWrappers[session2[0].Guid] = foreignWrapper;
+        destroyedBefore = UnityEngine.Object.Destroyed;
+        Throws(() =>
+        {
+            try { retire.Invoke(null, new object[] { ctx }); }
+            catch (TargetInvocationException e) when (e.InnerException != null)
+            { ExceptionDispatchInfo.Capture(e.InnerException).Throw(); }
+        }, "RetireContext refuses to remove a foreign wrapper");
+        Check(ctx.m_loadedWrappers[session2[0].Guid].Pointer == foreignWrapper.Pointer &&
+            UnityEngine.Object.Destroyed - destroyedBefore == 1,
+            "RetireContext preserves foreign wrapper and destroys only the still-owned wrapper");
+    }
     private static void Main()
     {
         var catalog = Catalog();
@@ -412,13 +473,14 @@ internal static class Program
         CostumeChecks();
         CanonicalChecks();
         FallbackChecks();
+        SharedListShiftAndRetireChecks();
 
         ctx = Context();
         Check(Ensure(ctx, catalog), "register ready");
-        Check(ctx.m_assetByGuid.Count == 2 && ctx.m_loadedWrappers.Count == 2 && ctx.m_allAssets.Count == 2, "register all three stores");
+        Check(ctx.m_assetByGuid.Count == 2 && ctx.m_loadedWrappers.Count == 2 && ctx.m_allAssets.Count == 0, "register resolver maps only, never static m_allAssets");
         created = UnityEngine.ScriptableObject.Created;
         Check(Ensure(ctx, catalog), "repeat is ready");
-        Check(UnityEngine.ScriptableObject.Created == created && ctx.m_allAssets.Count == 2, "repeat creates/adds nothing");
+        Check(UnityEngine.ScriptableObject.Created == created && ctx.m_allAssets.Count == 0, "repeat creates/adds nothing");
         var first = ctx.m_loadedWrappers[new AssetGuid { Value = catalog.Profiles[0].ViewGuid }];
         var view = (EntityViewDataAsset)first;
         Check(view.ViewPrefabRef.Guid.m_data1 == 10 && view.ViewConfigs.Length == 1 && view.ViewConfigsRef.Id == 0, "exact native root and official settings");
@@ -471,9 +533,8 @@ internal static class Program
             "rollback retains all original cache/list pointers");
 
         ctx = Context();
-        ctx.m_allAssets.ThrowAfterAdd = 2;
-        Throws(() => Ensure(ctx, catalog), "exception after list insertion");
-        Empty(ctx, "list failure rolls back appended data");
+        ctx.m_allAssets.ThrowAfterAdd = 1;
+        Check(Ensure(ctx, catalog) && ctx.m_allAssets.Count == 0, "Ensure never writes to static m_allAssets");
 
         ctx = Context();
         AssetBase.Resolve = _ => null;

@@ -121,6 +121,19 @@ if(!weaponRootChecks.Contains("UnityEngine.GameObject.GetComponent") ||
  !weaponRootChecks.Any(c=>c.EndsWith(".TryCast<Il2Cpp.EnemyWeaponView>")))
  throw new Exception("Private weapon root is not validated through native EnemyWeaponView.");
 Console.WriteLine("PASS: private weapon wrappers require canonical simulation data and native item roots; no duplicate data or activating load result.");
+foreach(string dynamicViewType in new[]{"EnemyRestorationViews","EnemyRestorationWeaponViews"}) {
+ var dvType=plugin.TypeDefinitions.Single(t=>provider.GetTypeFromDefinition(plugin,t,0)=="CrucibleUnlock."+dynamicViewType);
+ var dvCalls=plugin.GetTypeDefinition(dvType).GetMethods().Where(h=>plugin.GetMethodDefinition(h).RelativeVirtualAddress!=0).SelectMany(Calls).ToArray();
+ if(dvCalls.Any(c=>c.Contains("List`1<"+Q+"AssetObject>.Add",StringComparison.Ordinal)||c.Contains("List`1<"+Q+"AssetObject>.RemoveAt",StringComparison.Ordinal)))
+  throw new Exception("T-195: dynamic view module mutates static ctx.m_allAssets list: "+dynamicViewType);
+}
+if(!Calls(pump).Contains("CrucibleUnlock.EnemyRestorationRuntime.RetireBoundViews"))
+ throw new Exception("T-195: PumpCurrentViews must retire bound views on a new simulation snapshot for the same resolver.");
+var retireCalls=Calls(PluginMethod("CrucibleUnlock.EnemyRestorationRuntime","RetireBoundViews"));
+foreach(string dynamicViewType in new[]{"EnemyRestorationViews","EnemyRestorationWeaponViews"})
+ if(!retireCalls.Contains("CrucibleUnlock."+dynamicViewType+".RetireContext"))
+  throw new Exception("T-195: RetireBoundViews does not retire "+dynamicViewType);
+Console.WriteLine("PASS: T-195 dynamic enemy views/weapons never mutate static ctx.m_allAssets, and PumpCurrentViews retires both on session re-entry.");
 foreach(string helper in new[]{"EnemyRestorationKeeperWeaponViews","EnemyRestorationReactionViews"})
  if(!Calls(pump).Contains("CrucibleUnlock."+helper+".Ensure"))
   throw new Exception("Pump does not gate animation source readiness: "+helper);
