@@ -30,8 +30,7 @@ Check(!SurvivalPolicy.ShouldActivateSession(null, isOffline: true, realmName: "T
 Check(nullReason == "disabled_by_config", "Null settings refusal reason is disabled_by_config");
 
 // 2. Single-player & realm filter safety checks (positive + counterexamples).
-var optedIn = SurvivalPolicy.CreateSafeDefaultSettings();
-optedIn.Enabled = true;
+var optedIn = SurvivalPolicy.CreateSafeDefaultSettings() with { Enabled = true };
 Check(SurvivalPolicy.ShouldActivateSession(optedIn, isOffline: true, realmName: "SurvivalTestA", out string actReason),
     "Enabled + offline + empty realm filter activates");
 Check(actReason == "activated", "Activation reason is activated");
@@ -42,7 +41,7 @@ Check(!SurvivalPolicy.ShouldActivateSession(optedIn, isOffline: null, realmName:
     "Counterexample: unknown offline state MUST be rejected");
 Check(unknownReason == "online_or_unknown_session_blocked", "Unknown offline refusal reason recorded");
 
-optedIn.SurvivalRealmName = "  Hardcore_Test  ";
+optedIn = optedIn with { SurvivalRealmName = "  Hardcore_Test  " };
 var filtered = optedIn.CloneSanitized();
 Check(filtered.SurvivalRealmName == "Hardcore_Test", "Realm filter trims leading/trailing spaces");
 Check(SurvivalPolicy.ShouldActivateSession(filtered, isOffline: true, realmName: "hardcore_test", out _),
@@ -180,6 +179,10 @@ Check(hk.Step(isWindowFocused: true, isKeyDown: true), "Refocus + fresh press tr
 Check(!hk.Step(isWindowFocused: true, isKeyDown: false), "Key release does not trigger");
 Check(hk.Step(isWindowFocused: true, isKeyDown: true), "Second rising edge triggers");
 
+bool pendingPref = false, reported = false;
+Check(!SurvivalPolicy.SavePreferences(() => { pendingPref = true; throw new IOException(); }, () => pendingPref = false, e => reported = true) && !pendingPref && reported, "Save failure rolls back and cannot produce success notice");
+Check(SurvivalPolicy.SavePreferences(() => pendingPref = true, () => pendingPref = false, e => throw e) && pendingPref, "Successful save is retained");
+
 // 7. HUD formatting & boundary cases.
 CheckFloat(SurvivalPolicy.ComputeHungerFraction(150f, 300f), 0.5f, "Half hunger fraction is 0.5");
 CheckFloat(SurvivalPolicy.ComputeHungerFraction(-10f, 300f), 0f, "Negative hunger fraction clamps to 0");
@@ -237,9 +240,18 @@ Check(SurvivalPolicy.FormatDangerLine(syncingUnlimitedSnap).EndsWith(" · VeryLo
 Check(SurvivalPolicy.FormatHeaderLine(syncingUnlimitedSnap) == "SURVIVAL · VeryLongRealmNameExc  [F6]", "Long realm name truncates to 20 chars");
 
 // 8. Version & hook plan sanity checks.
-Check(SurvivalPolicy.Version == "0.1.0-t051.2", "Branch test version follows 0.1.0-t051.2 convention");
+Check(SurvivalPolicy.Version == "0.1.0-t098.2", "Branch test version follows 0.1.0-t098.2 convention");
 Check(SurvivalPolicy.PublicBuildId == "22928553", "Targets public build 22928553");
-Check(SurvivalHookPlan.Hooks.Length == 6, "Hook plan declares all 6 hooks");
+Check(SurvivalHookPlan.Hooks.Length == 8, "Hook plan includes the scoped config accessor");
+Check(SurvivalHookPlan.RequiredApiMethods.Length == 14, "All required native API contracts are present");
+var budget = new SurvivalFaultBudget();
+var ex = new InvalidOperationException("fault");
+Check(budget.Failure("test", ex, 0, 3).Contains(ex.ToString()), "First fault has full exception");
+Check(budget.Failure("test", ex, 1, 3) == null, "Repeated fault suppressed");
+budget.Success();
+Check(budget.Failure("test", ex, 10000, 3).Contains("suppressed=2") && !budget.Disabled, "Intermittent faults summarized, not fused");
+budget.Failure("test", ex, 10001, 3);
+Check(budget.Failure("test", ex, 10002, 3).Contains("DISABLED") && budget.Failure("test", ex, 10003, 3) == null, "Consecutive faults disable once");
 Check(SurvivalHookPlan.NativeLayouts.Length == 8, "Hook plan declares all 8 native layout assertions");
 Check(SurvivalHookPlan.RequiredRuntimeConfigUserProperties.Length == 28, "Hook plan declares all 28 RuntimeConfigUserData.Survival* properties");
 

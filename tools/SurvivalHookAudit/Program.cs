@@ -21,6 +21,7 @@ var properties = new HashSet<(string Assembly, string Type, string Property, boo
 string[] inspectedAssemblies =
 {
     SurvivalHookPlan.ForsakenAssembly,
+    "UnityEngine.CoreModule",
     SurvivalHookPlan.QuantumAssembly,
     SurvivalHookPlan.QuantumEngineAssembly,
     SurvivalHookPlan.QuantumDeterministicAssembly,
@@ -88,7 +89,7 @@ if (brokenCount != 0)
     throw new Exception("FAIL: regression fixture unexpectedly matched managed-array SystemBase[] signature.");
 Console.WriteLine("PASS: metadata gate rejects broken managed-array SystemSetup.CreateSystems signature.");
 
-// 2. Verify all 6 declared Harmony hook targets exist uniquely.
+// 2. Verify all declared Harmony hook targets exist uniquely.
 foreach (var spec in SurvivalHookPlan.Hooks)
 {
     int found = CountMethod(spec.Assembly, spec.Type, spec.Method, spec.ReturnType, spec.Parameters, spec.IsStatic);
@@ -154,6 +155,20 @@ Console.WriteLine($"PASS: compiled plugin uses non-generic ComponentTypeId compo
 var modTypeHandle = plugin.TypeDefinitions.Single(t => provider.GetTypeFromDefinition(plugin, t, 0) == "Survival.SurvivalMod");
 var modType = plugin.GetTypeDefinition(modTypeHandle);
 
+if (modType.GetMethods().Any(h => plugin.GetString(plugin.GetMethodDefinition(h).Name) == "OnGUI"))
+    throw new Exception("Survival must not draw through OnGUI (T-135: no IMGUI panels/HUD on the excavation line).");
+void RequireCall(string type, string method)
+{
+    if (!plugin.MemberReferences.Any(h => {
+        var m = plugin.GetMemberReference(h);
+        return m.GetKind() == MemberReferenceKind.Method && plugin.GetString(m.Name) == method &&
+            ResolveMemberParent(plugin, provider, m.Parent, out _, out _) == type;
+    })) throw new Exception($"Missing compiled call {type}.{method}");
+}
+RequireCall("Il2Cppframeworks.session.Session", "get_Game");
+RequireCall("Il2CppMoon.TheLoop.ViewFrame", "GetQtn");
+RequireCall("UnityEngine.Object", "Instantiate");
+RequireCall("UnityEngine.Object", "Destroy");
 foreach (var spec in SurvivalHookPlan.Hooks)
 {
     foreach (string callbackName in new[] { spec.Prefix, spec.Postfix }.Where(n => !string.IsNullOrEmpty(n)))
