@@ -136,7 +136,18 @@ internal static class RazorRangFlightTests
             TestSlope(check, dt, x => 0.72 * x, 0.20, "steep incline");
             TestSlope(check, dt, x => -0.72 * x, 0.20, "steep decline");
             TestOrbitExit(check, dt);
+            TestUpperLevel(check, dt, 9, 4);
+            TestUpperLevel(check, dt, 2, 3.5);
+            TestUpperLevel(check, dt, 1.12, 4);
+            TestLockedOverhead(check, dt);
         }
+
+        foreach (var level in new[] {
+            RazorRangAscent.Plan(0, 10, 4, 2), // the ground already follows the line to the target
+            RazorRangAscent.Plan(4, 10, 0, 4), // no dive to a lower floor
+            RazorRangAscent.Plan(0, 10, .6, 0),
+            RazorRangAscent.Plan(0, 10, double.NaN, 0) })
+            check(level.OrbitLift(.35) == 0, "a ramp, small bump, gap or lower floor does not initiate a high arc");
 
         var ground = new RazorRangGround();
         check(ground.Follow(.016, Height, .6, 0, .2, .4) > 0, "anticipates rising ground ahead");
@@ -162,6 +173,62 @@ internal static class RazorRangFlightTests
         check(RazorRangGround.OrbitLift(.35, double.NaN) == 0 &&
               RazorRangGround.OrbitLift(.35, 2) == 0 &&
               RazorRangGround.OrbitLift(.10, .3) == 0, "orbit ignores cliffs, missing data and early samples");
+    }
+
+    private static void TestLockedOverhead(Action<bool, string> check, double dt)
+    {
+        // Enemy directly above the owner. The orbit puts the blade in front
+        // of the player, so its initial horizontal bearing must point back.
+        var high = new Enemy(100, 0, 0, 4);
+        var arc = RazorRangAscent.Plan(0, 0, 4, double.NaN);
+        double x = 0, z = .42, y = Height;
+        bool bounded = true;
+        for (int i = 0; i * dt < .35; ++i)
+        {
+            double lift = arc.OrbitLift((i + 1) * dt);
+            var orbit = P.ComputeRazorRangFlightStep(i * dt, dt, .35, 1.12, Height + lift, 38, 1,
+                Math.PI / 2, false, x, y, z, 0, 0, 0, 0, 1);
+            x += orbit.VelocityX * dt;
+            y += orbit.VelocityY * dt;
+            z += orbit.VelocityZ * dt;
+            bounded &= orbit.VelocityY >= -1e-5 && orbit.VelocityY <= 22;
+        }
+        var guide = new RazorRangGuide();
+        var picked = guide.Begin(true, x, z, 0, 1, new[] { high }, true);
+        check(!high.WithinAutoHeight(x, 0, z) && picked == high && guide.Z < -.99 && bounded &&
+            y > 2 && y < 3, $"manual overhead takes priority and lifts through orbit at {1 / dt:F0}Hz");
+        arc.Launch(x, y, z, picked);
+        guide.Steer(dt, x, z, picked);
+        double grade = arc.Grade(dt, x, y, z, 0);
+        check(guide.Target == 0 && grade > 0 && guide.Z < -.99,
+            "close horizontal commit preserves the upward leg without steering after a dodge");
+    }
+
+    private static void TestUpperLevel(Action<bool, string> check, double dt, double range, double rise)
+    {
+        var high = new Enemy(92, 0, range, rise);
+        var arc = RazorRangAscent.Plan(0, range + 1.12, rise, 0);
+        double early = arc.OrbitLift(.21), lift = arc.OrbitLift(.35);
+        check(arc.OrbitLift(.175) == 0 && early > 0 && early < lift * .25 && lift < rise,
+            $"upper floor starts smoothly after half orbit, range={range} lift={lift:F2}");
+        double z = 0, y = Height + lift, last = 0, atTarget = double.NaN;
+        arc.Launch(0, y, 0, high);
+        bool smooth = true;
+        for (double t = 0; t < .65; t += dt)
+        {
+            // Lower floor, a missing projection, then the upper ledge on the last 20%.
+            double floor = z < .45 * range ? 0 : z < .8 * range ? double.NaN : rise;
+            double grade = arc.Grade(dt, 0, y, z, floor == 0 ? -.25 : 0);
+            double dz = Speed * dt / Math.Sqrt(1 + grade * grade);
+            if (z < range && z + dz >= range) atTarget = y + (range - z) * grade;
+            smooth &= double.IsFinite(grade) && grade >= -1e-5 && grade <= 4.001;
+            if (z >= .8 * range && z <= range) smooth &= y > rise + .15;
+            y += grade * dz;
+            z += dz;
+            last = grade;
+        }
+        check(smooth && Math.Abs(atTarget - rise - Height) < .27 && last == 0,
+            $"upper platform at {1 / dt:F0}Hz range={range}, arrival={atTarget:F2} target={rise + Height:F2}");
     }
 
     private static void TestOrbitExit(Action<bool, string> check, double dt)

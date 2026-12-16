@@ -111,7 +111,15 @@ namespace NRFWJadeStaff
     internal readonly record struct RazorRangSoftLockCandidate(
         ulong EntityRaw,
         double X,
-        double Z);
+        double Z,
+        double Y = double.NaN)
+    {
+        internal bool WithinAutoHeight(double x, double groundY, double z)
+        {
+            double dx = X - x, dz = Z - z;
+            return Math.Abs(Y - groundY) <= 1.25 + 0.85 * Math.Sqrt(dx * dx + dz * dz);
+        }
+    }
 
     internal sealed record JadeMoveFeelSpec(
         double CombatSpeedScale,
@@ -1002,8 +1010,8 @@ namespace NRFWJadeStaff
                 new JadeHitWindowSpec(18, 27, 1, -0.30, 24.0, 1.75, true,  DamageVisualCrushHeavy),
             });
 
-        internal const string RazorRangDescriptionZh = "掷出三刃翡翠飞镖绕身一周，随后沿地势飞出，稍向前方敌人偏转并穿透。按住额外消耗专注，连投第二镖，沿弧线追向目标。敌人仍可闪避。";
-        internal const string RazorRangDescriptionEn = "Throw a piercing glaive that circles you once, follows the terrain and veers slightly toward enemies. Hold to spend more Focus and send a second glaive curving after a target. Both can be dodged.";
+        internal const string RazorRangDescriptionZh = "掷出三刃翡翠飞镖绕身一周，沿地势飞出，略向前方敌人偏转并穿透。锁定高处敌人时，飞镖会在绕身途中抬升。按住额外消耗专注，连投第二镖沿弧线追敌。两镖均可被闪避。";
+        internal const string RazorRangDescriptionEn = "Throw a piercing glaive that circles you once, follows the terrain and veers slightly toward enemies. Lock on to a foe above to start climbing mid-orbit. Hold to spend more Focus and send a second glaive curving after a target. Both can be dodged.";
 
         internal static readonly JadeRuneDescriptor[] AllRuneDescriptors =
         {
