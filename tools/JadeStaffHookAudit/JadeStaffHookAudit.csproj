@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/JadeStaff/AssetFormat.cs" Link="AssetFormat.cs" />
+    <Compile Include="../../src/JadeStaff/JadeStaffPolicy.cs" Link="JadeStaffPolicy.cs" />
+  </ItemGroup>
+</Project>

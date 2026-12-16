@@ -51,6 +51,22 @@ namespace CrucibleUnlock
                 // Use its exact scene instance only; never grant ordinary enemies traces.
                 if (!boss) boss = IsHuskInstance(__0, __1);
                 if (!BossTraceDropPolicy.ShouldOverride(active, playlist, (int)__2, boss)) return;
+                bool isKeepersBoss = KeepersBossConfigRepair.IsKeepersBossEntity(__0, __1);
+                bool hasOtherLiving = isKeepersBoss && KeepersBossConfigRepair.HasOtherLivingCouncilMember(__0, __1);
+                if (!KeepersBossConfigPolicy.ShouldDropCouncilBossTraces(isKeepersBoss, hasOtherLiving))
+                {
+                    __result = default;
+                    if (__0.IsVerified)
+                        TrialRepairLog.Write("[boss-traces] KEEPERS_DEFER victim=" + __1.Raw + "; other council member alive; traces deferred to final keeper");
+                    return;
+                }
+                if (!isKeepersBoss && BossRoomEncounterRuntime.HasOtherLivingDeferringMember(__0, __1))
+                {
+                    __result = default;
+                    if (__0.IsVerified)
+                        TrialRepairLog.Write("[boss-traces] CUSTOM_BOSS_DEFER victim=" + __1.Raw + "; other member alive; traces deferred to final boss");
+                    return;
+                }
                 int amount = BossTraceDropApi.Amount;
                 long original = __result.RawValue;
                 // Keep the original calculation/RNG consumption. Change only its return value,

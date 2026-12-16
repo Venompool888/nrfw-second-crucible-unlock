@@ -130,6 +130,7 @@ public static class Program
         Run("buckler throw rebinds FiringWeaponData to mainhand weapon and falls back cleanly when unarmed", BucklerMainhandWeaponBindingAndUnarmedFallback);
         Run("text hook exceptions and context recovery", M.TestPresentation);
         Run("owner teardown and active flight cleanup twice", M.TestUnload);
+        Run("re-entry content validation: unique item rarities pass across shared-QDB sessions", ReentrySharedQdbShopValidation);
         Console.WriteLine($"ArsenalRuntimeHarnessTests: {passed}/{passed+failed} scenarios passed, {failed} failed");
         return failed == 0 ? 0 : 1;
     }
@@ -427,5 +428,76 @@ public static class Program
         p.StateTime = Il2CppPhoton.Deterministic.FP._2;
         for (ulong raw = 1; raw <= 40; ++raw) { b.F.Live.Add(raw); for (int i=0; i<3; ++i) Check(!B.Update(b.Clone,b.F,raw), "no failed stop replay"); }
         Check(b.Clone.Stops == 24 && b.Events.Count == 0 && M.Logs.Count(l => l.Contains("reason=capacity")) == 1, "eight live faults trip once");
+    }
+
+    private static List<string> SimulateValidateShopAssets(Frame f)
+    {
+        var errors = new List<string>();
+        foreach (var kvp in f.Context.ResourceManager.Static)
+        {
+            if (kvp.Key != ArsenalCatalog.IlariaLevel1StockTable && kvp.Value is VendorTableData table && table.Items != null)
+            {
+                for (int i = 0; i < table.Items.Length; ++i)
+                {
+                    var item = table.Items[i]?.Item;
+                    if (item == null) { errors.Add($"table {kvp.Key} row {i} null item"); continue; }
+                    long id = item.ItemData.Id.Value;
+                    var data = f.Context.ResourceManager.GetAsset(World.Id(id)) as HeroItemData;
+                    if (data == null) { errors.Add($"table {kvp.Key} item {id} missing"); continue; }
+                    if (data.UniqueItemConfig != null && data.UniqueItemConfig.IsUnique && item.Rarity != data.UniqueItemConfig.UniqueRarity)
+                        errors.Add($"table {kvp.Key} item {id} invalid rarity {item.Rarity} != {data.UniqueItemConfig.UniqueRarity}");
+                }
+            }
+        }
+        return errors;
+    }
+
+    private static void ReentrySharedQdbShopValidation()
+    {
+        var s1 = new World(pointer: 10);
+        // Mirror public/excavation QDB: 7 clear gems + 2 bleed spikes are unique items with non-White UniqueRarity.
+        long[] uniqueEleanorGuids =
+        {
+            4477757756196945340L, 2248649211323206320L, 126400104735597409L,
+            4582487874410437966L, 2959059658305848422L, 384318304913998139L,
+            1376567887329157542L, 4080977350168865337L, 3416366013415042330L,
+        };
+        foreach (long g in uniqueEleanorGuids)
+        {
+            var data = (HeroItemData)s1.F.Context.ResourceManager.GetAsset(World.Id(g));
+            data.UniqueItemConfig = new UniqueItemConfig { IsUnique = true, UniqueRarity = ItemRarity.Blue };
+        }
+
+        // Session 1: Prefix -> ValidateAssets -> Postfix
+        M.Prefix(s1.F);
+        var s1Errors = SimulateValidateShopAssets(s1.F);
+        Check(s1Errors.Count == 0, "session 1 ValidateAssets passes cleanly");
+        M.Postfix(s1.F);
+
+        foreach (var (_, tableGuid) in ArsenalCatalog.Vendors[0].StockTables)
+        {
+            var table = s1.Table(tableGuid);
+            foreach (long g in uniqueEleanorGuids)
+            {
+                PersistentItemInstance found = null;
+                for (int i = 0; i < table.Items.Length; ++i)
+                    if (table.Items[i].Item.ItemData.Id.Value == g) { found = table.Items[i].Item; break; }
+                Check(found != null && found.Rarity == ItemRarity.Blue, $"Eleanor table {tableGuid} item {g} has UniqueRarity Blue");
+            }
+        }
+        AddShelf(s1, 1, 55);
+        M.Tick(s1.F, ArsenalPolicy.ShelfSettleFrames + 2);
+        foreach (long g in uniqueEleanorGuids)
+            Check(s1.F.CreatedRarities.TryGetValue(g, out var r) && r == ItemRarity.Blue, $"live shelf creates unique item {g} with Blue rarity");
+
+        // Session 2 (exit to main menu -> re-enter): SAME static ResourceManager, FRESH Storage
+        M.Start();
+        var s2 = new World(pointer: 11);
+        s2.F.Context.ResourceManager = s1.F.Context.ResourceManager;
+        M.Prefix(s2.F);
+        var s2Errors = SimulateValidateShopAssets(s2.F);
+        Check(s2Errors.Count == 0, "session 2 ValidateAssets passes with 0 rarity errors: " + string.Join("; ", s2Errors));
+        M.Postfix(s2.F);
+        Check(SimulateValidateShopAssets(s2.F).Count == 0, "session 2 post-init state validates cleanly");
     }
 }
