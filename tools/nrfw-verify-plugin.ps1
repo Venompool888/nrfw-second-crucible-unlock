@@ -18,6 +18,7 @@ param(
     [string]$Dll,
     [string[]]$Tests = @(),
     [string[]]$Audits = @(),
+    [switch]$VersionAudit,
     [switch]$NoAudit,
     [switch]$NoTests
 )
@@ -63,7 +64,15 @@ try {
     $generated = Join-Path $Root 'vendor/generated'
     if (-not $NoAudit) {
         $auditProjects = Get-Projects $Audits "tools/${Plugin}HookAudit/${Plugin}HookAudit.csproj"
-        foreach ($a in $auditProjects) { Invoke-Step "hook audit $([IO.Path]::GetFileNameWithoutExtension($a))" @('run', '--project', $a, '-c', 'Release', '--', $generated, $dllPath) }
+        foreach ($a in $auditProjects) {
+            $auditArgs = @('run', '--project', $a, '-c', 'Release', '--', $generated, $dllPath)
+            if ($VersionAudit) {
+                $version = ([xml](Get-Content -LiteralPath $project -Raw)).Project.PropertyGroup.Version
+                if (!$version) { throw "Missing audit version in $project" }
+                $auditArgs += $version
+            }
+            Invoke-Step "hook audit $([IO.Path]::GetFileNameWithoutExtension($a))" $auditArgs
+        }
         if ($auditProjects) { $ran.audits = $auditProjects.Count }
         $icf = Join-Path $Root 'tools/ExcavationIcfAudit/ExcavationIcfAudit.csproj'
         if (Test-Path -LiteralPath $icf) {

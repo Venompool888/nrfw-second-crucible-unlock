@@ -9,6 +9,7 @@
 | 工具 | 做什么 | 谁用 |
 |---|---|---|
 | `tools/new-ticket.ps1 -Title '标题' -Line tooling -Labels 'task','P1','待审批' -BodyFile './issue.md'` | 从主检出跨线取号：锁内查全部 issue、建单、输出编号与链接并复查。复查断网时按链接人工核对，不要重新建单 | 建单人 |
+| `tools/nrfw-verify-ticket.ps1 -Root <工单工作树>` | 按本线工单改动选择第 1 层，无法确认范围时跑全量。详见下文 T-203 | 日常自测 |
 | `tools/nrfw-verify-plugin.ps1 -Root <worktree> -Plugin <插件> [-Tests …] [-Audits …]` | 单插件快速验证：Release 构建、测试项目、PE 钩子审计、ICF 审计。默认按约定找 `tests/<插件>Tests` 和 `tools/<插件>HookAudit`；名字不同的（例如公开线 CrucibleUnlock 的 `RuntimePolicyTests`、`BowgunHookAudit`）用 `-Tests`、`-Audits` 指定。成功时最后一行是 `VERIFY-ONE PASS: <插件> (…)`，括号里写明每一步跑了几个，没有的写 none | 所有 agent 改代码时自测 |
 | `tools/nrfw-verify-full.ps1 -Root <worktree>` | 用短 PATH 和离线方法库跑分支自己的全量门禁。按分支所属的线选：`x/*`、`combo/excavation-*`、`excavation` 跑 `verify-excavation.ps1`，其余跑 `verify-local.ps1`；该有的门禁脚本缺失直接报错，不会退而求其次 | 合入前、装合测包前 |
 | `tools/nrfw-combo-merge.ps1 -Root <合测 worktree> -Source <分支>` | 把工单分支合进 `combo/*`：只把两边仅差版本串的冲突块解决为合测侧（大小写敏感、逐块，块里必须有版本串），其余冲突留下；合并后做完整性核对。拒绝跨线来源（`t/*` 进挖掘合测包，或 `x/*` 进公开合测包）、拒绝在有未提交或未跟踪文件时合并；来源已合过时报告「已包含」 | 协调会话组合测包 |
@@ -16,6 +17,18 @@
 | `tools/nrfw-finish-ticket.ps1 -Root <worktree> -Title "T-xxx: …" -Summary "…"` | 收尾：暂存常规源码目录、提交、隐私扫描、推送、开 PR 或在已开 PR 下留言、issue 标签 进行中→待合入。工单号取自分支名，issue 号按标题查；手工传的 `-Issue` 也会核对它确实是该工单的 issue，不是 PR。隐私扫描覆盖新提交的作者和提交者、合并基以来的全部改动（含合并解冲突）、要发出的 PR 文本；**有命中就不推送**，人工确认不是隐私后才加 `-AllowPrivacyHits`。PR 操作失败不会改标签 | 只限协调会话；小弟只交 worktree，不提交 |
 | `tools/MetaQuery`（`dotnet run --project tools/MetaQuery -c Release -- vendor/generated <类型正则> [成员正则]`） | 只读查询互操作元数据：类型、基类、字段偏移、方法签名。只读 PE 元数据，不加载、不执行程序集 | 写钩子、审查互操作写法时 |
 | `tools/NrfwEnv.ps1` | 共用助手：`Get-NrfwShortPath`、`Resolve-NrfwDotnet`、`Resolve-NrfwPython`、`Resolve-NrfwMethodDb`、`Set-NrfwBuildEnvironment` | 被上面的脚本和 `nrfw-install.ps1` 使用 |
+
+### 日常按工单验证（T-203）
+
+每次改动后，在主检出运行以下命令。两线都指向实际工单工作树。
+
+```powershell
+./tools/nrfw-verify-ticket.ps1 -Root <工单工作树>
+```
+
+脚本从 `t/T-…` 或 `x/T-…` 与本线主干的共同祖先看工作区净改动，优先取本机的远端跟踪引用，含未暂存和未跟踪文件。仅在改动属于同一个已知独立插件时选用单插件验证。可以改插件、测试和 Hook 审计的 C# 文件，以及对应测试和审计的项目文件。插件项目文件只允许改版本号，可同时修改工单记录。比如修改 JadeStaff 时会构建插件，跑 JadeStaffTests、JadeStaffHookAudit 和单插件 ICF。Arsenal 还会跑运行时测试。项目和附加测试清单在 `tools/NrfwVerify.ps1` 的 `Get-NrfwTicketPlan`，新增套件时一起更新。
+
+主干、合测、跨插件、共享源码、构建配置、工具脚本、未知路径、没有可识别改动等情况转入全量验证。无法读取 Git 状态或执行失败时检查报错。单插件 ICF 无法发现跨插件地址冲突，开 PR、合入和验证合测包时仍需 `./tools/nrfw-verify-full.ps1 -Root <工作树>`。
 
 ### 两线全量验证（T-206）
 

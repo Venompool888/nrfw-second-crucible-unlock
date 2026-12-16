@@ -50,7 +50,7 @@
    New-Item -ItemType Junction -Path .dotnet -Target ../../crucible-mod/.dotnet
    ```
 5. **开发**：提交小而完整，信息以工单号开头 `T-xxx: …`。公开线工单分支不再手改 csproj 版本；构建自动生成 `-tNNN.r` 或合测后缀，主干发布时只改纯 `X.Y.Z`。挖掘线仍按本线规则。只同步本线主干。
-6. **测试**：第 1 层每次改动都跑（构建 + 纯逻辑测试 + PE 元数据审计）；第 2 层合入前跑（见上表）。第 3 层是维护者试玩加日志。
+6. **测试**：每次改动从主检出跑 `./tools/nrfw-verify-ticket.ps1 -Root <工单工作树>`，自动选第 1 层（构建 + 纯逻辑测试 + PE 元数据审计，挖掘线加单插件 ICF），范围不明时跑全量。开 PR 和合入前仍跑第 2 层全量（见上表）。第 3 层是维护者试玩加日志。
 7. **审查与 PR**：至少一次独立审查；隐私扫描；`git push -u origin <分支>`；`gh pr create --base <本线主干>`，正文写 `Refs #n`（不写 `Closes`）、测试结果、风险、试玩验收点。工单改「待合入」。
 8. **合入**：满足下方清单后 `gh pr merge <n> --merge`。随后在本线主干定纯 `X.Y.Z`、写本线 CHANGELOG，工单补合入记录，issue 阶段改为 `待试玩验证`。再拉取最新主干：public / tooling 在主检出里 `git pull --ff-only`；excavation 在 `excavation` 的 worktree 里 `git pull --ff-only`。需要本机缓存时运行 `./tools/sync-ticket-snapshot.ps1`（默认只写本机缓存），不手改看板行。
 9. **试玩核对**：见下方「试玩后核对」。通过就关单，没通过写进度记录。

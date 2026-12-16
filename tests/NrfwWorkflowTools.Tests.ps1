@@ -305,6 +305,61 @@ try {
         Assert ($env:TEMP -eq $savedEnv['TEMP'] -and $env:NRFW_METHOD_DB -eq $savedEnv['NRFW_METHOD_DB']) 'environment snapshot restores every touched variable'
     } finally { Restore-NrfwEnvironment $savedEnv; $env:LOCALAPPDATA = $savedLocal }
 
+    . "$tools/NrfwVerify.ps1"
+    $ticket = New-Repo 'ticket'
+    foreach ($project in 'src/JadeStaff','tests/JadeStaffTests','tools/JadeStaffHookAudit','tools/ExcavationIcfAudit',
+                         'src/Arsenal','tests/ArsenalTests','tests/ArsenalRuntimeHarnessTests','tools/ArsenalHookAudit') {
+        Put "$ticket/$project/$(Split-Path $project -Leaf).csproj" '<Project/>'
+    }
+    Put "$ticket/src/JadeStaff/JadeStaff.csproj" "<Project>`n<Version>0.1.0</Version>`n</Project>"
+    Put "$ticket/src/JadeStaff/Old.cs" 'old'
+    Commit $ticket 'base'
+    Assert (!(Get-NrfwTicketPlan $ticket)) 'trunk uses full verification'
+    G $ticket @('branch','excavation') | Out-Null
+    G $ticket @('checkout','-qb','x/T-201-example') | Out-Null
+    Put "$ticket/docs/tickets/T-201.md" 'notes'
+    Commit $ticket 'ticket only'
+    Assert (!(Get-NrfwTicketPlan $ticket)) 'no plugin cannot claim a focused pass'
+    Put "$ticket/tests/JadeStaffTests/Program.cs" 'test'
+    Assert ((Get-NrfwTicketPlan $ticket).Plugin -eq 'JadeStaff') 'untracked test selects its plugin'
+    Commit $ticket 'tests'
+    Put "$ticket/src/JadeStaff/Old.cs" 'new'
+    $plan = Get-NrfwTicketPlan $ticket
+    Assert ($plan.Tests -eq 'tests/JadeStaffTests/JadeStaffTests.csproj' -and
+            $plan.Audits -eq 'tools/JadeStaffHookAudit/JadeStaffHookAudit.csproj') 'same owner in committed tests and unstaged source'
+    Put "$ticket/src/JadeStaff/JadeStaff.csproj" "<Project>`n<AssemblyName>Other</AssemblyName>`n</Project>"
+    Assert (!(Get-NrfwTicketPlan $ticket)) 'changed output must not audit an old DLL'
+    Put "$ticket/src/JadeStaff/JadeStaff.csproj" "<Project>`n<Version>0.1.0-t201.1</Version>`n</Project>"
+    Assert ((Get-NrfwTicketPlan $ticket).Plugin -eq 'JadeStaff') 'own project version changes stay focused'
+    # Exercise the actual dispatcher, with failing stand-ins so a false pass is observable.
+    $runner = "$root/dispatcher"
+    New-Item -ItemType Directory $runner | Out-Null
+    Copy-Item "$tools/NrfwVerify.ps1","$tools/nrfw-verify-ticket.ps1" -Destination $runner
+    Put "$runner/nrfw-verify-plugin.ps1" 'param($Root,$Plugin,$Tests,$Audits,[switch]$VersionAudit) throw "failed check for $Plugin"'
+    Put "$runner/nrfw-verify-full.ps1" 'exit 17'
+    $result = & pwsh -NoProfile -File "$runner/nrfw-verify-ticket.ps1" -Root $ticket 2>&1
+    Assert ($LASTEXITCODE -ne 0 -and ($result -match 'failed check for JadeStaff')) 'focused failure propagates'
+    Put "$ticket/src/Shared/Policy.cs" 'shared'
+    Assert (!(Get-NrfwTicketPlan $ticket)) 'untracked shared file forces full'
+    & pwsh -NoProfile -File "$runner/nrfw-verify-ticket.ps1" -Root $ticket | Out-Null
+    Assert ($LASTEXITCODE -eq 17) 'full gate exit code propagates'
+    G $ticket @('add','src/Shared/Policy.cs') | Out-Null
+    Assert (!(Get-NrfwTicketPlan $ticket)) 'staged shared file forces full'
+    G $ticket @('checkout','-q','-b','t/T-222-example','main') | Out-Null
+    G $ticket @('restore','--staged','--worktree','.') | Out-Null
+    Put "$ticket/src/Arsenal/A.cs" 'source'
+    Commit $ticket 'plugin'
+    $plan = Get-NrfwTicketPlan $ticket
+    Assert ($plan.Plugin -eq 'Arsenal' -and $plan.Tests.Count -eq 2 -and $plan.VersionAudit) 'public also selects harness and version audit'
+    G $ticket @('mv','src/JadeStaff/Old.cs','src/Arsenal/Moved.cs') | Out-Null
+    Assert (!(Get-NrfwTicketPlan $ticket)) 'cross-plugin rename checks both sides'
+    G $ticket @('mv','src/Arsenal/Moved.cs','src/JadeStaff/Old.cs') | Out-Null
+    Put "$ticket/src/CrucibleUnlock/CrucibleUnlock.csproj" '<Project><ItemGroup><Compile Include="..\Arsenal\**\*.cs"/></ItemGroup></Project>'
+    Commit $ticket 'consolidate'
+    G $ticket @('branch','-f','main','HEAD') | Out-Null
+    Put "$ticket/src/Arsenal/A.cs" 'edited'
+    Assert (!(Get-NrfwTicketPlan $ticket)) 'second plugin consuming the same sources requires full verification'
+
     Write-Host "PASS: $($script:passed) NRFW workflow tool assertions, 0 failed (temporary git fixtures)."
     # Fixture git probes (for example `git merge-base --is-ancestor`) can leave exit code 1 by design; a pass must not read as a failure (T-141).
     $global:LASTEXITCODE = 0
