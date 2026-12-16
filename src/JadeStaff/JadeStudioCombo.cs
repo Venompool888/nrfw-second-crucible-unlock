@@ -60,10 +60,10 @@ namespace NRFWJadeStaff
         // Stage 4 (2nd low sweep + pole-vault rightFoot + leftFoot knockdown finisher, F167..224 + 30F tail).
         private static readonly CadenceSpan[] Kicks =
         {
-            new(191, 1.70),
-            new(197, 1.25),
-            new(211, 1.30),
-            new(224, 1.20),
+            new(191, 1.45),
+            new(197, 1.30),
+            new(211, 1.35),
+            new(224, 1.25),
         };
         private const double KicksTailRate = 1.35;
 
@@ -563,11 +563,13 @@ namespace NRFWJadeStaff
                         }
                         break;
                     default:
-                        AddSteer(first, windows[0].EndFrame, 0.18);
+                        AddSteer(first, windows[0].EndFrame, 0.22);
                         if (windows.Length >= 3)
                         {
-                            AddSteer(windows[0].EndFrame + 1, windows[1].StartFrame - 1, 0.65);
-                            AddSteer(windows[1].StartFrame, windows[2].EndFrame, 0.12);
+                            AddSteer(windows[0].EndFrame + 1, windows[1].StartFrame - 1, 0.95);
+                            AddSteer(windows[1].StartFrame, windows[1].EndFrame, 0.20);
+                            AddSteer(windows[1].EndFrame + 1, windows[2].StartFrame - 1, 0.95);
+                            AddSteer(windows[2].StartFrame, windows[2].EndFrame, 0.20);
                         }
                         break;
                 }

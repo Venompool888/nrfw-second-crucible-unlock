@@ -1391,7 +1391,7 @@ namespace NRFWJadeStaff
             slots[1] = new WeaponColliderData.WeaponCollider
             {
                 ColliderID = new AssetRefWeaponColliderID { Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.FootColliderIdGuid) },
-                ColliderType = WeaponColliderData.WeaponColliderType.Box,
+                ColliderType = WeaponColliderData.WeaponColliderType.Sphere,
                 Origin = WeaponColliderData.WeaponColliderOrigin.Root,
                 IsPrimaryCollider = false,
                 ProjectColliderToGround = true,
@@ -1399,7 +1399,12 @@ namespace NRFWJadeStaff
                 ExtendToOwnerRadiusMultiplier = extendRadiusMult,
                 Offset = new FPVector3(),
                 RotOffset = new FPQuaternion { W = MakeFp(1) },
-                Extents = new FPVector3 { X = MakeFp(0.105), Y = MakeFp(JadeStudioCombo.FootHalfLength), Z = MakeFp(0.116) },
+                Extents = new FPVector3
+                {
+                    X = MakeFp(JadeStaffPolicy.FootColliderRadius),
+                    Y = MakeFp(JadeStaffPolicy.FootColliderRadius),
+                    Z = MakeFp(JadeStaffPolicy.FootColliderRadius),
+                },
             };
             slots[2] = new WeaponColliderData.WeaponCollider
             {

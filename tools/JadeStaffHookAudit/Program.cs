@@ -165,6 +165,7 @@ var expectedEnums = new[]
     (Q + "ProjectileStopReason", "Expired", JadeStaffPolicy.ProjectileStopReasonExpired),
     (Q + "DamageTargetGroup", "Enemies", JadeStaffPolicy.DamageTargetGroupEnemies),
     (Q + "ActionProjectileTargetMode", "ActionTarget", JadeStaffPolicy.ProjectileTargetModeActionTarget),
+    (Q + "WeaponColliderData+WeaponColliderType", "Sphere", JadeStaffPolicy.WeaponColliderTypeSphere),
 };
 foreach (var (t, f, val) in expectedEnums)
     Check(fields.TryGetValue((t, f), out var info) && info.EnumInt == val, $"enum {t}.{f} == {val}");

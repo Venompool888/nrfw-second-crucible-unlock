@@ -359,23 +359,23 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         NearD(JadeStaffPolicy.ColliderExtendToOwnerRadiusMultiplier, 0.75, 1e-6),
         "Scimitar-parity StaminaRecoveryFreezeTime (0.12s) and collider ExtendToOwnerRadiusMultiplier (0.75)");
     Assert(NearD(b1.HitWindows[0].KickbackMulti, 0.60, 1e-6) &&
-        NearD(b2.HitWindows[0].KickbackMulti, 0.40, 1e-6) &&
-        NearD(b2.HitWindows[1].KickbackMulti, 0.50, 1e-6) &&
-        NearD(b2.HitWindows[2].KickbackMulti, 0.85, 1e-6) &&
-        NearD(finisher.HitWindows[0].KickbackMulti, 0.55, 1e-6) &&
-        NearD(finisher.HitWindows[1].KickbackMulti, 0.95, 1e-6) &&
-        NearD(finisher.HitWindows[2].KickbackMulti, 0.55, 1e-6) &&
+        NearD(b2.HitWindows[0].KickbackMulti, 0.35, 1e-6) &&
+        NearD(b2.HitWindows[1].KickbackMulti, 0.42, 1e-6) &&
+        NearD(b2.HitWindows[2].KickbackMulti, 0.55, 1e-6) &&
+        NearD(finisher.HitWindows[0].KickbackMulti, 0.38, 1e-6) &&
+        NearD(finisher.HitWindows[1].KickbackMulti, 0.42, 1e-6) &&
+        NearD(finisher.HitWindows[2].KickbackMulti, 0.45, 1e-6) &&
         NearD(finisher.HitWindows[3].KickbackMulti, 1.45, 1e-6) && finisher.HitWindows[3].KnockDown &&
-        NearD(kicks.HitWindows[0].KickbackMulti, 0.55, 1e-6) && !kicks.HitWindows[0].KnockDown &&
-        NearD(kicks.HitWindows[1].KickbackMulti, 0.50, 1e-6) && !kicks.HitWindows[1].KnockDown &&
+        NearD(kicks.HitWindows[0].KickbackMulti, 0.35, 1e-6) && !kicks.HitWindows[0].KnockDown &&
+        NearD(kicks.HitWindows[1].KickbackMulti, 0.35, 1e-6) && !kicks.HitWindows[1].KnockDown &&
         NearD(kicks.HitWindows[2].KickbackMulti, 1.45, 1e-6) && kicks.HitWindows[2].KnockDown,
-        "Bible-aligned kickback ladder across normal hits and heavy 1.45 knockdown finishers");
+        "keep-in-pocket kickback ladder across normal hits and heavy 1.45 knockdown finishers");
     var expectedForwardExtras = new (long Guid, double Scale, double OptDist, double RotVel, double DirVel, double ExtraFwd)[]
     {
         (b1.ActionGuid, 1.45, 0.70, 960.0, 300.0, 0.35),
         (b2.ActionGuid, 1.40, 0.65, 1080.0, 300.0, 0.40),
         (finisher.ActionGuid, 1.35, 0.65, 900.0, 270.0, 0.45),
-        (kicks.ActionGuid, 1.30, 0.60, 900.0, 270.0, 0.15),
+        (kicks.ActionGuid, 1.35, 0.30, 1080.0, 270.0, 0.55),
     };
     foreach (var (ng, expScale, expOpt, expRot, expDir, expFwd) in expectedForwardExtras)
     {
@@ -941,10 +941,12 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(!JadeStaffPolicy.ShouldClearSegmentsForTimeScaleRegions(null) &&
            !JadeStaffPolicy.ShouldClearSegmentsForTimeScaleRegions(Array.Empty<JadeTimeScaleRegionSpec>()),
         "ShouldClearSegmentsForTimeScaleRegions returns false when no regions are configured");
-    Assert(NearD(JadeStaffPolicy.StaffColliderExtentX, 0.18, 1e-6) &&
+    Assert(NearD(JadeStaffPolicy.StaffColliderExtentX, 0.26, 1e-6) &&
            NearD(JadeStaffPolicy.StaffColliderExtentY, 1.42, 1e-6) &&
-           NearD(JadeStaffPolicy.StaffColliderExtentZ, 0.18, 1e-6),
-        "2.88m halberd-calibrated staff collider extents == (0.18, 1.42, 0.18)");
+           NearD(JadeStaffPolicy.StaffColliderExtentZ, 0.26, 1e-6) &&
+           NearD(JadeStaffPolicy.FootColliderRadius, 0.45, 1e-6) &&
+           JadeStaffPolicy.WeaponColliderTypeSphere == 1,
+        "2.88m staff collider extents == (0.26, 1.42, 0.26) and Foot Sphere radius == 0.45m (type=1)");
     Assert(JadeStaffPolicy.SectionImmunitySturdy == 45 &&
            JadeStaffPolicy.SeismicCrushCascadeGuid == 4114976018804110809L &&
            NearD(JadeStaffPolicy.BoStaffBalanceRepairRatioThreshold, 0.95, 1e-6) &&

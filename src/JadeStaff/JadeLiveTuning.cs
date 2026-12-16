@@ -711,7 +711,7 @@ namespace NRFWJadeStaff
                 new JadeLiveHitConfig
                 {
                     SubDamageId = 0,
-                    KickbackMulti = 0.55,
+                    KickbackMulti = 0.35,
                     BasePoiseOffset = 20.0,
                     BaseStaggerOffset = 12.5,
                     DamageCompoundingMod = -0.32,
@@ -723,7 +723,7 @@ namespace NRFWJadeStaff
                 new JadeLiveHitConfig
                 {
                     SubDamageId = 1,
-                    KickbackMulti = 0.50,
+                    KickbackMulti = 0.35,
                     BasePoiseOffset = 20.0,
                     BaseStaggerOffset = 12.5,
                     DamageCompoundingMod = -0.55,
