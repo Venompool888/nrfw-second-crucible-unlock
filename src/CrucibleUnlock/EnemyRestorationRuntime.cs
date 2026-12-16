@@ -18,6 +18,12 @@ namespace CrucibleUnlock
         private static int _reportedViewWaitStates;
         private static volatile bool _currentViewsReady;
         private static IntPtr _readyViewManager;
+        private static volatile SimulationViewSnapshot _readySnapshot;
+        // Unity view side only: tracks which (manager, snapshot) each resolver currently owns
+        // so a new simulation session reusing the same ResourceManager and resolver can cleanly
+        // retire Session 1's view wrappers and bind Session 2's dynamic pointers.
+        private static readonly Dictionary<IntPtr, (IntPtr Manager, SimulationViewSnapshot Snapshot)> BoundViewContexts =
+            new Dictionary<IntPtr, (IntPtr Manager, SimulationViewSnapshot Snapshot)>();
         private static readonly object ViewSnapshotGate = new object();
         private static readonly Dictionary<IntPtr, SimulationViewSnapshot> ViewSnapshots = new Dictionary<IntPtr, SimulationViewSnapshot>();
         private sealed class SimulationViewSnapshot
@@ -56,6 +62,8 @@ namespace CrucibleUnlock
                 _reportedViewWaitStates = 0;
                 _currentViewsReady = false;
                 _readyViewManager = IntPtr.Zero;
+                _readySnapshot = null;
+                BoundViewContexts.Clear();
                 lock (ViewSnapshotGate) ViewSnapshots.Clear();
                 _enabled = true;
                 TrialRepairLog.Write("[enemy-restoration] installed; profiles=" + catalog.Profiles.Length +
@@ -116,37 +124,112 @@ namespace CrucibleUnlock
                 }
             }
             var managerPointer = manager.Pointer;
+            bool replaced = false;
             lock (ViewSnapshotGate)
             {
                 if (!_enabled) throw new InvalidOperationException("Enemy module stopped during view publication.");
                 if (ViewSnapshots.TryGetValue(managerPointer, out var existing))
                 {
-                    for (int i = 0; i < views.Length; i++)
-                        if (existing.ViewPointers[i] != viewPointers[i])
-                            throw new InvalidOperationException("Simulation view identity changed for the same resource manager.");
-                        else if (existing.WeaponPointers[i] != weaponPointers[i])
-                            throw new InvalidOperationException("Simulation private weapon identity changed for the same resource manager.");
-                    return;
+                    if (SnapshotMatches(existing, viewPointers, weaponPointers))
+                        return;
+                    // On exit-to-main-menu -> re-enter world, ResourceManager is reused across
+                    // simulation sessions while DynamicAssetDB creates all new dynamic assets.
+                    // Because `existing` strongly retains all previous dynamic assets, a fresh
+                    // session produces 100% disjoint pointers; any partial overlap is still
+                    // rejected as same-session corruption.
+                    if (SnapshotDisjoint(existing, viewPointers, weaponPointers))
+                    {
+                        ViewSnapshots[managerPointer] = new SimulationViewSnapshot(manager, views, viewPointers, weapons, weaponPointers);
+                        if (_readyViewManager == managerPointer)
+                        {
+                            _currentViewsReady = false;
+                            _readyViewManager = IntPtr.Zero;
+                            _readySnapshot = null;
+                        }
+                        replaced = true;
+                    }
+                    else
+                    {
+                        for (int i = 0; i < views.Length; i++)
+                            if (existing.ViewPointers[i] != viewPointers[i])
+                                throw new InvalidOperationException("Simulation view identity changed for the same resource manager.");
+                            else if (existing.WeaponPointers[i] != weaponPointers[i])
+                                throw new InvalidOperationException("Simulation private weapon identity changed for the same resource manager.");
+                        throw new InvalidOperationException("Simulation view identity changed for the same resource manager.");
+                    }
                 }
-                ViewSnapshots.Add(managerPointer, new SimulationViewSnapshot(manager, views, viewPointers, weapons, weaponPointers));
+                else
+                {
+                    ViewSnapshots.Add(managerPointer, new SimulationViewSnapshot(manager, views, viewPointers, weapons, weaponPointers));
+                }
             }
             TrialRepairLog.Write("[enemy-restoration] SIMULATION VIEWS PUBLISHED profiles=" + views.Length +
-                "; privateWeapons=" + privateWeapons + "; manager=" + managerPointer + "; storageChecked=" + requireStorage.ToString().ToLowerInvariant());
+                "; privateWeapons=" + privateWeapons + "; manager=" + managerPointer +
+                "; storageChecked=" + requireStorage.ToString().ToLowerInvariant() + (replaced ? "; replaced=true" : ""));
         }
 
-        internal static bool IsSimulationViewsReady(Frame frame) => CurrentViewsReady && frame != null &&
-            frame.Context.ResourceManager?.Pointer == _readyViewManager;
+        private static bool SnapshotMatches(SimulationViewSnapshot existing, IntPtr[] viewPointers, IntPtr[] weaponPointers)
+        {
+            if (existing.ViewPointers.Length != viewPointers.Length ||
+                existing.WeaponPointers.Length != weaponPointers.Length)
+                return false;
+            for (int i = 0; i < viewPointers.Length; i++)
+                if (existing.ViewPointers[i] != viewPointers[i] || existing.WeaponPointers[i] != weaponPointers[i])
+                    return false;
+            return true;
+        }
+
+        private static bool SnapshotDisjoint(SimulationViewSnapshot existing, IntPtr[] viewPointers, IntPtr[] weaponPointers)
+        {
+            if (viewPointers.Length == 0 ||
+                existing.ViewPointers.Length != viewPointers.Length ||
+                existing.WeaponPointers.Length != weaponPointers.Length)
+                return false;
+            for (int i = 0; i < viewPointers.Length; i++)
+            {
+                if (existing.ViewPointers[i] == viewPointers[i]) return false;
+                if ((existing.WeaponPointers[i] == IntPtr.Zero) != (weaponPointers[i] == IntPtr.Zero)) return false;
+                if (weaponPointers[i] != IntPtr.Zero && existing.WeaponPointers[i] == weaponPointers[i]) return false;
+            }
+            return true;
+        }
+
+        internal static bool IsSimulationViewsReady(Frame frame)
+        {
+            if (!_enabled || frame == null) return false;
+            var managerPointer = frame.Context.ResourceManager?.Pointer ?? IntPtr.Zero;
+            if (managerPointer == IntPtr.Zero) return false;
+            lock (ViewSnapshotGate)
+                return _enabled && _currentViewsReady && _readyViewManager == managerPointer;
+        }
 
         private static void BeforeResourceManagerReset()
         {
             _currentViewsReady=false;
             _readyViewManager=IntPtr.Zero;
+            _readySnapshot=null;
             _lastReadyViewContext=IntPtr.Zero;
+            try
+            {
+                var activeCtx = Il2CppMoon.Forsaken.Core.AssetCtx?.TryCast<RuntimeAssetResolutionContext>();
+                if (activeCtx != null && BoundViewContexts.TryGetValue(activeCtx.Pointer, out var keptBound))
+                {
+                    BoundViewContexts.Clear();
+                    BoundViewContexts.Add(activeCtx.Pointer, keptBound);
+                }
+                else
+                {
+                    BoundViewContexts.Clear();
+                }
+            }
+            catch { BoundViewContexts.Clear(); }
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();
+            EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
+            EnemyRestorationDeadTideBruiserRepair.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
         }
 
@@ -194,6 +277,7 @@ namespace CrucibleUnlock
                     ReportViewWait(16, "simulation views publication; current-manager=" + managerPointer + "; published-managers=" + publishedManagers);
                     return;
                 }
+                if (!ReferenceEquals(_readySnapshot, snapshot)) _currentViewsReady = false;
                 // Prove ownership before any writes or global wrapper lookups.
                 // A retired resolver must not disable the current world's module.
                 if (Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer ||
@@ -203,12 +287,19 @@ namespace CrucibleUnlock
                     ReportViewWait(2, "current resolver changed");
                     return;
                 }
+                if (BoundViewContexts.TryGetValue(ctx.Pointer, out var bound) &&
+                    (bound.Manager != managerPointer || !ReferenceEquals(bound.Snapshot, snapshot)))
+                {
+                    RetireBoundViews(ctx, managerPointer);
+                }
                 if (!EnemyRestorationViews.Ensure(ctx, _catalog, snapshot.Views))
                 {
                     _currentViewsReady = false;
                     ReportViewWait(8, "official pooled prefab LUT");
                     return;
                 }
+                if (!BoundViewContexts.ContainsKey(ctx.Pointer))
+                    BoundViewContexts.Add(ctx.Pointer, (managerPointer, snapshot));
                 if (Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer ||
                     Il2CppMoon.Forsaken.Core.ResourceManager?.Pointer != managerPointer)
                 {
@@ -250,9 +341,26 @@ namespace CrucibleUnlock
                     catch { current=false; }
                     current = current && Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer == ctx.Pointer &&
                         Il2CppMoon.Forsaken.Core.ResourceManager?.Pointer == managerPointer;
-                    bool changedReadyManager = _readyViewManager != managerPointer;
-                    if (current) _readyViewManager = managerPointer;
-                    _currentViewsReady=current;
+                    bool changedReadyManager = false, changedReadySnapshot = false;
+                    lock (ViewSnapshotGate)
+                    {
+                        if (!ViewSnapshots.TryGetValue(managerPointer, out var latest) || !ReferenceEquals(latest, snapshot))
+                        {
+                            _currentViewsReady = false;
+                            _readyViewManager = IntPtr.Zero;
+                            _readySnapshot = null;
+                            _lastReadyViewContext = IntPtr.Zero;
+                            return;
+                        }
+                        changedReadyManager = _readyViewManager != managerPointer;
+                        changedReadySnapshot = !ReferenceEquals(_readySnapshot, snapshot);
+                        if (current)
+                        {
+                            _readyViewManager = managerPointer;
+                            _readySnapshot = snapshot;
+                        }
+                        _currentViewsReady = current;
+                    }
                     if(!current) { ReportViewWait(4, "global wrapper resolution"); return; }
                     EnemyRestorationVoiceRepair.ResumeAfterViewPublication();
                     try
@@ -261,7 +369,19 @@ namespace CrucibleUnlock
                             EnemyRestorationFireVfx.Pump();
                     }
                     catch (Exception vfxError) { EnemyRestorationFireVfx.ReportError(vfxError); }
-                    if(_lastReadyViewContext!=ctx.Pointer || changedReadyManager)
+                    try
+                    {
+                        EnemyRestorationBruiserBodyRepair.Ensure(ctx, _catalog);
+                        EnemyRestorationBruiserBodyRepair.Pump();
+                    }
+                    catch (Exception bruiserError) { EnemyRestorationBruiserBodyRepair.ReportError("pump", bruiserError); }
+                    try
+                    {
+                        EnemyRestorationDeadTideBruiserRepair.Ensure(ctx, _catalog);
+                        EnemyRestorationDeadTideBruiserRepair.Pump();
+                    }
+                    catch (Exception deadTideError) { EnemyRestorationDeadTideBruiserRepair.ReportError("pump", deadTideError); }
+                    if(_lastReadyViewContext!=ctx.Pointer || changedReadyManager || changedReadySnapshot)
                     {
                         _lastReadyViewContext = ctx.Pointer;
                         TrialRepairLog.Write("[enemy-restoration] VIEWS READY profiles=" + _catalog.Profiles.Length +
@@ -277,6 +397,29 @@ namespace CrucibleUnlock
             catch (Exception error) { Fail("Unity view resolution", error); }
         }
 
+        // Unity main thread only: retire Session 1's view registrations on a reused
+        // RuntimeAssetResolutionContext before binding Session 2's new dynamic pointers.
+        private static void RetireBoundViews(RuntimeAssetResolutionContext ctx, IntPtr managerPointer)
+        {
+            _currentViewsReady = false;
+            _readyViewManager = IntPtr.Zero;
+            _readySnapshot = null;
+            _lastReadyViewContext = IntPtr.Zero;
+            EnemyRestorationWeaponViews.RetireContext(ctx);
+            EnemyRestorationViews.RetireContext(ctx);
+            EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
+            EnemyRestorationReactionViews.StopWithoutUnityReads();
+            EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
+            EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
+            EnemyRestorationFireVfx.StopWithoutUnityReads();
+            EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
+            EnemyRestorationDeadTideBruiserRepair.StopWithoutUnityReads();
+            EnemyRestorationVoiceRepair.StopWithoutUnityReads();
+            BoundViewContexts.Remove(ctx.Pointer);
+            TrialRepairLog.Write("[enemy-restoration] VIEWS RETIRED for new simulation snapshot; context=" +
+                ctx.Pointer + "; manager=" + managerPointer);
+        }
+
         private static void ReportViewWait(int state, string reason)
         {
             if ((_reportedViewWaitStates & state) != 0) return;
@@ -290,6 +433,7 @@ namespace CrucibleUnlock
             _enabled = false;
             _currentViewsReady = false;
             _readyViewManager = IntPtr.Zero;
+            _readySnapshot = null;
             if (Interlocked.Exchange(ref _reportedFailure, 1) == 0)
                 TrialRepairLog.Write("[enemy-restoration] DISABLED during " + stage + ": " + error);
         }
@@ -299,7 +443,15 @@ namespace CrucibleUnlock
         public static bool TryGetNpc(Frame frame, string key, out AssetRefNpcData npc)
         {
             npc = default;
-            if (!IsSimulationViewsReady(frame) || key == null) return false;
+            return IsSimulationViewsReady(frame) && TryGetRegisteredNpc(frame, key, out npc);
+        }
+
+        // At content initialization there is no Unity view yet. This lookup may only
+        // validate the simulation asset graph. Spawning still uses TryGetNpc.
+        internal static bool TryGetRegisteredNpc(Frame frame, string key, out AssetRefNpcData npc)
+        {
+            npc = default;
+            if (!_enabled || frame == null || key == null) return false;
             foreach (var profile in _catalog.Profiles)
             {
                 if (!string.Equals(profile.Key, key, StringComparison.Ordinal)) continue;
@@ -319,12 +471,16 @@ namespace CrucibleUnlock
             _enabled = false;
             _currentViewsReady = false;
             _readyViewManager = IntPtr.Zero;
+            _readySnapshot = null;
+            BoundViewContexts.Clear();
             lock (ViewSnapshotGate) ViewSnapshots.Clear();
             EnemyRestorationKeeperWeaponViews.StopWithoutUnityReads();
             EnemyRestorationReactionViews.StopWithoutUnityReads();
             EnemyRestorationAudioDiagnostics.StopWithoutUnityReads();
             EnemyRestorationWeaponAudioRepair.StopWithoutUnityReads();
             EnemyRestorationFireVfx.StopWithoutUnityReads();
+            EnemyRestorationBruiserBodyRepair.StopWithoutUnityReads();
+            EnemyRestorationDeadTideBruiserRepair.StopWithoutUnityReads();
             EnemyRestorationVoiceRepair.StopWithoutUnityReads();
             // Do not touch native objects or unpatch hooks during process teardown.
         }
