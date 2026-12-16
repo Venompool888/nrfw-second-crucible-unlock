@@ -197,7 +197,7 @@ namespace NRFWJadeStaff
         private static readonly WeaponCue[] WeaponB2124Kicks =
         {
             new(8, WeaponChannel.MeleeAction, ActPolearmSpin, WeaponStaff, SpeedFast),
-            new(27, WeaponChannel.MeleeSpecial, Sp2HLeapSpin, WeaponHalberd, SpeedFast),
+            new(JadeStaffBeats.VaultFrame, WeaponChannel.MeleeSpecial, Sp2HLeapSpin, WeaponHalberd, SpeedFast),
             // The Studio dispatcher expands FireKickFastHeavy to both rightFoot and leftFoot start frames.
             new(30, WeaponChannel.FireAndForget, FireKickFastHeavy, IsImpactClass: true),
         };
@@ -449,6 +449,7 @@ namespace NRFWJadeStaff
             JadeActionTimingSpec? studioTiming,
             JadeChargeContact chargeContact,
             in JadeStaffBeats beats,
+            in JadeStaffReach reach,
             Transform[]? feet)
         {
             if (!_enabled || hero == null || hero.Pointer == IntPtr.Zero)
@@ -504,15 +505,14 @@ namespace NRFWJadeStaff
             // 2. Weapon / spatial cues.
             if (beats.Count > 0)
             {
-                if (actionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid && Crossed(WeaponB2124Kicks[1].Frame) &&
-                    state.Played.TryPlay(actionGuid, reqId, 3))
-                    TryTriggerWeaponCue(hero, weaponView, state, WeaponB2124Kicks[1], now);
-                for (int i = 0; i < beats.Count; ++i)
+                for (int i = 0; i < JadeStaffBeats.MotionSlots; ++i)
                 {
-                    var beat = beats[i];
+                    if (beats.Motion(i, reach) is not { } beat) continue;
                     if (!beat.Crossed(prevFrame, curFrame) || !state.Played.TryPlay(actionGuid, reqId, i)) continue;
-                    var cue = beat.Tone switch
+                    WeaponCue? cue = beat.Tone switch
                     {
+                        JadeTone.Away => null,
+                        JadeTone.Cartwheel => WeaponB2124Kicks[1],
                         JadeTone.Kick => WeaponB2124Kicks[2],
                         JadeTone.Spin => new WeaponCue(beat.Cue, WeaponChannel.MeleeAction, ActPolearmSpin),
                         JadeTone.Sweep or JadeTone.LowSweep => new WeaponCue(beat.Cue, WeaponChannel.MeleeAction, ActSwipeHorizontal),
@@ -521,7 +521,7 @@ namespace NRFWJadeStaff
                     ulong local = JadeStaffMod.BoundHeroRaw;
                     if (!JadeStaffAccent.Ready || local == 0 || hero.EntityRef.Raw != local)
                     {
-                        TryTriggerWeaponCue(hero, weaponView, state, cue, now, authoredBeat: true);
+                        if (cue.HasValue) TryTriggerWeaponCue(hero, weaponView, state, cue.Value, now, authoredBeat: true);
                         continue;
                     }
                     JadeOrigin origin = default;
@@ -530,16 +530,20 @@ namespace NRFWJadeStaff
                     bool fallback = source == null;
                     if (fallback)
                         source = beat.Tone == JadeTone.Kick ? ResolveHeroSoundHost(hero) : ResolveWeaponSoundHost(weaponView, hero);
-                    TryTriggerWeaponCue(hero, weaponView, state, cue, now, authoredBeat: true, source: source);
-                    // Kicks use the native foot whoosh. Boot/finish enter only on confirmed contact.
+                    // The move fires even on a miss. Avoid layering a second template whoosh
+                    // over an accepted recording. The two feet retain their own native cues.
                     bool kick = beat.Tone == JadeTone.Kick;
                     bool submitted = !kick && JadeStaffAccent.Play(beat.Tone, reqId, source);
-                    if (state.MotionLogs < 16)
+                    bool recorded = JadeStaffAccent.ReplacesNative(beat.Tone, submitted);
+                    if (cue.HasValue && !recorded)
+                        TryTriggerWeaponCue(hero, weaponView, state, cue.Value, now, authoredBeat: true, source: source);
+                    if (state.MotionLogs < 22)
                     {
                         ++state.MotionLogs;
                         string placement = fallback ? "fallback" : origin.ToString();
-                        JadeStaffMod.Write($"Studio motion req={reqId} sub={i} tone={beat.Tone} source={placement} " +
-                            $"accent={(kick ? "native" : submitted ? "1" : "0")}");
+                        string layer = recorded ? "recorded" : submitted ? "synth+native" : cue.HasValue ? "native" : "none";
+                        JadeStaffMod.Write($"Studio motion req={reqId} slot={i} tone={beat.Tone} frame={beat.Cue} " +
+                            $"source={placement} layer={layer}");
                     }
                 }
                 return;

@@ -3,7 +3,7 @@ using System;
 
 namespace NRFWJadeStaff
 {
-    internal enum JadeTone { Jab1, Jab2, Jab3, Sweep, Spin, LowSweep, Kick }
+    internal enum JadeTone { Jab1, Jab2, Jab3, Sweep, Spin, LowSweep, Kick, Cartwheel, Away }
     internal enum JadeOrigin { TipA, TipB, RightFoot, LeftFoot }
 
     internal sealed class JadeBeatPlayback
@@ -42,7 +42,8 @@ namespace NRFWJadeStaff
         internal JadeOrigin Origin(int index, float reachA, float reachB) =>
             Tone == JadeTone.Kick ? (index == 1 ? JadeOrigin.RightFoot : JadeOrigin.LeftFoot) :
             !Jab && reachB > reachA ? JadeOrigin.TipB : JadeOrigin.TipA;
-        internal int Cue => Tone == JadeTone.Kick ? Math.Min(Stop - 1, Start + 2)
+        internal int Cue => Tone is JadeTone.Cartwheel or JadeTone.Away ? Start
+            : Tone == JadeTone.Kick ? Math.Min(Stop - 1, Start + 2)
             : Math.Max(Jab ? JadeStaffPolicy.ChargeHoldBranchFrame + 1 : 0, Start - (Jab ? 2 : 3));
         internal bool Crossed(int previous, int current) => previous < Cue && Cue <= current;
         internal int TrailEnd => Tone switch
@@ -59,9 +60,22 @@ namespace NRFWJadeStaff
     // Snapshot together with the reach on action entry. No native collider reads per render.
     internal struct JadeStaffBeats
     {
+        // The first three slots match sub-damage IDs. The last two are presentation
+        // only. Never expose them to trail, collision or confirmed contact processing.
+        internal const int MotionSlots = 5, VaultFrame = 27;
         private JadeBeat _a, _b, _c;
         internal int Count { get; private set; }
         internal readonly JadeBeat this[int i] => i == 0 ? _a : i == 1 ? _b : _c;
+
+        internal readonly JadeBeat? Motion(int slot, in JadeStaffReach reach)
+        {
+            if ((uint)slot < Count) return this[slot];
+            if (Count == 0) return null;
+            if (slot == 3 && reach.Action == JadeStaffPolicy.ActionJadeB2124KicksGuid)
+                return new JadeBeat(JadeTone.Cartwheel, VaultFrame, VaultFrame + 1);
+            if (slot == 4 && reach.FoldCue is int frame) return new JadeBeat(JadeTone.Away, frame, frame + 1);
+            return null;
+        }
 
         internal static JadeStaffBeats From(JadeActionTimingSpec? spec)
         {

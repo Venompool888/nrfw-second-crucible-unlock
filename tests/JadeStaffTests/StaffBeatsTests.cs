@@ -13,6 +13,46 @@ internal static class StaffBeatsTests
         StaffTrailTests.Check(jabs, spin, finish, check);
         ResolvedHitTests.Run(specs, check);
         StaffMixTests.Run(check);
+        var jabReach = JadeStaffReach.From(specs[1]);
+        var spinReach = JadeStaffReach.From(specs[2]);
+        var kickReach = JadeStaffReach.From(specs[3]);
+        check(jabs.Motion(3, jabReach) == null && jabs.Motion(4, jabReach) is { Tone: JadeTone.Away, Cue: 56 } &&
+            jabs.Motion(4, jabReach)!.Value.Cue > jabReach.Handoff &&
+            spin.Motion(3, spinReach) == null && spin.Motion(4, spinReach) == null,
+            "No cartwheel until the vault, and no return noise over a chained B2 or planted sweep");
+        check(finish.Motion(3, kickReach) is { Tone: JadeTone.Cartwheel, Cue: 27 } &&
+            finish.Motion(4, kickReach) is { Tone: JadeTone.Away, Cue: 32 } &&
+            finish.Motion(4, kickReach.Include(5, 28))?.Cue == 36 &&
+            finish.Motion(4, kickReach.Include(5, 57)) == null &&
+            jabs.Motion(4, jabReach.Include(14, 59))?.Cue == 61,
+            "A single pole-vault whoosh and a separate return that follows the live contraction");
+        foreach (var (beats, reach) in new[] { (jabs, jabReach), (spin, spinReach), (finish, kickReach) })
+        {
+            var motion = Enumerable.Range(0, JadeStaffBeats.MotionSlots)
+                .Select(i => beats.Motion(i, reach)).OfType<JadeBeat>().ToArray();
+            var pose = new WeaponPose6DoF(Vec3.Zero, Quat.Identity, Vec3.One, true);
+            check(motion.Where(b => b.Tone == JadeTone.Away).All(b =>
+                reach.Apply(pose, b.Cue).LocalScale.Z < reach.Apply(pose, b.Cue - 1).LocalScale.Z),
+                "Only the shrinking shaft can play the quiet return");
+            check(motion.Count(b => b.Tone == JadeTone.Cartwheel) == (reach == kickReach ? 1 : 0) &&
+                motion.Count(b => b.Tone == JadeTone.Kick) == (reach == kickReach ? 2 : 0) &&
+                motion.Length == (reach == jabReach ? 4 : reach == spinReach ? 2 : 5),
+                "Motion-only cues do not add hit windows or replace either foot");
+            var history = new JadeBeatPlayback();
+            var observed = new int[JadeStaffBeats.MotionSlots];
+            var clock = new JadeCueCursor();
+            // Drop the takeoff render, roll back across it, then correct past both kicks.
+            foreach (int frame in new[] { 0, 23, 35, 15, 27, 32, 49, reach.Handoff, reach.Handoff })
+            {
+                clock.Advance(reach.Action, 81, frame, out int previous);
+                for (int slot = 0; slot < observed.Length; ++slot)
+                    if (beats.Motion(slot, reach) is { } b && b.Crossed(previous, frame) &&
+                        history.TryPlay(reach.Action, 81, slot)) ++observed[slot];
+            }
+            check(observed.SequenceEqual(reach == jabReach ? new[] { 1, 1, 1, 0, 0 } :
+                reach == spinReach ? new[] { 1, 1, 0, 0, 0 } : new[] { 1, 1, 1, 1, 1 }),
+                "A chained miss has no B2 fold or duplicate takeoff, and the right foot and fold can coincide");
+        }
         check(Enumerable.Range(0, 3).All(i => jabs[i].Origin(i, 1, 4) == JadeOrigin.TipA),
             "All jabs follow the same positive tip as the single-ended trail, even during retraction");
         check(spin[0].Origin(0, 4, 1) == JadeOrigin.TipA && spin[1].Origin(1, 1, 4) == JadeOrigin.TipB &&
@@ -55,9 +95,9 @@ internal static class StaffBeatsTests
         foreach (JadeTone tone in Enum.GetValues<JadeTone>())
         {
             var pcm = JadeStaffSound.Render(tone);
-            if (tone == JadeTone.Kick)
+            if (tone is JadeTone.Kick or JadeTone.Cartwheel or JadeTone.Away)
             {
-                check(pcm.Length == 0, "Feet retain native audio without a staff transient");
+                check(pcm.Length == 0, "No fabricated foot, cartwheel or return transient");
                 continue;
             }
             int peak = pcm.Max(x => Math.Abs((int)x));

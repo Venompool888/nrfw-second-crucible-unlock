@@ -11,7 +11,8 @@ namespace NRFWJadeStaff
     internal sealed class JadeStaffBank
     {
         internal const int MaxSamples = JadeStaffSound.SampleRate / 2;
-        private readonly short[][][] _motion = new short[(int)JadeTone.Kick + 1][][];
+        private readonly short[][][] _motion = new short[(int)JadeTone.Away + 1][][];
+        private readonly bool[] _recorded = new bool[(int)JadeTone.Away + 1];
         private readonly short[][][] _hits = new short[(int)JadeImpact.Finish + 1][][];
         internal int Count { get; private set; }
         internal bool HasHits { get; private set; }
@@ -53,14 +54,25 @@ namespace NRFWJadeStaff
                 bank._motion[(int)JadeTone.Jab1] = j1;
                 bank._motion[(int)JadeTone.Jab2] = j2;
                 bank._motion[(int)JadeTone.Jab3] = j3;
-                bank.Count += j1.Length + j2.Length + j3.Length;
             }
             bank._motion[(int)JadeTone.Sweep] = bank._motion[(int)JadeTone.LowSweep] = Samples("sweep", 3);
-            bank._motion[(int)JadeTone.Spin] = Samples("spin", 1);
-            bank.Count += bank._motion[(int)JadeTone.Sweep].Length + bank._motion[(int)JadeTone.Spin].Length;
+            // Follow is the tail of the same Medium take. Older packs placed a
+            // shortened Cartwheel in spin-1. Route that only at the pole plant.
+            bank._motion[(int)JadeTone.Spin] = Samples("follow", 3);
+            var vault = Samples("cartwheel", 1);
+            bank._motion[(int)JadeTone.Cartwheel] = vault.Length > 0 ? vault : Samples("spin", 1);
+            bank._motion[(int)JadeTone.Away] = Samples("away", 3);
             foreach (var tone in Enum.GetValues<JadeTone>())
-                if (bank._motion[(int)tone] is not { Length: > 0 })
+            {
+                if (bank._motion[(int)tone] is { Length: > 0 } clips)
+                {
+                    bank._recorded[(int)tone] = true;
+                    // LowSweep is an alias of Sweep, not another set of takes.
+                    if (tone != JadeTone.LowSweep) bank.Count += clips.Length;
+                }
+                else
                     bank._motion[(int)tone] = new[] { JadeStaffSound.Render(tone) };
+            }
 
             foreach (var impact in Enum.GetValues<JadeImpact>())
             {
@@ -75,6 +87,7 @@ namespace NRFWJadeStaff
         }
 
         internal short[] Motion(JadeTone tone, int variant) => Select(_motion[(int)tone], variant);
+        internal bool ReplacesNative(JadeTone tone, bool submitted) => submitted && _recorded[(int)tone];
         internal short[] Hit(JadeImpact sound, int variant) =>
             !HasHits || sound == JadeImpact.None ? Array.Empty<short>() : Select(_hits[(int)sound], variant);
 

@@ -50,6 +50,17 @@ internal static class StaffMixTests
             Verify(mix, samples, .65f, check);
             Verify(JadeWwiseBank.Build(samples, .325f)!, samples, .325f, check);
             Verify(JadeWwiseBank.Build(samples, 2f)!, samples, 1, check);
+            check(samples.ReplacesNative(JadeTone.Sweep, true) && samples.ReplacesNative(JadeTone.LowSweep, true) &&
+                !samples.ReplacesNative(JadeTone.Sweep, false) && !samples.ReplacesNative(JadeTone.Spin, true) &&
+                !samples.ReplacesNative(JadeTone.Kick, true), "Successful recorded staff motion alone replaces its template cue");
+            // Earlier external folders called the cut from Cartwheel 'spin'. Never use that take for the overhead arc.
+            var old = Path.Combine(folder, "spin-1.wav");
+            File.Copy(created[0], old);
+            created.Add(old);
+            var legacy = JadeStaffBank.Load(root);
+            check(legacy.Motion(JadeTone.Cartwheel, 0).Length == 481 &&
+                legacy.Motion(JadeTone.Spin, 0).Length != 481 && !legacy.ReplacesNative(JadeTone.Spin, true) &&
+                legacy.Motion(JadeTone.Away, 0).Length == 0, "Legacy cartwheel follows the vault once, without a fake return");
         }
         finally
         {
@@ -63,7 +74,19 @@ internal static class StaffMixTests
     internal static void CheckLocal(JadeStaffBank samples, Action<bool, string> check)
     {
         var mix = JadeWwiseBank.Build(samples, .65f)!;
-        check(mix.Count == 30, "All thirty local takes are mounted once, including the shared low sweep");
+        check(mix.Count == 36, "All 36 local takes mount once, including the shared low sweep");
+        foreach (var tone in Enum.GetValues<JadeTone>().Where(t => t != JadeTone.Kick))
+        {
+            int count = tone == JadeTone.Cartwheel ? 1 : tone <= JadeTone.Jab3 ? 2 : 3;
+            var takes = Enumerable.Range(0, count).Select(i => samples.Motion(tone, i)).ToArray();
+            check(samples.ReplacesNative(tone, true) && !samples.ReplacesNative(tone, false) &&
+                takes.Distinct().Count() == count && samples.Motion(tone, count) == takes[0] &&
+                takes.All(p => p.Length > 0 && p[0] == 0 && p[^1] == 0 && p.Max(x => Math.Abs((int)x)) is > 3000 and < 30000),
+                $"Clean edges, distinct takes and a single successful staff layer for {tone}");
+        }
+        check(samples.Motion(JadeTone.Cartwheel, 0).Length > 320 * 48 &&
+            samples.Motion(JadeTone.Spin, 0).Length < 175 * 48 && samples.Motion(JadeTone.Away, 0).Length < 150 * 48,
+            "The vault spans both kicks, the overhead pass stays clear of the low sweep, and the fold is brief");
         Verify(mix, samples, .65f, check);
     }
 

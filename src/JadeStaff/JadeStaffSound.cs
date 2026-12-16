@@ -17,7 +17,7 @@ namespace NRFWJadeStaff
 
         internal static short[] Render(JadeTone tone)
         {
-            if (tone == JadeTone.Kick) return Array.Empty<short>();
+            if (tone is JadeTone.Kick or JadeTone.Cartwheel or JadeTone.Away) return Array.Empty<short>();
             var (durationMs, pitch, peak) = tone switch
             {
                 JadeTone.Jab1 => (57, 880, 17500),

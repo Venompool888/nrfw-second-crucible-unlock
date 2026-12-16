@@ -560,7 +560,7 @@ namespace NRFWJadeStaff
             // Preserve the original cue clock, but sample the displayed feet and staff after posing.
             if (clipFrame > previousFrame)
                 JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame,
-                    holdingInput, clip.StudioTiming, state.ChargeContact, state.Beats, rig.Feet);
+                    holdingInput, clip.StudioTiming, state.ChargeContact, state.Beats, state.StaffReach, rig.Feet);
 
             state.LastClip = clip;
             state.LastSpec = activeSpec;
