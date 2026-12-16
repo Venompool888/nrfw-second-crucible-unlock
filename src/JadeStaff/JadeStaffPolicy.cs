@@ -125,7 +125,7 @@ namespace NRFWJadeStaff
         // The ordinary surface band also rejects a nearby enemy on an upper
         // ledge. Only relax it upwards, inside the original forward cone.
         internal RazorRangEligibility Assess(double x, double z, double bx, double bz,
-            double range, double minDot, double? groundY, out double distance, out double dot)
+            double range, double minDot, double? groundY, out double distance, out double dot, bool checkFacing = true)
         {
             double dx = X - x, dz = Z - z;
             distance = Math.Sqrt(dx * dx + dz * dz);
@@ -134,7 +134,7 @@ namespace NRFWJadeStaff
             if (distance < .2) return RazorRangEligibility.Close;
             if (distance > range) return RazorRangEligibility.Range;
             dot = (dx * bx + dz * bz) / distance;
-            if (!double.IsFinite(dot) || dot < minDot) return RazorRangEligibility.Angle;
+            if (!double.IsFinite(dot) || (checkFacing && dot < minDot)) return RazorRangEligibility.Angle;
             if (!groundY.HasValue) return RazorRangEligibility.Normal;
             double rise = Y - groundY.Value;
             if (distance * distance + rise * rise > JadeStaffPolicy.RazorRangFlightReach * JadeStaffPolicy.RazorRangFlightReach)
@@ -226,7 +226,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t197.4";
+        internal const string Version = "0.1.0-t197.5";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;

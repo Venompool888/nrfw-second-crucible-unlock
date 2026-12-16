@@ -12,6 +12,7 @@ internal static class RazorRangFlightTests
     internal static void Run(Action<bool, string> check)
     {
         TestCastLock(check);
+        TestMovingCast(check);
         TestHeldTarget(check);
         TestUpperAcquisition(check);
         var pass = new RazorRangApproach();
@@ -273,6 +274,123 @@ internal static class RazorRangFlightTests
         }
         check(error < (second ? .22 : .35) && guide.Target == 0,
             $"manual strafe {1 / dt:F0}Hz second={second} range={range} miss={error:F3}");
+    }
+
+    private static void TestMovingCast(Action<bool, string> check)
+    {
+        // A live enemy straight ahead at preview is off-axis after a strafe.
+        // The player may also move the exit backwards across the light search boundary.
+        foreach (bool second in new[] { false, true })
+        {
+            var guide = new RazorRangGuide();
+            var enemy = new Enemy(81, 0, 9, 0);
+            var preview = guide.Begin(second, 0, 0, 0, 1, new[] { enemy }, groundY: 0);
+            check(preview == enemy, "level target is available at half orbit");
+            var intent = new RazorRangIntent { Preview = preview.EntityRaw };
+            intent.Observe(0, 82, moving: true);
+            var live = enemy with { X = .5 };
+            var picked = guide.BeginSelected(second, 1.5, 0, 0, 1, 0, intent, new[] { live }, out _);
+            check(picked == live && guide.Z > .98 && guide.X < -.08,
+                $"strafe retains the preview and aims from the real exit at the live enemy, second={second}");
+            picked = guide.BeginSelected(second, 0, 0, -1, 0, 1, intent, new[] { enemy }, out _);
+            check(picked == enemy, $"backpedalling keeps a previously chosen enemy, second={second}");
+        }
+        // A moving caster has a native suggestion at 12 m but faces across the enemy.
+        var native = new Enemy(77, 0, 12, 0);
+        var flight = new RazorRangGuide();
+        var cast = new RazorRangCast();
+        cast.Observe(10, false, 12, 100, 0, 77, moving: true);
+        cast.Observe(11, false, 12, 110, 0, 82);
+        var moving = cast.Capture(12, false, 12, 120);
+        foreach (bool second in new[] { false, true })
+            check(flight.BeginSelected(second, 0, 0, 0, 1, 0, moving, new[] { native }, out _) == native && flight.Z > .99,
+                $"movement direction does not veto the native aim, second={second}");
+
+        check(moving.Preferred == 82 && moving.Selected == 77 && moving.Manual == 0,
+            "remember the first native choice separately from later suggestions and explicit locks");
+        foreach (bool second in new[] { false, true })
+        {
+            var replacement = native with { EntityRaw = 82 };
+            var lost = moving;
+            lost.Preview = 77;
+            var missing = flight.BeginSelected(second, 0, 0, 0, 1, 0, lost, Array.Empty<Enemy>(), out _);
+            var picked = flight.BeginSelected(second, 0, 0, 0, 1, 0, lost, new[] { replacement }, out _, afterLoss: true);
+            check(missing.EntityRaw == 0 && picked == replacement && flight.Z > .99,
+                $"a dead preview does not block the new native suggestion while strafing, second={second}");
+            foreach (var other in new[] { native, replacement with { EntityRaw = 83 }, replacement with { Z = 23 } })
+                check(flight.BeginSelected(second, 0, 0, 0, 1, 0, lost, new[] { other }, out _, afterLoss: true).EntityRaw == 0,
+                    "only the latest reachable native suggestion is eligible after loss");
+        }
+        var predicted = moving;
+        predicted.Preview = 82;
+        check(predicted.Selected == 82 && moving.Selected == 77, "predicted preview cannot publish a target");
+        cast.FollowUpQueued = true;
+        cast.Observe(12, true, 13, 0, 0, 82);
+        var follow = cast.Capture(13, true, 13, 10);
+        check(follow.Selected == 77 && follow.Preview == 0,
+            "a queued second throw can use the initial native choice if the first could not publish");
+        follow.Pair?.Publish(501, 81);
+        var first = new Enemy(81, 0, -8, 0);
+        check(follow.ResolveLock(true, 0, 0, 0, default, first, out _) == first &&
+              follow.ResolveLock(true, 0, 0, 0, native, first, out _) == native,
+            "live first throw takes precedence over movement, and manual selection takes precedence over both");
+        cast.Observe(13, false, 14, 0, 0, 77);
+        var idle = cast.Capture(14, false, 14, 10);
+        check(idle.Selected == 0 && !idle.MoveInput &&
+              flight.Begin(false, 0, 0, 0, 1, new[] { native }, groundY: 0).EntityRaw == 0,
+            "a later standing throw does not inherit motion or the extended retention distance");
+        idle.Observe(0, 0, moving: true);
+        check(idle.Selected == 77, "starting movement during orbit preserves the native choice from windup");
+        cast.Observe(14, false, 14, 10, 0, 88, moving: true);
+        cast.Observe(15, false, 14, 1, 0, 0);
+        check(cast.Capture(16, false, 14, 11).Selected == 0, "a rewound cast cannot borrow future movement");
+        foreach (var bad in new[] { default, native with { EntityRaw = 82 }, native with { Z = 22.1 },
+            native with { Z = 22, Y = 14 }, native with { Z = 0 }, native with { Z = 1, Y = -4 },
+            native with { Z = 1, Y = 9 }, native with { X = double.NaN } })
+            check(flight.BeginSelected(false, 0, 0, 0, 0, 1, moving, new[] { native }, out _) == native &&
+                  flight.BeginSelected(false, 0, 0, 0, 0, 1, moving, new[] { bad }, out _).EntityRaw == 0 &&
+                  flight.Target == 0, $"only a matching, reachable enemy may survive movement: {bad}");
+        check(flight.Begin(false, 0, 0, 0, -1, new[] { native }, groundY: 0).EntityRaw == 0 &&
+              flight.Begin(true, 0, 0, 0, -1, new[] { native }, groundY: 0).EntityRaw == 0,
+            "movement retention cannot open a new scan behind the player");
+        foreach (int hz in new[] { 30, 60, 120 })
+        foreach (bool second in new[] { false, true })
+        foreach (bool dodge in new[] { false, true })
+            TestMovingRelease(check, moving, hz, second, dodge);
+    }
+
+    private static void TestMovingRelease(Action<bool, string> check, RazorRangIntent moving, int hz, bool second, bool dodge)
+    {
+        // Same selected enemy, rotating movement direction. Measure the whole
+        // approach, including headings just inside either acquisition cone.
+        var enemy = new Enemy(77, 0, 8, 0);
+        double dt = 1.0 / hz;
+        double min = double.PositiveInfinity, max = 0;
+        int passed = 0;
+        for (int degrees = -175; degrees <= 180; degrees += 5)
+        {
+            double angle = degrees * Math.PI / 180;
+            var guide = new RazorRangGuide();
+            var picked = guide.BeginSelected(second, 0, 0, 0, Math.Sin(angle), Math.Cos(angle), moving, new[] { enemy }, out _);
+            double x = 0, z = 0;
+            var pass = new RazorRangApproach();
+            for (double t = 0; t < .65; t += dt)
+            {
+                var live = dodge && z >= 5.2 ? enemy with { X = 2 } : enemy;
+                guide.Steer(dt, x, z, live);
+                if (pass.Observe(t, x - live.X, 0, z - live.Z, guide.X, guide.Z))
+                {
+                    if (picked == enemy && guide.Target == 0) ++passed;
+                    min = Math.Min(min, pass.Horizontal);
+                    max = Math.Max(max, pass.Horizontal);
+                    break;
+                }
+                x += guide.X * dt * Speed;
+                z += guide.Z * dt * Speed;
+            }
+        }
+        check(passed == 72 && (dodge ? min > 1.5 && max < 2.5 : max < .35),
+            $"moving cast approach at {hz}Hz second={second} dodge={dodge} passed={passed} miss={min:F3}..{max:F3}");
     }
 
     private static void TestHeldTarget(Action<bool, string> check)

@@ -26,11 +26,20 @@ namespace NRFWJadeStaff
     {
         internal ulong Manual { get; private set; }
         internal ulong Preferred { get; private set; }
+        internal ulong InitialPreferred { get; private set; }
+        internal bool MoveInput { get; private set; }
+        internal ulong Preview;
+        // A confirmed preview belongs only to this projectile. If the player
+        // is moving, the native aim at cast start precedes later soft changes.
+        internal readonly ulong Selected => Preview != 0 ? Preview : MoveInput ? InitialPreferred : 0;
+        internal readonly ulong Replacement => MoveInput && Preferred != Selected ? Preferred : 0;
         internal RazorRangPair? Pair;
 
-        internal void Observe(ulong manual, ulong preferred)
+        internal void Observe(ulong manual, ulong preferred, bool moving = false)
         {
+            MoveInput |= moving;
             if (manual != 0) Manual = manual;
+            if (InitialPreferred == 0) InitialPreferred = preferred;
             if (preferred != 0) Preferred = preferred;
         }
 
@@ -70,7 +79,7 @@ namespace NRFWJadeStaff
 
         private bool Current(int frame) => _frame >= 0 && frame >= _frame && frame - _frame <= 1;
 
-        internal void Observe(int frame, bool second, int request, long time, ulong manual, ulong preferred)
+        internal void Observe(int frame, bool second, int request, long time, ulong manual, ulong preferred, bool moving = false)
         {
             bool current = Current(frame);
             if (!current || _second != second || request != _request || time < _time)
@@ -80,7 +89,7 @@ namespace NRFWJadeStaff
                 FollowUpQueued = false;
             }
             (_frame, _second, _request, _time) = (frame, second, request, time);
-            _intent.Observe(manual, preferred);
+            _intent.Observe(manual, preferred, moving);
         }
 
         // Copy controller intent by value. Only the release identity is shared.
@@ -132,7 +141,7 @@ namespace NRFWJadeStaff
         }
     }
 
-    // Per projectile. Only the orbit exit can acquire a target. Once the final
+    // Per projectile. Only the orbit and its exit can acquire a target. Once the final
     // approach starts the horizontal heading is committed, even after a dodge.
     internal struct RazorRangGuide
     {
@@ -155,11 +164,29 @@ namespace NRFWJadeStaff
         internal static double Range(bool second) => second ? FollowRange : P.RazorRangSoftLockRadiusMeters;
         internal static double MinDot(bool second) => second ? Math.Cos(45 * Rad) : P.RazorRangSoftLockMinDot;
 
-        // A live manual or inherited lock defines the initial aim. Native
-        // auto-aim and the forward search share the same cone and turn limits.
-        internal RazorRangSoftLockCandidate Begin(bool second, double x, double z,
-            double forwardX, double forwardZ, IReadOnlyList<RazorRangSoftLockCandidate> candidates,
-            bool manual = false, double? preferredHeading = null, double? groundY = null, bool inherited = false)
+        // A known enemy can stay selected while the caster strafes or backs
+        // away. Only this specific identity can bypass the new-target cone.
+        internal RazorRangSoftLockCandidate BeginSelected(bool second, double x, double y, double z,
+            double forwardX, double forwardZ, in RazorRangIntent intent,
+            IReadOnlyList<RazorRangSoftLockCandidate> candidates, out RazorRangEligibility gate, bool afterLoss = false)
+        {
+            Start(second, forwardX, forwardZ);
+            gate = RazorRangEligibility.Invalid;
+            ulong expected = afterLoss ? intent.Replacement : intent.Selected;
+            if (expected == 0 || candidates.Count != 1 || candidates[0].EntityRaw != expected)
+                return default;
+            var enemy = candidates[0];
+            double range = intent.MoveInput ? FollowRange : Range(second);
+            gate = enemy.Assess(x, z, X, Z, range, MinDot(second), y, out _, out double dot, checkFacing: false);
+            if (gate is not (RazorRangEligibility.Normal or RazorRangEligibility.Ledge)) return default;
+            // Standing casts keep their original assist. During movement, start
+            // from the live bearing, even just inside the old cone boundary.
+            if (!intent.MoveInput && dot >= MinDot(second))
+                return Begin(second, x, z, forwardX, forwardZ, candidates, groundY: y);
+            return AimAtKnown(x, z, enemy, allowArc: true);
+        }
+
+        private void Start(bool second, double forwardX, double forwardZ)
         {
             this = default;
             _second = second;
@@ -167,32 +194,40 @@ namespace NRFWJadeStaff
             double length = Math.Sqrt(forwardX * forwardX + forwardZ * forwardZ);
             X = length > 1e-5 ? forwardX / length : 0;
             Z = length > 1e-5 ? forwardZ / length : 1;
-            if ((manual || (inherited && second)) && candidates.Count == 1)
+        }
+
+        private RazorRangSoftLockCandidate AimAtKnown(double x, double z, RazorRangSoftLockCandidate enemy, bool allowArc)
+        {
+            double dx = enemy.X - x, dz = enemy.Z - z;
+            double range = Math.Sqrt(dx * dx + dz * dz);
+            if (enemy.EntityRaw == 0 || !double.IsFinite(range) || range < 1e-5) return default;
+            double offset = 0;
+            if (allowArc && X * dx + Z * dz >= range * MinDot(_second))
             {
-                // A specific living enemy has already been selected. Orbit exit
-                // can be on the other side of it, and the hero can be moving away.
-                var locked = candidates[0];
-                double dx = locked.X - x, dz = locked.Z - z;
-                double range = Math.Sqrt(dx * dx + dz * dz);
-                if (locked.EntityRaw == 0 || !double.IsFinite(range) || range < 1e-5) return default;
-                double offset = 0;
-                if (inherited && !manual && (X * dx + Z * dz) >= range * MinDot(true))
-                {
-                    // Preserve a little of the visible arc on a forward throw.
-                    // Never start toward a new facing on a large turn.
-                    double secondsLeft = Math.Max(0, (range - CommitDistance) / P.RazorRangStraightSpeedMetersPerSec
-                        - RampSeconds * .5);
-                    double arc = Math.Min(8 * Rad, secondsLeft * FollowRate * .35);
-                    offset = Math.Clamp(Math.Atan2(dx * Z - dz * X, dx * X + dz * Z), -arc, arc);
-                }
-                X = dx / range;
-                Z = dz / range;
-                if (offset != 0) Rotate(offset);
-                _lead = true;
-                (_lastX, _lastZ) = (locked.X, locked.Z);
-                Target = locked.EntityRaw;
-                return locked;
+                // Leave a small recoverable arc only on forward throws. The
+                // light guide has less time to correct before it must coast.
+                double secondsLeft = Math.Max(0, (range - CommitDistance) / P.RazorRangStraightSpeedMetersPerSec
+                    - RampSeconds * .5);
+                double arc = _second ? Math.Min(8 * Rad, secondsLeft * FollowRate * .35)
+                    : Math.Min(LightDuration, secondsLeft) * LightRate * .18;
+                offset = Math.Clamp(Math.Atan2(dx * Z - dz * X, dx * X + dz * Z), -arc, arc);
             }
+            X = dx / range;
+            Z = dz / range;
+            if (offset != 0) Rotate(offset);
+            _lead = true;
+            (_lastX, _lastZ) = (enemy.X, enemy.Z);
+            Target = enemy.EntityRaw;
+            return enemy;
+        }
+
+        internal RazorRangSoftLockCandidate Begin(bool second, double x, double z,
+            double forwardX, double forwardZ, IReadOnlyList<RazorRangSoftLockCandidate> candidates,
+            bool manual = false, double? preferredHeading = null, double? groundY = null, bool inherited = false)
+        {
+            Start(second, forwardX, forwardZ);
+            if ((manual || (inherited && second)) && candidates.Count == 1)
+                return AimAtKnown(x, z, candidates[0], allowArc: !manual);
 
             if (!P.ComputeRazorRangSoftLockAim(x, z, X, Z, candidates, Range(second), MinDot(second),
                 second ? 52 : P.RazorRangSoftLockMaxCorrectionDeg,
