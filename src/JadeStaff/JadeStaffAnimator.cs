@@ -516,10 +516,11 @@ namespace NRFWJadeStaff
                 if (xfT < 0.999f)
                 {
                     state.Blend.SampleFollowThrough(clampedTime, state.PrevRotSnapshot, ref state.PrevHipsSnapshot);
-                    hipsPos = Vec3.Lerp(state.PrevHipsSnapshot, hipsPos, xfT);
+                    float bodyWeight = state.Blend.Charge.BodyWeight(xfT);
+                    hipsPos = Vec3.Lerp(state.PrevHipsSnapshot, hipsPos, bodyWeight);
                     for (int i = 0; i < boneCount; ++i)
                         state.SampleBuffer[i] = JadePoseBlend.BlendRotation(state.PrevRotSnapshot[i],
-                            state.SampleBuffer[i], state.LastAppliedRots[i], xfT);
+                            state.SampleBuffer[i], state.LastAppliedRots[i], bodyWeight);
                     state.Blend.Charge.ApplyStance(state.PrevRotSnapshot, state.SampleBuffer, xfT);
                     weaponPose = state.Blend.BlendStaff(weaponPose, xfT, state.LastAppliedWeapon.LocalRotation);
                 }

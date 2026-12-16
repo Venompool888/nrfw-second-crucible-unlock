@@ -269,10 +269,11 @@ internal static class ChargeGripTests
                 float w = aligned ? 1 : blend.Weight(seconds, action);
                 if (w < .999f)
                 {
-                    var hip = Vec3.Lerp(start.Hips, pose.Hips, w);
+                    float bodyWeight = blend.Charge.BodyWeight(w);
+                    var hip = Vec3.Lerp(start.Hips, pose.Hips, bodyWeight);
                     var joints = pose.Bones;
                     for (int j = 0; j < joints.Length; ++j)
-                        joints[j] = JadePoseBlend.BlendRotation(start.Bones[j], joints[j], previous.Bones[j], w);
+                        joints[j] = JadePoseBlend.BlendRotation(start.Bones[j], joints[j], previous.Bones[j], bodyWeight);
                     blend.Charge.ApplyStance(start.Bones, joints, w);
                     pose = new Pose(hip, joints, blend.BlendStaff(pose.Staff, w, previous.Staff.LocalRotation),
                         palm(hip, joints));
@@ -361,6 +362,8 @@ internal static class ChargeGripTests
         var knees = new[] { Marker("legL1_mainJoint2_JNT"), Marker("legR1_mainJoint2_JNT") };
         float halfStep = 0, split = 0, twist = 0, spineGap = 2, headGap = 2, kneeGap = 2;
         bool caught = true, extending = true;
+        float freeStep = 0, freeBrake = 0, edgeTip = 0, lowFree = 0;
+        var nextHand = left(Sample(d2, 8f / 60));
         foreach (var light in combo.Take(2))
         {
             Pose[]? adjacent = null;
@@ -376,6 +379,12 @@ internal static class ChargeGripTests
                 {
                     var cut = Render(lift[h], P.ActionChargeHoldGuid, h / 2f, d2, P.ActionChargeEarlyGuid, 7);
                     caught &= cut[0].TipStep(lift[h]) < .001f && cut.Skip(4).All(p => p.Error < .03f);
+                    edgeTip = Math.Max(edgeTip, TipStep(cut));
+                    freeStep = Math.Max(freeStep, Step(cut, left));
+                    // F6 -> F7 -> F8, to catch a speed spike moved to the first contact.
+                    freeBrake = Math.Max(freeBrake, (nextHand - 2 * left(cut[^1]) + left(cut[^3])).Length());
+                    if (action == P.ActionJadeB1Guid && shown == 11 && h == 7)
+                        lowFree = Step(cut, left);
                     for (int i = 0; i < cut.Length; ++i)
                     {
                         var p = cut[i];
@@ -398,6 +407,11 @@ internal static class ChargeGripTests
                 }
             }
         }
+        check(freeStep < .41f && freeBrake < .38f && lowFree is > 0 and < .26f,
+            "early cuts distribute free-hand travel before contact, including B1 H3.5");
+        check(edgeTip < 1.04f, "a late B2 at full length stays below the previous low-release tip spike");
+        Console.WriteLine($"Charge cut cm free={100*freeStep:F2} H3.5={100*lowFree:F2} " +
+            $"changeAtF7={100*freeBrake:F2} tip={100*edgeTip:F2}");
         check(caught, "preserve the exact last pose, then close the preceding light's gap in two keys");
         check(halfStep < .58f && split < .3f, "nearby early releases choose a consistent arc across a half turn");
         check(extending && twist < .01f, "late light cuts keep staff length and neighbouring cuts agree on roll");

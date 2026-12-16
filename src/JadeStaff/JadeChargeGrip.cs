@@ -18,7 +18,7 @@ namespace NRFWJadeStaff
         private const float SharpTurn = .81915f; // cos(70 degrees / 2)
         private readonly float _frames, _lead, _lever;
         private readonly V _radial;
-        private readonly float _forward, _extended, _shoulder;
+        private readonly float _forward, _extended, _shoulder, _level;
         private readonly int _rearAnkle, _frontHip, _frontKnee;
         internal bool Active => _frames > 0;
         internal Quat? Apex { get; }
@@ -46,6 +46,7 @@ namespace NRFWJadeStaff
             float low = apex.HasValue ? lead / FirstContact : 0;
             _forward = low * JadePoseBlend.Smooth((axis.Z - .54f) / .31f);
             _extended = JadePoseBlend.Smooth((source.LocalScale.Z - .66f) / .34f);
+            _level = JadePoseBlend.Smooth((axis.Y + .30f) / .10f);
             _shoulder = apex.HasValue ? (1 - low) * JadePoseBlend.Smooth(lead / .6f) : 0;
         }
 
@@ -117,10 +118,21 @@ namespace NRFWJadeStaff
             joints[_frontKnee] = Quat.Slerp(source[_frontKnee], joints[_frontKnee], w);
         }
 
-        // Low releases turn while short, then extend monotonically into
-        // contact. Do not ask the tips to cover the entire arc at full reach.
-        internal float TurnWeight(float w) =>
-            Apex.HasValue ? w + (_lead / FirstContact) * w * (1 - w) / 3 : w;
+        // With a low side grip the torso can lead the turn a little. Bring
+        // the free arm through earlier and decay the lead to zero with zero
+        // slope at contact. A forward thrust already carries the body ahead.
+        internal float BodyWeight(float w)
+        {
+            if (!Apex.HasValue) return w;
+            float remaining = 1 - w;
+            return w + (_lead / FirstContact - _forward) * w * remaining * remaining * remaining / 3;
+        }
+
+        // Turn while short, then extend. A late, level B2 is already long:
+        // spread its turn across the cut until the tip starts to rise.
+        internal float TurnWeight(float w) => Apex.HasValue
+            ? w + (_lead / FirstContact / 3 - .10f * _forward * _extended * _level) * w * (1 - w)
+            : w;
 
         // Root-space direction offsets fitted to the light / D2 pair.
         // Keep the pole on the outside of the shoulder as the palm passes
@@ -135,7 +147,7 @@ namespace NRFWJadeStaff
                 if (_forward == 0 && _shoulder == 0) return rotation;
                 float z = 2 * turn - 1;
                 var folded = new V(.86f, .44f, -.25f - .17f * z);
-                var longStaff = new V(1 + .25f * z, .32f - .28f * z, -.36f * z * z);
+                var longStaff = new V(1 + .25f * z, .32f - .28f * z, -(.36f + .14f * _level) * z * z);
                 offset = _forward * V.Lerp(folded, longStaff, _extended) + _shoulder * new V(.36f, 0, -.10f);
             }
             else
