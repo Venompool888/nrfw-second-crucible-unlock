@@ -411,26 +411,26 @@ namespace NRFWJadeStaff
 
             if (actionGuid == JadeStaffPolicy.ActionJadeB2Guid)
             {
-                // B2 (BoStaff base): -0.42 / -0.40 / -0.10 (2.08x total), Poise 10 / 13 / 22, Bible kickback ladder.
+                // B2 (BoStaff base): -0.42 / -0.40 / -0.10 (2.08x total), Poise 10 / 13 / 22, keep-in-pocket kickback ladder.
                 return subDamageId switch
                 {
-                    0 => new(-0.42, 10.0, 6.0, 0.40, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
-                    1 => new(-0.40, 13.0, 8.0, 0.50, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
-                    _ => new(-0.10, 22.0, 14.0, 0.85, false, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Right),
+                    0 => new(-0.42, 10.0, 6.0, 0.35, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
+                    1 => new(-0.40, 13.0, 8.0, 0.42, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
+                    _ => new(-0.10, 22.0, 14.0, 0.55, false, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Right),
                 };
             }
 
             if (actionGuid == JadeStaffPolicy.ActionJadeB2124Guid)
             {
                 if (hit?.Part == JadeHitPart.RightFoot)
-                    return new(hit.DamageCompoundingMod, 20.0, 12.5, 0.50, false, false,
+                    return new(hit.DamageCompoundingMod, 20.0, 12.5, 0.35, false, false,
                         JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Thrust);
                 // B2124 Spin (Studio 2 hits: 1.17x) or non-Studio 4-hit fallback (3.00x with knockdown on hit 3).
                 return subDamageId switch
                 {
-                    0 => new(-0.45, 14.0, 8.5, 0.55, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
-                    1 => new(-0.38, 18.0, 11.0, 0.95, false, false, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Right),
-                    2 => new(-0.32, 20.0, 12.5, 0.55, false, false, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Thrust),
+                    0 => new(-0.45, 14.0, 8.5, 0.38, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Left),
+                    1 => new(-0.38, 18.0, 11.0, 0.42, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Right),
+                    2 => new(-0.32, 20.0, 12.5, 0.45, false, false, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Thrust),
                     _ => new(0.15, 38.0, 26.0, 1.45, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead),
                 };
             }
@@ -440,9 +440,9 @@ namespace NRFWJadeStaff
                 // Stage 4 Kicks (Studio 3 hits: 0.68x sweep + 0.45x rightFoot + 0.70x leftFoot = 1.83x;
                 // Stage 3 1.17x + Stage 4 1.83x = 3.00x total).
                 if (hit?.Part == JadeHitPart.Staff)
-                    return new(-0.32, 20.0, 12.5, 0.55, false, false, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Left);
+                    return new(-0.32, 20.0, 12.5, 0.35, false, false, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Left);
                 if (hit?.Part == JadeHitPart.RightFoot)
-                    return new(-0.55, 20.0, 12.5, 0.50, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Thrust);
+                    return new(-0.55, 20.0, 12.5, 0.35, false, false, JadeStaffPolicy.DamageVisualCrushLight, AttackDirection.Thrust);
                 return new(-0.30, 38.0, 26.0, 1.45, true, true, JadeStaffPolicy.DamageVisualCrushHeavy, AttackDirection.Overhead);
             }
 

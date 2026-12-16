@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using System.Text.Json;
 using NRFWJadeStaff;
 
@@ -163,6 +164,13 @@ internal static class StudioComboTests
             check(startupSteer.Length >= 2 && startupSteer.All(k => k.Value >= 1.20) &&
                   strikeSteer.Length >= 2 && strikeSteer.All(k => k.Value <= 0.25),
                 $"Studio stage {i} applies snap-then-lock steering (startup >=1.20, active strikes <=0.25)");
+            if (i == 3)
+            {
+                var relock1 = steerKeys.Where(k => k.Frame >= 24 && k.Frame <= 29).ToArray();
+                var relock2 = steerKeys.Where(k => k.Frame >= 40 && k.Frame <= 43).ToArray();
+                check(relock1.Any(k => k.Value >= 0.90) && relock2.Any(k => k.Value >= 0.90),
+                    "Studio Kicks provides mid-air/pole-plant re-lock steering peaks before both RightFoot and LeftFoot");
+            }
 
             if (i < 3)
             {
@@ -275,6 +283,7 @@ internal static class StudioComboTests
                 check(nonDecreasing && strictlyAdvancingActive && zeroExtraRecoveryDrift && scaledZ > 1.20,
                     $"Local Studio 254F stage {i} advances strictly through lunge with zero extra recovery drift (unscaled={deltaZ:F3}m, scaled={scaledZ:F3}m)");
             }
+            CheckKicks3DOverlap(realCombo[3], check);
             Console.WriteLine("Studio 254F local export validated across all 4 stages.");
         }
     }
@@ -363,7 +372,7 @@ internal static class StudioComboTests
         check(b1Ms is > 500 and < 600, $"Studio B1 responsive cadence (~554ms, actual={b1Ms:F1}ms)");
         check(b2Ms is > 600 and < 700, $"Studio B2 responsive cadence (~649ms, actual={b2Ms:F1}ms)");
         check(spinMs is > 610 and < 710, $"Studio Spin responsive cadence (~658ms, actual={spinMs:F1}ms)");
-        check(kicksMs is > 625 and < 725, $"Studio Kicks responsive cadence (~675ms, actual={kicksMs:F1}ms)");
+        check(kicksMs is > 625 and < 725, $"Studio Kicks responsive cadence (~699ms, actual={kicksMs:F1}ms)");
 
         // No sawtooth spikes (>= 2.0x) or hard dips (<= 1.0x) at 1.0x neutral speed; smooth InOutSine easing
         for (int i = 0; i < specs.Length; i++)
@@ -575,5 +584,116 @@ internal static class StudioComboTests
         check(reach[3].Include(8, 35).Apply(pose, 36) == pose, "Live Stage 4 End extension delays post-sweep pole fold");
         check(JadeStaffReach.From(JadeStaffPolicy.DefaultB1Spec).Apply(pose, 10) == pose &&
             reach[0].Apply(WeaponPose6DoF.Hidden, 10) == WeaponPose6DoF.Hidden, "Preserve legacy and hidden tracks");
+    }
+
+    private static void CheckKicks3DOverlap(JadeMotionClip kicksClip, Action<bool, string> check)
+    {
+        var spec = kicksClip.StudioTiming!;
+        var st = spec.Studio!;
+        JadeStaffPolicy.TryGetDefaultMovementSpec(spec.ActionGuid, out var mv);
+        double extraFwd = JadeStaffPolicy.DefaultExtraForwardMeters(spec.ActionGuid);
+        var rm = JadeLiveTuning.BuildAdjustedRootMotion(
+            kicksClip.RootPosition, spec.TotalFrames, spec.StartupFrames, spec.ActiveFrames,
+            0, 0, 1.0, clampBackwardRm: true, extraFwd, out _);
+
+        static float DistSqSegSeg(Vector3 p1, Vector3 q1, Vector3 p2, Vector3 q2)
+        {
+            var d1 = q1 - p1;
+            var d2 = q2 - p2;
+            var r = p1 - p2;
+            float a = Vector3.Dot(d1, d1), e = Vector3.Dot(d2, d2), f = Vector3.Dot(d2, r);
+            float s, t;
+            if (a <= 1e-8f && e <= 1e-8f) return Vector3.Dot(r, r);
+            if (a <= 1e-8f) { s = 0f; t = Math.Clamp(f / e, 0f, 1f); }
+            else
+            {
+                float c = Vector3.Dot(d1, r);
+                if (e <= 1e-8f) { t = 0f; s = Math.Clamp(-c / a, 0f, 1f); }
+                else
+                {
+                    float b = Vector3.Dot(d1, d2);
+                    float denom = a * e - b * b;
+                    s = denom != 0f ? Math.Clamp((b * f - c * e) / denom, 0f, 1f) : 0f;
+                    t = (b * s + f) / e;
+                    if (t < 0f) { t = 0f; s = Math.Clamp(-c / a, 0f, 1f); }
+                    else if (t > 1f) { t = 1f; s = Math.Clamp((b - c) / a, 0f, 1f); }
+                }
+            }
+            var diff = (p1 + d1 * s) - (p2 + d2 * t);
+            return Vector3.Dot(diff, diff);
+        }
+
+        const float heroRadius = 0.30f;
+        const float enemyRadius = 0.35f;
+        const float enemyHeight = 1.70f;
+        static float LerpTrackZ(float a, float b, float t) => a + (b - a) * t;
+        static Vector3 SamplePos(WeaponPose6DoF[] tr, int i0, int i1, float t) => new(
+            LerpTrackZ(tr[i0].LocalPosition.X, tr[i1].LocalPosition.X, t),
+            LerpTrackZ(tr[i0].LocalPosition.Y, tr[i1].LocalPosition.Y, t),
+            LerpTrackZ(tr[i0].LocalPosition.Z, tr[i1].LocalPosition.Z, t));
+        foreach (double speedMult in new[] { 1.0, 1.10 })
+        {
+            var sched = JadeStudioCombo.ApplyCadence(spec,
+                JadeStaffPolicy.ResolveTimeScaleRegions(spec, JadeStaffPolicy.GetMoveFeelSpec(spec.ActionGuid), speedMult),
+                b2IsOpener: true);
+            foreach (float enemyDist in new[] { 0.95f, 1.25f, 1.55f })
+            {
+                foreach (float latX in new[] { -0.20f, 0.0f, 0.20f })
+                {
+                    var e0 = new Vector3(latX, 0.0f, enemyDist);
+                    var e1 = new Vector3(latX, enemyHeight, enemyDist);
+                    float maxRootZ = Math.Max(0f, enemyDist - ((float)mv.OptimalDistanceToTarget + heroRadius + enemyRadius));
+
+                    var hitMinClearance = new[] { float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity };
+                    double timeSec = 0.0;
+                    for (int tick = 0; tick < 180; tick++)
+                    {
+                        double frame = timeSec * 60.0;
+                        if (frame >= spec.NextAttackStartFrame) break;
+                        int fi = Math.Clamp((int)Math.Floor(frame), 0, rm.Length - 2);
+                        int fNext = Math.Min(fi + 1, kicksClip.FrameCount - 1);
+                        float frac = (float)(frame - fi);
+                        float rawRootZ = MathF.Min(maxRootZ, LerpTrackZ(rm[fi].Z, rm[fi + 1].Z, frac) * (float)mv.RootMotionScale);
+                        float rawRootY = LerpTrackZ(rm[fi].Y, rm[fi + 1].Y, frac);
+                        var rootPos = new Vector3(0f, rawRootY, rawRootZ);
+
+                        for (int h = 0; h < spec.HitWindows.Length; h++)
+                        {
+                            var hw = spec.HitWindows[h];
+                            if (frame < hw.StartFrame || frame > hw.EndFrame + 0.999) continue;
+                            float dist;
+                            float combinedRadius;
+                            if (hw.Part == JadeHitPart.Staff)
+                            {
+                                var c = rootPos + SamplePos(kicksClip.WeaponTrack, fi, fNext, frac);
+                                var r0 = kicksClip.WeaponTrack[fi].LocalRotation;
+                                var r1 = kicksClip.WeaponTrack[fNext].LocalRotation;
+                                var q = Quaternion.Slerp(
+                                    Quaternion.Normalize(new Quaternion(r0.X, r0.Y, r0.Z, r0.W)),
+                                    Quaternion.Normalize(new Quaternion(r1.X, r1.Y, r1.Z, r1.W)),
+                                    frac);
+                                var axis = Vector3.Transform(Vector3.UnitZ, q) * (float)JadeStaffPolicy.StaffColliderExtentY;
+                                dist = MathF.Sqrt(DistSqSegSeg(c - axis, c + axis, e0, e1));
+                                combinedRadius = (float)JadeStaffPolicy.StaffColliderExtentX + enemyRadius;
+                            }
+                            else
+                            {
+                                var tr = hw.Part == JadeHitPart.RightFoot ? st.RightFoot : st.LeftFoot;
+                                var footPos = rootPos + SamplePos(tr, fi, fNext, frac);
+                                dist = MathF.Sqrt(DistSqSegSeg(footPos, footPos, e0, e1));
+                                combinedRadius = (float)JadeStaffPolicy.FootColliderRadius + enemyRadius;
+                            }
+                            hitMinClearance[h] = MathF.Min(hitMinClearance[h], dist - combinedRadius);
+                        }
+
+                        var r = sched.First(reg => frame < reg.EndFrame);
+                        timeSec += (1.0 / 60.0) * r.BaseLine;
+                    }
+
+                    check(hitMinClearance.All(c => c <= 0f),
+                        $"Kicks 60Hz@{speedMult:F2}x hits all 3 parts at dist={enemyDist:F2}m lat={latX:+0.00;-0.00}m (clearances={hitMinClearance[0]:+0.00;-0.00}/{hitMinClearance[1]:+0.00;-0.00}/{hitMinClearance[2]:+0.00;-0.00})");
+                }
+            }
+        }
     }
 }

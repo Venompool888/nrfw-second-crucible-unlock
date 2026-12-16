@@ -534,6 +534,7 @@ namespace NRFWJadeStaff
         internal const int DamageVisualCrushHeavy = 5;
         internal const int ParryableModeForceParryable = 1;
         internal const int AttackDirectionRightToLeft = 1;
+        internal const int WeaponColliderTypeSphere = 1;
 
         internal const int CharacterBoneRightHandWeaponSocket = 1000;
         internal const int CharacterBoneLeftHandWeaponSocket = 1003;
@@ -646,11 +647,13 @@ namespace NRFWJadeStaff
         internal const double GoldUniqueDamageBonusMultiplier = 1.12;
         internal const double BoStaffBalanceRepairRatioThreshold = 0.95;
 
-        // Halberd-calibrated Bo Staff collider bounds (2.88m staff centered at origin -> half-length 1.44m, OBB ExtentY=1.42m).
-        internal const double StaffColliderExtentX = 0.18;
+        // Halberd-calibrated Bo Staff collider bounds (2.88m staff centered at origin -> half-length 1.44m, OBB ExtentY=1.42m),
+        // widened XZ thickness (0.26m) to prevent fast low-sweep discrete-tick tunneling, plus Sphere foot radius (Gauntlet parity).
+        internal const double StaffColliderExtentX = 0.26;
         internal const double StaffColliderExtentY = 1.42;
-        internal const double StaffColliderExtentZ = 0.18;
+        internal const double StaffColliderExtentZ = 0.26;
         internal const double StaffColliderOffsetY = 0.0;
+        internal const double FootColliderRadius = 0.45;
 
         // Razor-Rang 2-phase projectile flight tuning (Buckler-parity height, OutQuad ramp, 38 m/s launch, soft-lock assist).
         internal const double RazorRangSpawnForwardOffsetMeters = 0.42; // safe chest-front spawn (prevents wall clip)
@@ -700,7 +703,7 @@ namespace NRFWJadeStaff
             ActionJadeB1Guid => 0.35,
             ActionJadeB2Guid => 0.40,
             ActionJadeB2124Guid => 0.45,
-            ActionJadeB2124KicksGuid => 0.15,
+            ActionJadeB2124KicksGuid => 0.55,
             ActionQuickstepStrikeGuid => 1.10,
             ActionRollTripGuid => 0.55,
             _ => 0.0,
@@ -722,7 +725,7 @@ namespace NRFWJadeStaff
                     spec = new(1.35, 0.10, false, 0.65, false, 900.0, 270.0);
                     return true;
                 case ActionJadeB2124KicksGuid:
-                    spec = new(1.30, 0.10, false, 0.60, false, 900.0, 270.0);
+                    spec = new(1.35, 0.10, false, 0.30, false, 1080.0, 270.0);
                     return true;
                 case ActionRollTripGuid:
                     spec = new(1.30, 0.10, false, 0.50, false, 720.0, 270.0);
@@ -797,9 +800,9 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(12, 16, 0, -0.42, 10.0, 0.40, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(18, 26, 1, -0.40, 13.0, 0.50, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(30, 39, 2, -0.10, 22.0, 0.85, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(12, 16, 0, -0.42, 10.0, 0.35, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(18, 26, 1, -0.40, 13.0, 0.42, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(30, 39, 2, -0.10, 22.0, 0.55, false, DamageVisualCrushHeavy),
             },
             EarlyDodgeCancelFrame: 27);
 
@@ -823,9 +826,9 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 1.01,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(30, 36, 0, -0.45, 14.0, 0.55, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(46, 53, 1, -0.38, 18.0, 0.95, false, DamageVisualCrushHeavy),
-                new JadeHitWindowSpec(64, 70, 2, -0.32, 20.0, 0.55, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(30, 36, 0, -0.45, 14.0, 0.38, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(46, 53, 1, -0.38, 18.0, 0.42, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(64, 70, 2, -0.32, 20.0, 0.45, false, DamageVisualCrushLight),
                 new JadeHitWindowSpec(81, 86, 3,  0.15, 38.0, 1.45, true,  DamageVisualCrushHeavy),
             },
             EarlyDodgeCancelFrame: 71);
@@ -851,8 +854,8 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.95,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(9,  23, 0, -0.32, 20.0, 0.55, false, DamageVisualCrushHeavy, JadeHitPart.Staff),
-                new JadeHitWindowSpec(30, 39, 1, -0.55, 20.0, 0.50, false, DamageVisualCrushLight, JadeHitPart.RightFoot),
+                new JadeHitWindowSpec(9,  23, 0, -0.32, 20.0, 0.35, false, DamageVisualCrushHeavy, JadeHitPart.Staff),
+                new JadeHitWindowSpec(30, 39, 1, -0.55, 20.0, 0.35, false, DamageVisualCrushLight, JadeHitPart.RightFoot),
                 new JadeHitWindowSpec(44, 56, 2, -0.30, 38.0, 1.45, true,  DamageVisualCrushHeavy, JadeHitPart.LeftFoot),
             },
             EarlyDodgeCancelFrame: 57);
@@ -1328,10 +1331,10 @@ namespace NRFWJadeStaff
                 1.30, 1.35, 3, IsChargedAttack: false, ActionArchetypeCombo,
                 TimeScaleRegions: new[]
                 {
-                    new JadeTimeScaleRegionSpec(0, 24, 1.70, FPEasingLinear, 0, FPEasingLinear, 0),
-                    new JadeTimeScaleRegionSpec(24, 30, 1.25, FPEasingLinear, 0, FPEasingLinear, 0),
-                    new JadeTimeScaleRegionSpec(30, 44, 1.30, FPEasingLinear, 0, FPEasingLinear, 0),
-                    new JadeTimeScaleRegionSpec(44, 57, 1.20, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(0, 24, 1.45, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(24, 30, 1.30, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(30, 44, 1.35, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(44, 57, 1.25, FPEasingLinear, 0, FPEasingLinear, 0),
                     new JadeTimeScaleRegionSpec(57, 87, 1.35, FPEasingLinear, 0, FPEasingInOutSine, 6),
                 },
                 SteeringWindows: new[]

@@ -47,8 +47,9 @@ internal static class LiveTuningTests
                 check(cfg.Format == JadeLiveTuning.FormatLiveTuning, $"{name} format header");
                 check(cfg.Enabled, $"{name} enabled default true");
                 check(cfg.Actions != null && cfg.Actions.Count == 14, $"{name} defines all 14 actions");
-                check(cfg.Collider != null && Near(cfg.Collider.DefaultExtentY, 1.42) && Near(cfg.Collider.ThrustTipExtentY, 0.50) &&
-                      Near(cfg.Collider.ThrustTipOffsetY, 0.44), $"{name} thrust-tip flush collider defaults [0.44..1.44]");
+                check(cfg.Collider != null && Near(cfg.Collider.DefaultExtentX, 0.26) && Near(cfg.Collider.DefaultExtentY, 1.42) &&
+                      Near(cfg.Collider.DefaultExtentZ, 0.26) && Near(cfg.Collider.ThrustTipExtentY, 0.50) &&
+                      Near(cfg.Collider.ThrustTipOffsetY, 0.44), $"{name} staff sweep & thrust-tip collider defaults");
                 double expectedDefaultOffsetY = name == "baseline" ? 0.0 : -1.42;
                 check(cfg.Collider != null && Near(cfg.Collider.DefaultOffsetY, expectedDefaultOffsetY),
                     $"{name} defaultOffsetY == {expectedDefaultOffsetY}");
@@ -64,12 +65,12 @@ internal static class LiveTuningTests
                     check(Near(cfg.Actions!["jade_b1"].ExtraForwardMeters, 0.35) &&
                           Near(cfg.Actions!["jade_b2"].ExtraForwardMeters, 0.40) &&
                           Near(cfg.Actions!["jade_b2124"].ExtraForwardMeters, 0.45) &&
-                          Near(cfg.Actions!["jade_b2124_kicks"].ExtraForwardMeters, 0.15) &&
+                          Near(cfg.Actions!["jade_b2124_kicks"].ExtraForwardMeters, 0.55) &&
                           Near(cfg.Actions!["jade_roll_trip"].ExtraForwardMeters, 0.55) &&
                           Near(cfg.Actions!["jade_quickstep_strike"].ExtraForwardMeters, 1.10) &&
                           Near(cfg.Actions!["jade_run_shadow_kick"].ExtraForwardMeters, 0.0) &&
                           Near(cfg.Actions!["jade_parry"].ExtraForwardMeters, 0.0),
-                        "baseline preset mirrors DefaultExtraForwardMeters (normal 0.35/0.40/0.45/0.15, roll 0.55, quickstep 1.10, run/parry 0.0)");
+                        "baseline preset mirrors DefaultExtraForwardMeters (normal 0.35/0.40/0.45/0.55, roll 0.55, quickstep 1.10, run/parry 0.0)");
                 }
                 check(cfg.Actions!["jade_parry"].Hits?.Length == 0, $"{name} jade_parry has 0 hits");
                 check(cfg.Actions!["jade_razorrang_1"].Hits?.Length == 0, $"{name} jade_razorrang_1 has 0 hits");
@@ -594,13 +595,16 @@ internal static class LiveTuningTests
                   okErr == null,
                 "Studio reload allows 4-stage hot-reload when all four normal combo actions are registered");
 
-            // Baseline kicksHits match ResolveHitImpactTuning directions (Left/Thrust/Overhead) and stagger (12.5/12.5/26.0)
+            // Baseline kicksHits & b2124Hits match ResolveHitImpactTuning keep-in-pocket kickbacks, directions, and stagger
+            var b24h = baseline.Actions!["jade_b2124"].Hits!;
             var kh = baseline.Actions!["jade_b2124_kicks"].Hits!;
-            check(kh.Length == 3 &&
-                  kh[0].AttackDirection == "Left" && Near(kh[0].BaseStaggerOffset, 12.5) && !kh[0].KnockDown &&
-                  kh[1].AttackDirection == "Thrust" && Near(kh[1].BaseStaggerOffset, 12.5) && !kh[1].KnockDown &&
-                  kh[2].AttackDirection == "Overhead" && Near(kh[2].BaseStaggerOffset, 26.0) && kh[2].KnockDown,
-                "baseline jade_b2124_kicks matches ResolveHitImpactTuning directions and stagger");
+            check(b24h.Length == 2 && Near(b24h[0].KickbackMulti, 0.38) && Near(b24h[1].KickbackMulti, 0.42) &&
+                  b24h[1].VisualType == "CrushLight" &&
+                  kh.Length == 3 &&
+                  Near(kh[0].KickbackMulti, 0.35) && kh[0].AttackDirection == "Left" && Near(kh[0].BaseStaggerOffset, 12.5) && !kh[0].KnockDown &&
+                  Near(kh[1].KickbackMulti, 0.35) && kh[1].AttackDirection == "Thrust" && Near(kh[1].BaseStaggerOffset, 12.5) && !kh[1].KnockDown &&
+                  Near(kh[2].KickbackMulti, 1.45) && kh[2].AttackDirection == "Overhead" && Near(kh[2].BaseStaggerOffset, 26.0) && kh[2].KnockDown,
+                "baseline jade_b2124 and jade_b2124_kicks match keep-in-pocket ResolveHitImpactTuning");
         }
     }
 }
