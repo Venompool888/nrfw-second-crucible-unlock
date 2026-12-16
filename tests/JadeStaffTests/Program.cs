@@ -358,26 +358,26 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(NearD(JadeStaffPolicy.NormalComboStaminaRecoveryFreezeSeconds, 0.12, 1e-6) &&
         NearD(JadeStaffPolicy.ColliderExtendToOwnerRadiusMultiplier, 0.75, 1e-6),
         "Scimitar-parity StaminaRecoveryFreezeTime (0.12s) and collider ExtendToOwnerRadiusMultiplier (0.75)");
-    Assert(NearD(b1.HitWindows[0].KickbackMulti, 0.35, 1e-6) &&
-        NearD(b2.HitWindows[0].KickbackMulti, 0.32, 1e-6) &&
-        NearD(b2.HitWindows[1].KickbackMulti, 0.35, 1e-6) &&
-        NearD(b2.HitWindows[2].KickbackMulti, 0.45, 1e-6) &&
-        NearD(finisher.HitWindows[0].KickbackMulti, 0.35, 1e-6) &&
-        NearD(finisher.HitWindows[1].KickbackMulti, 0.38, 1e-6) &&
-        NearD(finisher.HitWindows[2].KickbackMulti, 0.42, 1e-6) &&
+    Assert(NearD(b1.HitWindows[0].KickbackMulti, 0.60, 1e-6) &&
+        NearD(b2.HitWindows[0].KickbackMulti, 0.40, 1e-6) &&
+        NearD(b2.HitWindows[1].KickbackMulti, 0.50, 1e-6) &&
+        NearD(b2.HitWindows[2].KickbackMulti, 0.85, 1e-6) &&
+        NearD(finisher.HitWindows[0].KickbackMulti, 0.55, 1e-6) &&
+        NearD(finisher.HitWindows[1].KickbackMulti, 0.95, 1e-6) &&
+        NearD(finisher.HitWindows[2].KickbackMulti, 0.55, 1e-6) &&
         NearD(finisher.HitWindows[3].KickbackMulti, 1.45, 1e-6) && finisher.HitWindows[3].KnockDown &&
-        NearD(kicks.HitWindows[0].KickbackMulti, 0.42, 1e-6) && !kicks.HitWindows[0].KnockDown &&
-        NearD(kicks.HitWindows[1].KickbackMulti, 0.40, 1e-6) && !kicks.HitWindows[1].KnockDown &&
+        NearD(kicks.HitWindows[0].KickbackMulti, 0.55, 1e-6) && !kicks.HitWindows[0].KnockDown &&
+        NearD(kicks.HitWindows[1].KickbackMulti, 0.50, 1e-6) && !kicks.HitWindows[1].KnockDown &&
         NearD(kicks.HitWindows[2].KickbackMulti, 1.45, 1e-6) && kicks.HitWindows[2].KnockDown,
-        "Scimitar-parity sticky kickback (0.32-0.45) on light/spin hits and heavy 1.45 knockdown on final kick");
-    var expectedForwardExtras = new (long Guid, double Scale, double OptDist, double RotVel, double ExtraFwd)[]
+        "Bible-aligned kickback ladder across normal hits and heavy 1.45 knockdown finishers");
+    var expectedForwardExtras = new (long Guid, double Scale, double OptDist, double RotVel, double DirVel, double ExtraFwd)[]
     {
-        (b1.ActionGuid, 1.45, 0.70, 720.0, 0.35),
-        (b2.ActionGuid, 1.40, 0.70, 660.0, 0.40),
-        (finisher.ActionGuid, 1.35, 0.70, 660.0, 0.45),
-        (kicks.ActionGuid, 1.30, 0.65, 660.0, 0.15),
+        (b1.ActionGuid, 1.45, 0.70, 960.0, 300.0, 0.35),
+        (b2.ActionGuid, 1.40, 0.65, 1080.0, 300.0, 0.40),
+        (finisher.ActionGuid, 1.35, 0.65, 900.0, 270.0, 0.45),
+        (kicks.ActionGuid, 1.30, 0.60, 900.0, 270.0, 0.15),
     };
-    foreach (var (ng, expScale, expOpt, expRot, expFwd) in expectedForwardExtras)
+    foreach (var (ng, expScale, expOpt, expRot, expDir, expFwd) in expectedForwardExtras)
     {
         Assert(JadeStaffPolicy.IsNormalComboActionGuid(ng) && JadeStaffPolicy.DefaultClampBackwardRm(ng) &&
             NearD(JadeStaffPolicy.DefaultExtraForwardMeters(ng), expFwd, 1e-6) &&
@@ -389,31 +389,42 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
             NearD(mv.OptimalDistanceToTarget, expOpt, 1e-6) &&
             !mv.UseLinearRootMotionStretch &&
             NearD(mv.RotateToTargetAngularVelocity, expRot, 1e-6) &&
-            NearD(mv.DirectionControlAngularVelocity, 300.0, 1e-6),
-            "normal combo Scimitar/Halberd-parity Movement, backward-RM clamp & extra forward lunge for " + ng);
+            NearD(mv.DirectionControlAngularVelocity, expDir, 1e-6),
+            "normal combo Bible-aligned Movement, backward-RM clamp & extra forward lunge for " + ng);
     }
-    foreach (long nonNormal in new[]
+    foreach (long mvNonNormal in new[]
     {
         JadeStaffPolicy.ActionRunShadowKickGuid,
-        JadeStaffPolicy.ActionRunFlowerGuid,
-        JadeStaffPolicy.ActionChargeHoldGuid,
         JadeStaffPolicy.ActionChargeEarlyGuid,
         JadeStaffPolicy.ActionChargeD2Guid,
-        JadeStaffPolicy.ActionParryGuid,
         JadeStaffPolicy.ActionRiposteGuid,
         JadeStaffPolicy.ActionRollTripGuid,
         JadeStaffPolicy.ActionQuickstepStrikeGuid,
         JadeStaffPolicy.ActionPlungeSlamGuid,
+    })
+    {
+        double expectedFwd = mvNonNormal == JadeStaffPolicy.ActionQuickstepStrikeGuid ? 1.10
+            : mvNonNormal == JadeStaffPolicy.ActionRollTripGuid ? 0.55 : 0.0;
+        Assert(!JadeStaffPolicy.DefaultClampBackwardRm(mvNonNormal) &&
+            NearD(JadeStaffPolicy.DefaultExtraForwardMeters(mvNonNormal), expectedFwd, 1e-6) &&
+            JadeStaffPolicy.TryGetDefaultMovementSpec(mvNonNormal, out _),
+            "non-normal melee move uses Bible-aligned Movement & differentiated lunge without backward-RM clamp: " + mvNonNormal);
+    }
+    foreach (long untouched in new[]
+    {
+        JadeStaffPolicy.ActionRunFlowerGuid,
+        JadeStaffPolicy.ActionChargeHoldGuid,
+        JadeStaffPolicy.ActionParryGuid,
         JadeStaffPolicy.ActionRazorRang1Guid,
         JadeStaffPolicy.ActionRazorRang2Guid,
         JadeStaffPolicy.ActionRuneSpinningBoGuid,
         JadeStaffPolicy.ActionRuneStaffSlamGuid,
     })
     {
-        Assert(!JadeStaffPolicy.DefaultClampBackwardRm(nonNormal) &&
-            NearD(JadeStaffPolicy.DefaultExtraForwardMeters(nonNormal), 0.0, 1e-6) &&
-            !JadeStaffPolicy.TryGetDefaultMovementSpec(nonNormal, out _),
-            "non-normal action leaves backward-RM clamp, extra forward lunge, and default Movement untouched: " + nonNormal);
+        Assert(!JadeStaffPolicy.DefaultClampBackwardRm(untouched) &&
+            NearD(JadeStaffPolicy.DefaultExtraForwardMeters(untouched), 0.0, 1e-6) &&
+            !JadeStaffPolicy.TryGetDefaultMovementSpec(untouched, out _),
+            "special/utility action leaves backward-RM clamp, extra forward lunge, and default Movement untouched: " + untouched);
     }
     var fast = JadeStaffPolicy.ResolveTimeScaleRegions(b1, JadeStaffPolicy.GetMoveFeelSpec(b1.ActionGuid), 1.5);
     Assert(fast[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame && fast[0].BaseLine <= 0.85, "B1 charge window preserved at max speed");
@@ -913,8 +924,9 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         else if (s.ActionGuid == JadeStaffPolicy.ActionParryGuid)
         {
             var fastParry = JadeStaffPolicy.ResolveTimeScaleRegions(s, feel, 1.50);
-            Assert(NearD(regions[1].BaseLine, 1.00, 1e-6) && NearD(fastParry[1].BaseLine, 1.00, 1e-6),
-                "Parry active window (f6..28) stays locked at 1.00x");
+            Assert(regions[1].StartFrame == 6 && regions[1].EndFrame == 18 &&
+                   NearD(regions[1].BaseLine, 1.00, 1e-6) && NearD(fastParry[1].BaseLine, 1.00, 1e-6),
+                "Parry active window (f6..18) stays locked at 1.00x");
         }
 
         // Verify multi-peak steering curve keys are monotonically increasing and non-empty
@@ -970,12 +982,39 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
            NearD(JadeStaffPolicy.DefaultPlungeSlamSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 1.50, 1e-4) &&
            NearD(1.0 + JadeStaffPolicy.RazorRangDamageCompoundingMod, 0.78, 1e-4),
         "re-calibrated total damage multipliers match Halberd-parity budget (Spin 1.17 + Kicks 1.83 = 3.00)");
-    Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).SturdyWindow == new JadeSturdyWindowSpec(7, 12, 25.0) &&
-           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRunShadowKickGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 18, 10.0) &&
+    Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).SturdyWindow == null &&
+           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeEarlyGuid).SturdyWindow == null &&
+           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRunShadowKickGuid).SturdyWindow == null &&
+           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionPlungeSlamGuid).SturdyWindow == null &&
            JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRuneSpinningBoGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 43, 15.0) &&
-           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRuneStaffSlamGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 23, 30.0) &&
-           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionPlungeSlamGuid).SturdyWindow == new JadeSturdyWindowSpec(13, 22, 25.0),
-        "SturdyWindow hyper-armor specs match blueprint on all 5 heavy/rune moves");
+           JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRuneStaffSlamGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 23, 30.0),
+        "SturdyWindow hyper-armor is restricted strictly to Focus-spending Rune Specials");
+    foreach (long mvGuid in new[]
+             {
+                 JadeStaffPolicy.ActionJadeB1Guid, JadeStaffPolicy.ActionJadeB2Guid,
+                 JadeStaffPolicy.ActionJadeB2124Guid, JadeStaffPolicy.ActionJadeB2124KicksGuid,
+                 JadeStaffPolicy.ActionRollTripGuid, JadeStaffPolicy.ActionQuickstepStrikeGuid,
+                 JadeStaffPolicy.ActionRunShadowKickGuid, JadeStaffPolicy.ActionChargeD2Guid,
+                 JadeStaffPolicy.ActionRiposteGuid, JadeStaffPolicy.ActionPlungeSlamGuid,
+             })
+    {
+        Assert(JadeStaffPolicy.TryGetDefaultMovementSpec(mvGuid, out var mv) && !mv.UseLinearRootMotionStretch && !mv.DisableOptimalDistance,
+            $"TryGetDefaultMovementSpec resolves Bible-aligned movement for 0x{mvGuid:X}");
+    }
+    Assert(JadeStaffPolicy.TryGetDefaultMovementSpec(JadeStaffPolicy.ActionRollTripGuid, out var rollMv) && NearD(rollMv.OptimalDistanceToTarget, 0.50, 1e-6) &&
+           JadeStaffPolicy.TryGetDefaultMovementSpec(JadeStaffPolicy.ActionQuickstepStrikeGuid, out var qsMv) && NearD(qsMv.OptimalDistanceToTarget, 0.50, 1e-6) &&
+           JadeStaffPolicy.TryGetDefaultMovementSpec(JadeStaffPolicy.ActionPlungeSlamGuid, out var plungeMv) && NearD(plungeMv.OptimalDistanceToTarget, 1.00, 1e-6),
+        "Mobility (0.50m) and plunge (1.00m) OptDist match Bible tiers");
+    foreach (var spec in new[]
+             {
+                 JadeStaffPolicy.DefaultRollTripSpec, JadeStaffPolicy.DefaultQuickstepStrikeSpec,
+                 JadeStaffPolicy.DefaultRunShadowKickSpec, JadeStaffPolicy.DefaultChargeD2Spec,
+                 JadeStaffPolicy.RiposteSpec, JadeStaffPolicy.DefaultPlungeSlamSpec, JadeStaffPolicy.DefaultParrySpec,
+             })
+    {
+        Assert(spec.InterruptActionFrame - spec.NextAttackStartFrame >= 6,
+            $"Cancel hierarchy preserves >=6F commitment gap before dodge on {spec.ClipId}");
+    }
     Assert(NearD(JadeStaffPolicy.ChargeWindupBaseTimeScale, 0.78, 1e-6) &&
            NearD(JadeStaffPolicy.ChargeWindupMaxTimeScale, 0.85, 1e-6) &&
            NearD(JadeStaffPolicy.ChargeHoldMinActionSeconds, 0.15, 1e-6),

@@ -847,7 +847,8 @@ namespace NRFWJadeStaff
                         mv.RotateToTargetAngularVelocity = MakeFp(defaultMv.RotateToTargetAngularVelocity);
                         mv.DirectionControlAngularVelocity = MakeFp(defaultMv.DirectionControlAngularVelocity);
                     }
-                    meleeBase.StaminaRecoveryFreezeTime = MakeFp(JadeStaffPolicy.NormalComboStaminaRecoveryFreezeSeconds);
+                    if (JadeStaffPolicy.IsNormalComboActionGuid(spec.ActionGuid))
+                        meleeBase.StaminaRecoveryFreezeTime = MakeFp(JadeStaffPolicy.NormalComboStaminaRecoveryFreezeSeconds);
                 }
             }
 
