@@ -5,7 +5,7 @@ using PatchOwner = HarmonyLib.Harmony;
 
 namespace CrucibleUnlock
 {
-    // Targeted quest-step read overrides and playlist remap for Fourth Trial direct Broken Vow portal.
+    // Targeted quest-step read overrides and playlist remap for the Fourth Trial portal.
     // Never writes a quest/save, creates a Frame, or reads Unity objects from simulation callbacks.
     internal static class FourthTrialEntry
     {
@@ -79,7 +79,7 @@ namespace CrucibleUnlock
             }
             if (playlist.Guid.Value != PrivatePlaylistGuid || (int)playlist.PlaylistType != 2)
                 throw new InvalidOperationException("Fourth entry readiness returned a foreign source or non-BossRush playlist.");
-            ReportState(2, "READY fourth-step condition; private Broken Vow BossRush verified");
+            ReportState(2, "READY fourth-step condition; private fourth BossRush verified");
             return playlist;
         }
 
@@ -134,7 +134,7 @@ namespace CrucibleUnlock
                 var replacement = ResolveReady(__0);
                 __result = replacement;
                 if (replacement != null)
-                    ReportState(4, "SOURCE REMAPPED fourth playlist to private Broken Vow BossRush");
+                    ReportState(4, "SOURCE REMAPPED fourth playlist to private fourth BossRush");
             }
             catch (Exception error)
             {

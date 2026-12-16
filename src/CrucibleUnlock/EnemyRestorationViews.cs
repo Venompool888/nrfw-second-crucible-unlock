@@ -37,7 +37,6 @@ namespace CrucibleUnlock
             public ulong ExpectedViewConfigsRefData2;
             public IntPtr SourceViewConfigsPointer;
             public GameObject Root;
-            public int ListIndex;
         }
 
         private sealed class OwnedContext
@@ -46,7 +45,7 @@ namespace CrucibleUnlock
             // being mistaken for a previously registered context.
             public RuntimeAssetResolutionContext Context;
             public List<Entry> Entries;
-            public IntPtr AssetsPointer, WrappersPointer, ListPointer;
+            public IntPtr AssetsPointer, WrappersPointer;
             public IntPtr PoolPointer;
         }
 
@@ -146,13 +145,18 @@ namespace CrucibleUnlock
                     (ctx.m_wrappersBeingLoaded != null && ctx.m_wrappersBeingLoaded.ContainsKey(guid)))
                     throw new InvalidOperationException("Enemy view GUID already belongs to another registration: " + p.Path("view"));
             }
-            // Check the independent list too, including path collisions with a
-            // different GUID. Do the complete preflight before creating objects.
-            for (int i = 0; i < ctx.m_allAssets.Count; ++i)
+            // Check the static QDB enumeration read-only so a foreign asset with the
+            // same GUID/path fails preflight. Never add dynamic rows to ctx.m_allAssets:
+            // InitializeContentSystem.Initialize enumerates m_allAssets on every session
+            // start and would export stale Session 1 views into Session 2's storage.
+            if (ctx.m_allAssets != null)
             {
-                var asset = ctx.m_allAssets[i];
-                if (asset != null && (guids.Contains(asset.Guid.Value) || paths.Contains(asset.Path)))
-                    throw new InvalidOperationException("Enemy view asset list collision: " + asset.Path);
+                for (int i = 0; i < ctx.m_allAssets.Count; ++i)
+                {
+                    var asset = ctx.m_allAssets[i];
+                    if (asset != null && (guids.Contains(asset.Guid.Value) || paths.Contains(asset.Path)))
+                        throw new InvalidOperationException("Enemy view asset list collision: " + asset.Path);
+                }
             }
 
             var entries = new List<Entry>();
@@ -170,7 +174,7 @@ namespace CrucibleUnlock
                         CostumeSourceViewGuid = p.CostumeSourceViewGuid,
                         PrefabGuid = new EnemyRestorationPrefabGuid { Data1 = p.PrefabGuid.Data1, Data2 = p.PrefabGuid.Data2 }
                     };
-                    var entry = new Entry { Profile = snapshot, Data = views[i], Source = sources[i], CostumeSource = costumeSources[i], Root = roots[i], ListIndex = -1 };
+                    var entry = new Entry { Profile = snapshot, Data = views[i], Source = sources[i], CostumeSource = costumeSources[i], Root = roots[i] };
                     // Track the wrapper immediately so later configuration failure
                     // destroys only this attempt's ScriptableObject.
                     entries.Add(entry);
@@ -205,17 +209,16 @@ namespace CrucibleUnlock
                     var guid = Guid(entry.Profile);
                     // Add, never indexer assignment: no source/foreign asset can
                     // be overwritten even if a cache changed after preflight.
+                    // Never insert dynamic views into ctx.m_allAssets (static QDB enumeration).
                     ctx.m_assetByGuid.Add(guid, entry.Data);
                     ctx.m_loadedWrappers.Add(guid, entry.Wrapper);
-                    entry.ListIndex = ctx.m_allAssets.Count;
-                    ctx.m_allAssets.Add(entry.Data);
                 }
 
                 var context = new OwnedContext
                 {
                     Context = ctx, Entries = entries,
                     AssetsPointer = ctx.m_assetByGuid.Pointer, WrappersPointer = ctx.m_loadedWrappers.Pointer,
-                    ListPointer = ctx.m_allAssets.Pointer, PoolPointer = pool.Pointer
+                    PoolPointer = pool.Pointer
                 };
                 ValidateOwned(ctx, catalog, views, context);
                 // Get(ctx) dispatches IAssetResolutionContext.FindAsset; AssetObject
@@ -294,9 +297,29 @@ namespace CrucibleUnlock
                 throw new InvalidOperationException("Enemy pooled root lacks EntityView/HumanoidEnemyView: " + key + " root=" + root.name);
         }
 
+        // Unity main thread only: cleanly retire our owned view registrations from a reused
+        // resolver before binding a new simulation session's dynamic EntityViewData pointers.
+        internal static void RetireContext(RuntimeAssetResolutionContext ctx)
+        {
+            if (ctx == null) return;
+            var activePool = PoolingSystem.Active?.Pointer ?? IntPtr.Zero;
+            var staleLoads = new List<string>();
+            foreach (var load in RootLoads)
+                if (load.Value.Context.Pointer == ctx.Pointer && (activePool == IntPtr.Zero || load.Value.Pool.Pointer != activePool))
+                    staleLoads.Add(load.Key);
+            foreach (var key in staleLoads) RootLoads.Remove(key);
+            if (!Owned.TryGetValue(ctx.Pointer, out var owned)) return;
+            RequireCaches(ctx);
+            var errors = new List<Exception>();
+            ReleaseEntries(ctx, owned.Entries, errors, pruneReleased: true, stage: "retirement");
+            if (owned.Entries.Count == 0) Owned.Remove(ctx.Pointer);
+            if (errors.Count == 1) throw errors[0];
+            if (errors.Count > 1) throw new AggregateException("Enemy view retirement failed.", errors);
+        }
+
         private static void RequireCaches(RuntimeAssetResolutionContext ctx)
         {
-            if (ctx.m_assetByGuid == null || ctx.m_loadedWrappers == null || ctx.m_allAssets == null)
+            if (ctx.m_assetByGuid == null || ctx.m_loadedWrappers == null)
                 throw new InvalidOperationException("Enemy view resolution caches are unavailable.");
         }
 
@@ -389,7 +412,7 @@ namespace CrucibleUnlock
         {
             RequireCaches(ctx);
             if (owned.Context.Pointer != ctx.Pointer || ctx.m_assetByGuid.Pointer != owned.AssetsPointer ||
-                ctx.m_loadedWrappers.Pointer != owned.WrappersPointer || ctx.m_allAssets.Pointer != owned.ListPointer ||
+                ctx.m_loadedWrappers.Pointer != owned.WrappersPointer ||
                 owned.Entries.Count != catalog.Profiles.Length)
                 throw new InvalidOperationException("Enemy view context/catalog changed after registration.");
             if (PoolingSystem.Active == null || PoolingSystem.Active.Pointer != owned.PoolPointer)
@@ -414,20 +437,22 @@ namespace CrucibleUnlock
                     throw new InvalidOperationException("Enemy source root ownership was lost: " + p.Key);
                 var guid = Guid(entry.Profile);
                 if (!ctx.m_assetByGuid.TryGetValue(guid, out var data) || data == null || data.Pointer != entry.Data.Pointer ||
-                    !ctx.m_loadedWrappers.TryGetValue(guid, out var wrapper) || wrapper == null || wrapper.Pointer != entry.Wrapper.Pointer ||
-                    entry.ListIndex < 0 || entry.ListIndex >= ctx.m_allAssets.Count ||
-                    ctx.m_allAssets[entry.ListIndex]?.Pointer != entry.Data.Pointer)
+                    !ctx.m_loadedWrappers.TryGetValue(guid, out var wrapper) || wrapper == null || wrapper.Pointer != entry.Wrapper.Pointer)
                     throw new InvalidOperationException("Enemy view registration ownership was lost: " + entry.Profile.Path("view"));
             }
         }
 
-        private static void Rollback(RuntimeAssetResolutionContext ctx, List<Entry> entries, List<Exception> errors)
+        private static void Rollback(RuntimeAssetResolutionContext ctx, List<Entry> entries, List<Exception> errors) =>
+            ReleaseEntries(ctx, entries, errors, pruneReleased: false, stage: "rollback");
+
+        private static void ReleaseEntries(RuntimeAssetResolutionContext ctx, List<Entry> entries, List<Exception> errors, bool pruneReleased, string stage)
         {
             for (int i = entries.Count - 1; i >= 0; --i)
             {
                 var entry = entries[i];
                 var guid = Guid(entry.Profile);
                 bool wrapperReleased = false;
+                bool dataReleased = false;
                 try
                 {
                     if (!ctx.m_loadedWrappers.TryGetValue(guid, out var wrapper)) wrapperReleased = true;
@@ -436,25 +461,28 @@ namespace CrucibleUnlock
                         if (!ctx.m_loadedWrappers.Remove(guid)) throw new InvalidOperationException("Cannot remove owned enemy wrapper.");
                         wrapperReleased = true;
                     }
-                    else throw new InvalidOperationException("Foreign enemy wrapper retained during rollback.");
+                    else throw new InvalidOperationException("Foreign enemy wrapper retained during " + stage + ".");
                 }
                 catch (Exception error) { errors.Add(error); }
                 try
                 {
-                    if (ctx.m_assetByGuid.TryGetValue(guid, out var asset))
+                    if (!ctx.m_assetByGuid.TryGetValue(guid, out var asset)) dataReleased = true;
+                    else if (entry.Data != null && asset != null && asset.Pointer == entry.Data.Pointer)
                     {
-                        if (entry.Data == null || asset == null || asset.Pointer != entry.Data.Pointer)
-                            throw new InvalidOperationException("Foreign enemy data retained during rollback.");
                         if (!ctx.m_assetByGuid.Remove(guid)) throw new InvalidOperationException("Cannot remove owned enemy view data.");
+                        dataReleased = true;
                     }
-                    if (entry.Data != null)
-                        for (int j = ctx.m_allAssets.Count - 1; j >= 0; --j)
-                            if (ctx.m_allAssets[j]?.Pointer == entry.Data.Pointer) ctx.m_allAssets.RemoveAt(j);
+                    else throw new InvalidOperationException("Foreign enemy data retained during " + stage + ".");
                 }
                 catch (Exception error) { errors.Add(error); }
                 // Never destroy a wrapper that is still cached by the game.
                 if (wrapperReleased && entry.Wrapper != null)
-                    try { UnityEngine.Object.Destroy(entry.Wrapper); } catch (Exception error) { errors.Add(error); }
+                {
+                    try { UnityEngine.Object.Destroy(entry.Wrapper); entry.Wrapper = null; }
+                    catch (Exception error) { errors.Add(error); }
+                }
+                if (pruneReleased && wrapperReleased && dataReleased && entry.Wrapper == null)
+                    entries.RemoveAt(i);
             }
         }
     }

@@ -106,6 +106,18 @@ static class Program
         EnemyRestorationFireVfx.ThrowEnsure = false; EnemyRestorationFireVfx.Ready = true; LoaderUpdate();
         Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationFireVfx.PumpCalls >= 1,
             "Ready pump activates room3 fire VFX once template loads");
+        EnemyRestorationBruiserBodyRepair.ThrowEnsure = true; LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationBruiserBodyRepair.ErrorReports == 1,
+            "T-180: optional bruiser body error is isolated and does not trigger Fail()");
+        EnemyRestorationBruiserBodyRepair.ThrowEnsure = false; LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationBruiserBodyRepair.PumpCalls >= 1,
+            "T-180: bruiser body pump runs once views are ready");
+        EnemyRestorationDeadTideBruiserRepair.ThrowEnsure = true; LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationDeadTideBruiserRepair.ErrorReports == 1,
+            "T-181: optional dead tide bruiser error is isolated and does not trigger Fail()");
+        EnemyRestorationDeadTideBruiserRepair.ThrowEnsure = false; LoaderUpdate();
+        Check(EnemyRestorationRuntime.CurrentViewsReady && EnemyRestorationDeadTideBruiserRepair.PumpCalls >= 1,
+            "T-181: dead tide bruiser pump runs once views are ready");
         Check(first.m_assetByGuid.Count == 22 && first.m_loadedWrappers.Count == 22, "All fourteen character and eight private weapon wrappers available before ready");
         var publishedWeapons = EnemyRestorationWeaponViews.LastWeapons;
         Check(publishedWeapons != null && publishedWeapons.Length == 14 && EnemyRestorationRuntime.Catalog.Profiles.Select((p,i) =>
@@ -159,8 +171,9 @@ static class Program
         TrialRepairLog.ResetResourceManager(); Check(!EnemyRestorationRuntime.CurrentViewsReady, "Actual reset hook clears readiness synchronously");
         Check(EnemyRestorationKeeperWeaponViews.Stops == 1 && EnemyRestorationReactionViews.Stops == 1,
             "R10: resolver reset withdraws both animation templates without retaining retired context");
-        Check(EnemyRestorationAudioDiagnostics.Stops == 1 && EnemyRestorationWeaponAudioRepair.Stops == 1 && EnemyRestorationFireVfx.Stops == 1,
-            "R13/T-038: resolver reset clears audio/vfx helpers without native reads");
+        Check(EnemyRestorationAudioDiagnostics.Stops == 1 && EnemyRestorationWeaponAudioRepair.Stops == 1 &&
+            EnemyRestorationFireVfx.Stops == 1 && EnemyRestorationBruiserBodyRepair.Stops == 1 && EnemyRestorationDeadTideBruiserRepair.Stops == 1,
+            "R13/T-038/T-180/T-181: resolver reset clears audio/vfx/bruiser/dead-tide-bruiser helpers without native reads");
         EnemyRestorationViews.LutReady = false;
         var second = Context(); LoaderUpdate();
         Check(!EnemyRestorationRuntime.CurrentViewsReady && ReferenceEquals(EnemyRestorationViews.LastContext, second), "Resolver swap reads new Core.AssetCtx and waits for LUT");
@@ -228,8 +241,9 @@ static class Program
         LoaderUpdate(); Check(FakeRuntime.Reads.Unity == reads && !EnemyRestorationRuntime.CurrentViewsReady, "Explicit shutdown also performs no Unity reads");
         Check(EnemyRestorationKeeperWeaponViews.Stops == 2 && EnemyRestorationReactionViews.Stops == 2,
             "R10: shutdown withdraws helper readiness without native teardown reads");
-        Check(EnemyRestorationAudioDiagnostics.Stops == 2 && EnemyRestorationWeaponAudioRepair.Stops == 2 && EnemyRestorationFireVfx.Stops == 2,
-            "R13/T-038: shutdown clears audio/vfx helpers without native reads");
+        Check(EnemyRestorationAudioDiagnostics.Stops == 2 && EnemyRestorationWeaponAudioRepair.Stops == 2 &&
+            EnemyRestorationFireVfx.Stops == 2 && EnemyRestorationBruiserBodyRepair.Stops == 2 && EnemyRestorationDeadTideBruiserRepair.Stops == 2,
+            "R13/T-038/T-180/T-181: shutdown clears audio/vfx/bruiser/dead-tide-bruiser helpers without native reads");
         FakeRuntime.Reads.Forbidden = false;
 
         EnemyRestorationRuntime.Install("managed-fixture", attachSimulationHook: false);
@@ -249,6 +263,73 @@ static class Program
         LoaderUpdate();
         Check(EnemyRestorationRuntime.CurrentViewsReady&&standaloneContext.m_assetByGuid.Count==22&&standalone.InstanceDataStorage.m_storageEntityViewData.m_storage.Count==0,
             "Actual standalone AfterSimulationInit publishes registered views without requiring third-trial storage");
+        // T-195 (T-163 port): exit-to-main-menu -> re-enter world reuses the exact same ResourceManager
+        // and RuntimeAssetResolutionContext without InitializeResourceManager running.
+        static void SameResolverSessionReentry(EnemyRestorationProfile[] reentryProfiles)
+        {
+            var reusedCtx = Context();
+            var session1 = Simulation();
+            var sharedManager = session1.Context.ResourceManager;
+            foreach (var p in reentryProfiles)
+            {
+                var slot = session1.InstanceDataStorage.m_storageEntityViewData;
+                slot.m_storage.Add((EntityViewData)session1.DynamicAssetDB.Assets[p.ViewGuid]);
+                slot.m_lookup.Add(p.ViewGuid, slot.m_storage.Count);
+            }
+            Check(Publish(session1, requireStorage: true), "T-195: Session 1 publishes views cleanly");
+            LoaderUpdate();
+            Check(EnemyRestorationRuntime.CurrentViewsReady, "T-195: Session 1 views ready");
+            var session1View0 = session1.DynamicAssetDB.Assets[reentryProfiles[0].ViewGuid];
+            var session1Weapon1 = session1.DynamicAssetDB.Assets[reentryProfiles[1].PrivateWeaponGuid];
+            Check(reusedCtx.m_assetByGuid[session1View0.Guid].Pointer == session1View0.Pointer &&
+                reusedCtx.m_assetByGuid[session1Weapon1.Guid].Pointer == session1Weapon1.Pointer,
+                "T-195: Session 1 resolver bound Session 1 pointers");
+
+            // Session 2 reuses sharedManager and reusedCtx (no InitializeResourceManager!).
+            var session2 = new Frame();
+            session2.Context.ResourceManager = sharedManager;
+            EnemyRestorationRuntime.EnsureSimulationAssets(session2);
+            foreach (var p in reentryProfiles)
+            {
+                var slot = session2.InstanceDataStorage.m_storageEntityViewData;
+                slot.m_storage.Add((EntityViewData)session2.DynamicAssetDB.Assets[p.ViewGuid]);
+                slot.m_lookup.Add(p.ViewGuid, slot.m_storage.Count);
+            }
+            // Partial overlap (mixed Session 1 + Session 2 pointers) must still be rejected.
+            var session2View0 = session2.DynamicAssetDB.Assets[reentryProfiles[0].ViewGuid];
+            session2.DynamicAssetDB.Assets[reentryProfiles[0].ViewGuid] = session1View0;
+            Check(RejectsPublication(session2, storage: false), "T-195: partial view overlap between Session 1 and Session 2 rejected");
+            session2.DynamicAssetDB.Assets[reentryProfiles[0].ViewGuid] = session2View0;
+            var session2Weapon1 = session2.DynamicAssetDB.Assets[reentryProfiles[1].PrivateWeaponGuid];
+            session2.DynamicAssetDB.Assets[reentryProfiles[1].PrivateWeaponGuid] = session1Weapon1;
+            Check(RejectsPublication(session2, storage: false), "T-195: partial weapon overlap between Session 1 and Session 2 rejected");
+            session2.DynamicAssetDB.Assets[reentryProfiles[1].PrivateWeaponGuid] = session2Weapon1;
+
+            int retiresV = EnemyRestorationViews.Retires, retiresW = EnemyRestorationWeaponViews.Retires;
+            int readyLogsBefore = TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY"));
+            Check(Publish(session2, requireStorage: true), "T-195: Session 2 on same ResourceManager replaces published snapshot");
+            LoaderUpdate();
+            Check(EnemyRestorationRuntime.CurrentViewsReady, "T-195: Session 2 becomes ready immediately");
+            Check(EnemyRestorationViews.Retires == retiresV + 1 && EnemyRestorationWeaponViews.Retires == retiresW + 1,
+                "T-195: Session 2 retired Session 1 view and weapon registrations on reused resolver");
+            Check(reusedCtx.m_assetByGuid[session2View0.Guid].Pointer == session2View0.Pointer &&
+                reusedCtx.m_assetByGuid[session2Weapon1.Guid].Pointer == session2Weapon1.Pointer &&
+                session2View0.Pointer != session1View0.Pointer,
+                "T-195: reused resolver now points to Session 2 dynamic views and weapons");
+            Check(TrialRepairLog.Messages.Count(m => m.Contains("VIEWS READY")) == readyLogsBefore + 1,
+                "T-195: Session 2 logs a fresh VIEWS READY record");
+
+            // Session 3 on the same ResourceManager and resolver also succeeds cleanly.
+            var session3 = new Frame();
+            session3.Context.ResourceManager = sharedManager;
+            EnemyRestorationRuntime.EnsureSimulationAssets(session3);
+            Check(Publish(session3, requireStorage: false), "T-195: Session 3 replaces Session 2 snapshot on same ResourceManager");
+            LoaderUpdate();
+            Check(EnemyRestorationRuntime.CurrentViewsReady &&
+                reusedCtx.m_assetByGuid[new AssetGuid { Value = reentryProfiles[0].ViewGuid }].Pointer == session3.DynamicAssetDB.Assets[reentryProfiles[0].ViewGuid].Pointer,
+                "T-195: Session 3 binds fresh pointers cleanly");
+        }
+        SameResolverSessionReentry(profiles);
         EnemyRestorationRuntime.StopWithoutUnityReads();
         Check(missingPumps == 0, "Actual runtime must expose the loader-driven PumpCurrentViews entry");
         Check(!AppDomain.CurrentDomain.GetAssemblies().Any(a => a.GetName().Name.StartsWith("Il2Cpp", StringComparison.OrdinalIgnoreCase) ||
