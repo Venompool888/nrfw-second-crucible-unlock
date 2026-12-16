@@ -108,6 +108,8 @@ namespace NRFWJadeStaff
         int EndFrame,
         double PowerArmour);
 
+    internal enum RazorRangEligibility { Invalid, Close, Range, Angle, Height, Normal, Ledge }
+
     internal readonly record struct RazorRangSoftLockCandidate(
         ulong EntityRaw,
         double X,
@@ -118,6 +120,31 @@ namespace NRFWJadeStaff
         {
             double dx = X - x, dz = Z - z;
             return Math.Abs(Y - groundY) <= 1.25 + 0.85 * Math.Sqrt(dx * dx + dz * dz);
+        }
+
+        // The ordinary surface band also rejects a nearby enemy on an upper
+        // ledge. Only relax it upwards, inside the original forward cone.
+        internal RazorRangEligibility Assess(double x, double z, double bx, double bz,
+            double range, double minDot, double? groundY, out double distance, out double dot)
+        {
+            double dx = X - x, dz = Z - z;
+            distance = Math.Sqrt(dx * dx + dz * dz);
+            dot = 0;
+            if (EntityRaw == 0 || !double.IsFinite(distance)) return RazorRangEligibility.Invalid;
+            if (distance < .2) return RazorRangEligibility.Close;
+            if (distance > range) return RazorRangEligibility.Range;
+            dot = (dx * bx + dz * bz) / distance;
+            if (!double.IsFinite(dot) || dot < minDot) return RazorRangEligibility.Angle;
+            if (!groundY.HasValue) return RazorRangEligibility.Normal;
+            double rise = Y - groundY.Value;
+            if (distance * distance + rise * rise > JadeStaffPolicy.RazorRangFlightReach * JadeStaffPolicy.RazorRangFlightReach)
+                return RazorRangEligibility.Range;
+            if (WithinAutoHeight(x, groundY.Value, z)) return RazorRangEligibility.Normal;
+            // Only add a fallback for a single nearby ledge. Budget the lift
+            // during the orbit and the steepest outbound pitch before the lip.
+            double lift = JadeStaffPolicy.RazorRangLift(rise, distance + JadeStaffPolicy.RazorRangOrbitRadiusMeters);
+            return rise > 0 && rise <= 6 && rise <= lift + .8 * distance * JadeStaffPolicy.RazorRangMaxGrade
+                ? RazorRangEligibility.Ledge : RazorRangEligibility.Height;
         }
     }
 
@@ -199,7 +226,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t197.3";
+        internal const string Version = "0.1.0-t197.4";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -595,10 +622,14 @@ namespace NRFWJadeStaff
         internal const double RazorRangOrbitRampSeconds = 0.10; // OutQuad 0.42m -> 1.12m radius expansion
         internal const double RazorRangOrbitDurationSeconds = 0.35; // aligned to RR1 f19-40 / RR2 f30-51 @ 1.00x
         internal const double RazorRangOrbitRadiusMeters = 1.12;
+        internal static double RazorRangLift(double rise, double range) => Math.Min(2.15, rise * 3.5 / (range + 4.2));
+        internal const double RazorRangMaxGrade = 4;
         internal const double RazorRangChestHeightOffsetMeters = 0.78; // Buckler EnemyAimHeightMeters parity (hits short/staggered foes)
         internal const double RazorRangMaxOrbitSpeedMetersPerSec = 36.0; // prevents velocity spikes if hero dashes/rolls
         internal const double RazorRangStraightSpeedMetersPerSec = 38.0; // 0.65s straight leg -> ~24.7m range
         internal const double RazorRangMaxLifetimeSeconds = 1.00; // 0.35s orbit + 0.65s straight
+        internal const double RazorRangFlightReach =
+            (RazorRangMaxLifetimeSeconds - RazorRangOrbitDurationSeconds) * RazorRangStraightSpeedMetersPerSec;
         internal const double RazorRangDamageCompoundingMod = -0.22; // 0.78x weapon damage per hit (1.56x close, 3.12x 4-hit chain)
         internal const double RazorRangBasePoiseOffset = 16.0;
         internal const double RazorRangSpinDegPerSec = 1800.0;
@@ -1901,7 +1932,8 @@ namespace NRFWJadeStaff
             double maxCorrectionDeg,
             out double outAimX,
             out double outAimZ,
-            out RazorRangSoftLockCandidate chosen)
+            out RazorRangSoftLockCandidate chosen,
+            double? groundY = null)
         {
             chosen = default;
             double baseLen = Math.Sqrt(baseAimX * baseAimX + baseAimZ * baseAimZ);
@@ -1913,35 +1945,30 @@ namespace NRFWJadeStaff
             if (candidates == null || candidates.Count == 0 || maxRangeMeters <= 0.1)
                 return false;
 
-            double maxRangeSq = maxRangeMeters * maxRangeMeters;
             double bestScore = double.NegativeInfinity;
             double bestDirX = bx;
             double bestDirZ = bz;
             bool found = false;
+            bool bestLedge = false;
 
             for (int i = 0; i < candidates.Count; ++i)
             {
                 var c = candidates[i];
-                double dx = c.X - originX;
-                double dz = c.Z - originZ;
-                double distSq = dx * dx + dz * dz;
-                if (c.EntityRaw == 0 || !double.IsFinite(distSq) || distSq < 0.04 || distSq > maxRangeSq)
-                    continue;
-                double dist = Math.Sqrt(distSq);
-                double nx = dx / dist;
-                double nz = dz / dist;
-                double dot = nx * bx + nz * bz;
-                if (dot < minDot)
-                    continue;
+                var gate = c.Assess(originX, originZ, bx, bz, maxRangeMeters, minDot, groundY,
+                    out double dist, out double dot);
+                bool ledge = gate == RazorRangEligibility.Ledge;
+                if (gate != RazorRangEligibility.Normal && !ledge) continue;
 
                 // Favor centered targets first, breaking ties toward closer enemies.
                 double score = dot * 2.0 - (dist / maxRangeMeters) * 0.35;
-                if (score > bestScore || (score == bestScore && c.EntityRaw < chosen.EntityRaw))
+                if (!found || (bestLedge && !ledge) || (bestLedge == ledge &&
+                    (score > bestScore || (score == bestScore && c.EntityRaw < chosen.EntityRaw))))
                 {
                     chosen = c;
                     bestScore = score;
-                    bestDirX = nx;
-                    bestDirZ = nz;
+                    bestLedge = ledge;
+                    bestDirX = (c.X - originX) / dist;
+                    bestDirZ = (c.Z - originZ) / dist;
                     found = true;
                 }
             }

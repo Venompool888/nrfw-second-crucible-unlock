@@ -12,6 +12,8 @@ internal static class RazorRangFlightTests
     internal static void Run(Action<bool, string> check)
     {
         TestCastLock(check);
+        TestHeldTarget(check);
+        TestUpperAcquisition(check);
         var pass = new RazorRangApproach();
         check(!pass.Observe(.4, .3, -.3, -.75) && pass.Observe(.44, .3, .1, .25) &&
             Math.Abs(pass.Time - .43) < 1e-7 && Math.Abs(pass.Horizontal - .3) < 1e-7 && Math.Abs(pass.Vertical) < 1e-7,
@@ -157,6 +159,12 @@ internal static class RazorRangFlightTests
             TestOrbitExit(check, dt);
             TestUpperLevel(check, dt, 9, 4);
             TestUpperLevel(check, dt, 2, 3.5);
+            TestUpperLevel(check, dt, 2, 4);
+            foreach (double angle in new double[] { 41, -41, 128, 169 })
+            {
+                TestHeldCurve(check, dt, angle, false);
+                TestHeldCurve(check, dt, angle, true);
+            }
             TestUpperLevel(check, dt, 1.12, 4);
             TestUpperLevel(check, dt, 1.12, 4, .35);
             TestUpperLevel(check, dt, 9, 4, .5);
@@ -265,6 +273,131 @@ internal static class RazorRangFlightTests
         }
         check(error < (second ? .22 : .35) && guide.Target == 0,
             $"manual strafe {1 / dt:F0}Hz second={second} range={range} miss={error:F3}");
+    }
+
+    private static void TestHeldTarget(Action<bool, string> check)
+    {
+        // The hold branches at frame 25, well before the first release at frame 40.
+        var cast = new RazorRangCast();
+        cast.Observe(19, false, 12, 190, 0, 81);
+        var first = cast.Capture(20, false, 12, 200);
+        cast.FollowUpQueued = true;
+        cast.Observe(20, true, 13, 0, 0, 81);
+        cast.Observe(21, true, 13, 10, 0, 82);
+        var guide = new RazorRangGuide();
+        var enemy = new Enemy(81, 0, 8, 0);
+        var chosen = guide.Begin(false, 0, 0, 0, 1, new[] { enemy });
+        first.Pair?.Publish(43, chosen.EntityRaw);
+        var second = cast.Capture(22, true, 13, 20);
+        check(chosen == enemy && first.Preferred == enemy.EntityRaw && second.Preferred == 82,
+            "a new soft suggestion can arrive while the first is circling");
+        foreach (int degrees in new[] { 169, 128, 41 })
+        {
+            double angle = degrees * Math.PI / 180;
+            double x = Math.Sin(angle), z = Math.Cos(angle);
+            var other = new Enemy(82, x * 6, z * 6, 0);
+            var locked = second.ResolveLock(true, 0, 0, 0, default, chosen, out var chain);
+            var picked = locked.EntityRaw != 0
+                ? guide.Begin(true, 0, 0, x, z, new[] { locked }, inherited: true)
+                : guide.Begin(true, 0, 0, x, z, new[] { other, chosen });
+            check(picked == enemy && guide.Target == enemy.EntityRaw && guide.Z > .85,
+                $"a held second throw stays on the first enemy after a {degrees} degree turn, got {picked.EntityRaw}");
+            check(chain == "kept" && second.Pair?.Projectile == 43, "the held throw records its actual predecessor");
+        }
+        var changed = new Enemy(83, 2, 3, 0);
+        var moved = enemy with { X = 3, Z = -7, Y = 4 };
+        check(second.ResolveLock(true, 0, 0, 0, changed, moved, out _) == changed,
+            "manual retarget overrides inheritance");
+        check(second.ResolveLock(true, 0, 0, 0, default, moved, out _) == moved,
+            "use the live enemy position after a dodge and a floor change");
+        var farLedge = enemy with { Z = 21.9, Y = 4 };
+        check(second.ResolveLock(true, 0, 0, 0, default, farLedge, out _) == farLedge &&
+              second.ResolveLock(true, 0, 0, 0, default, farLedge with { Y = 15 }, out _).EntityRaw == 0,
+            "retain a reachable target within horizontal range without exceeding the flight lifetime");
+        check(second.ResolveLock(true, 0, 0, 0, default, default, out _).EntityRaw == 0 &&
+              second.ResolveLock(true, 0, 0, 0, default, changed, out _).EntityRaw == 0 &&
+              second.ResolveLock(true, 0, 0, 0, default, moved with { Z = 22 }, out _).EntityRaw == 0 &&
+              second.ResolveLock(false, 0, 0, 0, default, moved, out _).EntityRaw == 0,
+            "only the real, live and reachable predecessor target is inherited by a second blade");
+        cast.Observe(22, false, 14, 0, 0, 81);
+        var next = cast.Capture(23, false, 14, 10);
+        first.Pair?.Publish(43, 99);
+        check(next.Pair?.Target == 0, "late release from an old throw cannot redirect a new cast");
+        cast.Observe(23, true, 15, 0, 0, 0);
+        next.Pair?.Publish(44, 100);
+        check(cast.Capture(24, true, 15, 10).Pair == null, "an unqueued second action cannot inherit");
+        second.Pair?.Rewind(44);
+        check(second.Pair?.Target == 99, "another projectile cannot invalidate this release");
+        first.Pair?.Rewind(43);
+        check(second.Pair?.Target == 0, "rewinding the first throw clears the released target");
+    }
+
+    private static void TestHeldCurve(Action<bool, string> check, double dt, double angle, bool dodge)
+    {
+        var cast = new RazorRangCast();
+        cast.Observe(19, false, 1, 10, 0, 42);
+        var first = cast.Capture(20, false, 1, 20);
+        cast.FollowUpQueued = true;
+        cast.Observe(20, true, 2, 0, 0, 57);
+        var second = cast.Capture(21, true, 2, 10);
+        // The first scan chose neither controller suggestion. Even a copy
+        // taken before the first release must see that confirmed choice.
+        var enemy = new Enemy(99, 0, 8, 0);
+        first.Pair?.Publish(100, 99);
+        var target = second.ResolveLock(true, 0, 0, 0, default, enemy, out _);
+        var guide = new RazorRangGuide();
+        double rad = angle * Math.PI / 180;
+        var chosen = guide.Begin(true, 0, 0, Math.Sin(rad), Math.Cos(rad), new[] { target }, inherited: true);
+        double x = 0, z = 0, yaw = Math.Atan2(guide.X, guide.Z), initial = Math.Abs(yaw);
+        double peak = 0, travel = 0;
+        var pass = new RazorRangApproach();
+        bool passed = false;
+        for (double t = 0; t < .65; t += dt)
+        {
+            var live = dodge && z >= 5.2 ? enemy with { X = 2.0 } : enemy;
+            guide.Steer(dt, x, z, live);
+            if (pass.Observe(t, x - live.X, 0, z - live.Z, guide.X, guide.Z)) { passed = true; break; }
+            double next = Math.Atan2(guide.X, guide.Z);
+            peak = Math.Max(peak, Math.Abs(next - yaw));
+            travel += Math.Abs(next - yaw);
+            yaw = next;
+            x += dt * Speed * guide.X;
+            z += dt * Speed * guide.Z;
+        }
+        string context = $"facing={angle} hz={1/dt:F0} dodge={dodge} offset={pass.Horizontal:F3}";
+        check(chosen == enemy && passed && guide.Target == 0 &&
+            (dodge ? pass.Horizontal > 1.5 && pass.Horizontal < 2.3 : pass.Horizontal < .25),
+            "held blade reaches the actual first target and permits a late dodge " + context);
+        check(initial < .20 && travel < .30 && peak <= dt * 225 * Math.PI / 180 + 1e-7 &&
+            (Math.Abs(angle) > 45 || travel > .02), "held blade bends smoothly without initially flying away " + context);
+    }
+
+    private static void TestUpperAcquisition(Action<bool, string> check)
+    {
+        // The player stands 3.12 metres away. After circling, only two metres
+        // of horizontal travel remain to the front edge of the upper platform.
+        var high = new Enemy(91, 0, 3.12, 4);
+        foreach (bool second in new[] { false, true })
+        {
+            var guide = new RazorRangGuide();
+            var picked = guide.Begin(second, 0, 1.12, 0, 1, new[] { high }, groundY: 0);
+            var ascent = RazorRangAscent.Plan(0, 3.12, picked.Y, 0);
+            check(picked == high && ascent.OrbitLift(.175) == 0 && ascent.OrbitLift(.26) > 0,
+                $"acquire the forward ledge above before the end of the orbit, second={second}");
+            var regular = new Enemy(92, .5, 4, .25);
+            check(guide.Begin(second, 0, 1.12, 0, 1, new[] { regular, high }, groundY: 0) == regular &&
+                  guide.Begin(second, 0, 1.12, 0, 1, new[] { high, regular }, groundY: 0) == regular,
+                "a steep ledge cannot steal an existing front target in either scan order");
+            foreach (var reject in new[] { high with { Y = -4 }, high with { Y = 10 }, high with { Y = double.NaN },
+                high with { Z = 1.42 }, high with { Z = 0 }, high with { X = 3 } })
+                check(guide.Begin(second, 0, 1.12, 0, 1, new[] { reject }, groundY: 0).EntityRaw == 0,
+                    $"ignore unreachable, low or off-axis ledge {reject}");
+            check(guide.Begin(second, 0, 1.12, 1, 0, new[] { high }, preferredHeading: Math.PI / 2,
+                    groundY: 0) == high &&
+                  guide.Begin(second, 0, 1.12, 1, 0, new[] { high with { Y = -4 } },
+                    preferredHeading: Math.PI / 2, groundY: 0).EntityRaw == 0,
+                "the original cone can retain the ledge but cannot bypass height rejection");
+        }
     }
 
     private static void TestCastLock(Action<bool, string> check)

@@ -5,17 +5,58 @@ using P = NRFWJadeStaff.JadeStaffPolicy;
 
 namespace NRFWJadeStaff
 {
+    // The second action can start before the first blade leaves orbit. Only
+    // these two throws share the confirmed release, never a hero-wide cache.
+    internal sealed class RazorRangPair
+    {
+        internal ulong Projectile { get; private set; }
+        internal ulong Target { get; private set; }
+
+        internal void Publish(ulong projectile, ulong target) => (Projectile, Target) = (projectile, target);
+
+        internal void Rewind(ulong projectile)
+        {
+            if (Projectile == projectile) (Projectile, Target) = (0, 0);
+        }
+    }
+
     // Store identity only. At the point of use the simulation must validate that
     // the same enemy is still alive and hostile, and read its current transform.
     internal struct RazorRangIntent
     {
         internal ulong Manual { get; private set; }
         internal ulong Preferred { get; private set; }
+        internal RazorRangPair? Pair;
 
         internal void Observe(ulong manual, ulong preferred)
         {
             if (manual != 0) Manual = manual;
             if (preferred != 0) Preferred = preferred;
+        }
+
+        internal readonly RazorRangSoftLockCandidate ResolveLock(bool second, double x, double y, double z,
+            RazorRangSoftLockCandidate manual, RazorRangSoftLockCandidate first, out string chain)
+        {
+            ulong original = second ? Pair?.Target ?? 0 : 0;
+            if (original == 0) { chain = "none"; return manual; }
+            if (manual.EntityRaw != 0)
+            {
+                chain = manual.EntityRaw == original ? "manual" : "retarget";
+                return manual;
+            }
+            if (first.EntityRaw != original) { chain = "unavailable"; return default; }
+            double dx = first.X - x, dz = first.Z - z, dy = first.Y - y;
+            double planar = dx * dx + dz * dz;
+            double squared = planar + dy * dy;
+            if (!double.IsFinite(squared) || planar < 1e-10) { chain = "direction"; return default; }
+            if (planar > RazorRangGuide.FollowRange * RazorRangGuide.FollowRange ||
+                squared > P.RazorRangFlightReach * P.RazorRangFlightReach)
+            {
+                chain = "range";
+                return default;
+            }
+            chain = "kept";
+            return first;
         }
     }
 
@@ -34,15 +75,15 @@ namespace NRFWJadeStaff
             bool current = Current(frame);
             if (!current || _second != second || request != _request || time < _time)
             {
-                if (!current || _second || !second || !FollowUpQueued) _intent = default;
+                if (!current || _second || !second || !FollowUpQueued)
+                    _intent = second ? default : new RazorRangIntent { Pair = new RazorRangPair() };
                 FollowUpQueued = false;
             }
             (_frame, _second, _request, _time) = (frame, second, request, time);
             _intent.Observe(manual, preferred);
         }
 
-        // A projectile gets a value copy. The next action can start while the
-        // first blade is still circling, without rewriting that blade's choice.
+        // Copy controller intent by value. Only the release identity is shared.
         internal RazorRangIntent Capture(int frame, bool second, int request, long time) =>
             Current(frame) && second == _second && request == _request && time >= _time ? _intent : default;
     }
@@ -53,9 +94,10 @@ namespace NRFWJadeStaff
     {
         internal double Time, Horizontal, Vertical;
         private double _x, _y, _z;
-        private bool _started;
+        private bool _started, _hasMinimum;
+        private double _minimumTime, _minimumSquared, _minimumY;
 
-        internal bool Observe(double time, double x, double y, double z)
+        internal bool Observe(double time, double x, double y, double z, double headingX = 0, double headingZ = 0)
         {
             double dx = x - _x, dz = z - _z;
             double squared = dx * dx + dz * dz;
@@ -65,12 +107,22 @@ namespace NRFWJadeStaff
                 if (u <= 1)
                 {
                     u = Math.Max(0, u);
-                    time = Time + u * (time - Time);
-                    x = _x + u * dx;
-                    y = _y + u * (y - _y);
-                    z = _z + u * dz;
-                    (Time, Horizontal, Vertical) = (time, Math.Sqrt(x * x + z * z), y);
-                    return true;
+                    double px = _x + u * dx, pz = _z + u * dz;
+                    double separation = px * px + pz * pz;
+                    if (!_hasMinimum || separation < _minimumSquared)
+                    {
+                        _hasMinimum = true;
+                        _minimumTime = Time + u * (time - Time);
+                        _minimumSquared = separation;
+                        _minimumY = _y + u * (y - _y);
+                    }
+                    // A sidestep can create a local minimum before the blade
+                    // reaches the enemy. Keep sampling until it passes.
+                    if (x * headingX + z * headingZ >= 0)
+                    {
+                        (Time, Horizontal, Vertical) = (_minimumTime, Math.Sqrt(_minimumSquared), _minimumY);
+                        return true;
+                    }
                 }
             }
             _started = true;
@@ -91,19 +143,23 @@ namespace NRFWJadeStaff
         private const double RampSeconds = .045;
         private const double LightRate = 90 * Rad;
         private const double FollowRate = 225 * Rad;
+        internal const double FollowRange = 22;
 
         internal ulong Target { get; private set; }
         internal double X { get; private set; }
         internal double Z { get; private set; }
         private double _age, _turnLeft, _turnRate;
         private double _lastX, _lastZ;
-        private bool _second, _manual;
+        private bool _second, _lead;
 
-        // A live manual lock defines the player's initial aim. Native auto-aim and
-        // the forward search are subject to the same cone and turn limits.
+        internal static double Range(bool second) => second ? FollowRange : P.RazorRangSoftLockRadiusMeters;
+        internal static double MinDot(bool second) => second ? Math.Cos(45 * Rad) : P.RazorRangSoftLockMinDot;
+
+        // A live manual or inherited lock defines the initial aim. Native
+        // auto-aim and the forward search share the same cone and turn limits.
         internal RazorRangSoftLockCandidate Begin(bool second, double x, double z,
             double forwardX, double forwardZ, IReadOnlyList<RazorRangSoftLockCandidate> candidates,
-            bool manual = false, double? preferredHeading = null)
+            bool manual = false, double? preferredHeading = null, double? groundY = null, bool inherited = false)
         {
             this = default;
             _second = second;
@@ -111,33 +167,43 @@ namespace NRFWJadeStaff
             double length = Math.Sqrt(forwardX * forwardX + forwardZ * forwardZ);
             X = length > 1e-5 ? forwardX / length : 0;
             Z = length > 1e-5 ? forwardZ / length : 1;
-            if (manual && candidates.Count == 1)
+            if ((manual || (inherited && second)) && candidates.Count == 1)
             {
-                // The controller has already selected a living enemy. Orbit exit
+                // A specific living enemy has already been selected. Orbit exit
                 // can be on the other side of it, and the hero can be moving away.
                 var locked = candidates[0];
                 double dx = locked.X - x, dz = locked.Z - z;
                 double range = Math.Sqrt(dx * dx + dz * dz);
                 if (locked.EntityRaw == 0 || !double.IsFinite(range) || range < 1e-5) return default;
+                double offset = 0;
+                if (inherited && !manual && (X * dx + Z * dz) >= range * MinDot(true))
+                {
+                    // Preserve a little of the visible arc on a forward throw.
+                    // Never start toward a new facing on a large turn.
+                    double secondsLeft = Math.Max(0, (range - CommitDistance) / P.RazorRangStraightSpeedMetersPerSec
+                        - RampSeconds * .5);
+                    double arc = Math.Min(8 * Rad, secondsLeft * FollowRate * .35);
+                    offset = Math.Clamp(Math.Atan2(dx * Z - dz * X, dx * X + dz * Z), -arc, arc);
+                }
                 X = dx / range;
                 Z = dz / range;
-                _manual = true;
+                if (offset != 0) Rotate(offset);
+                _lead = true;
                 (_lastX, _lastZ) = (locked.X, locked.Z);
                 Target = locked.EntityRaw;
                 return locked;
             }
 
-            if (!P.ComputeRazorRangSoftLockAim(x, z, X, Z, candidates, second ? 22 : P.RazorRangSoftLockRadiusMeters,
-                second ? Math.Cos(45 * Rad) : P.RazorRangSoftLockMinDot,
+            if (!P.ComputeRazorRangSoftLockAim(x, z, X, Z, candidates, Range(second), MinDot(second),
                 second ? 52 : P.RazorRangSoftLockMaxCorrectionDeg,
-                out double assistedX, out double assistedZ, out var chosen))
+                out double assistedX, out double assistedZ, out var chosen, groundY))
             {
                 // Only the native target observed on this throw can use the
                 // original cone. Never scan again behind the player's back.
                 if (!preferredHeading.HasValue || candidates.Count != 1) return default;
                 var original = new RazorRangGuide();
                 var retained = original.Begin(second, x, z, Math.Cos(preferredHeading.Value),
-                    Math.Sin(preferredHeading.Value), candidates);
+                    Math.Sin(preferredHeading.Value), candidates, groundY: groundY);
                 if (retained.EntityRaw != 0) this = original;
                 return retained;
             }
@@ -190,7 +256,7 @@ namespace NRFWJadeStaff
                 Target = 0;
                 return;
             }
-            if (_manual && vx * vx + vz * vz <= 5 * 5)
+            if (_lead && vx * vx + vz * vz <= 5 * 5)
             {
                 double lead = Math.Min(.35, distance / P.RazorRangStraightSpeedMetersPerSec);
                 dx += vx * lead;
@@ -242,7 +308,7 @@ namespace NRFWJadeStaff
                 (rise <= .85 * range && Math.Abs(midpoint - baseY - rise * .5) < .35))
                 return default;
             // Reserve more of the climb for the orbit when the ledge is close.
-            return new RazorRangAscent { _lift = Math.Min(2.15, rise * 3.5 / (range + 4.2)) };
+            return new RazorRangAscent { _lift = P.RazorRangLift(rise, range) };
         }
 
         internal double OrbitLift(double time)
@@ -310,7 +376,7 @@ namespace NRFWJadeStaff
             // The native sweep is a straight chord between samples. Aim a
             // fraction of a tick ahead so it does not cut under the curved crest.
             double crest = Math.Max(.25 * _range, _crest - .25 * step);
-            double low = 0, high = 4;
+            double low = 0, high = P.RazorRangMaxGrade;
             for (int i = 0; i < 12; i++)
             {
                 double pitch = (low + high) * .5;
