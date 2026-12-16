@@ -20,8 +20,8 @@ namespace NRFWJadeStaff
 
         internal const string RuneDisplayNameZh = "翡翠回旋刃";
         internal const string RuneDisplayNameEn = "Razor-Rang";
-        internal const string RuneDescriptionZh = "掷出三刃翡翠飞镖先绕身旋转一周斩退近敌，随后沿瞄准方向高速直飞穿透。按住技能键可在第一发脱手后消耗一次额外专注无缝连扔第二发。";
-        internal const string RuneDescriptionEn = "Hurl a tri-blade emerald glaive that orbits your body once before launching straight through foes. Hold to spend additional Focus and seamlessly chain a second throw.";
+        internal const string RuneDescriptionZh = JadeStaffPolicy.RazorRangDescriptionZh;
+        internal const string RuneDescriptionEn = JadeStaffPolicy.RazorRangDescriptionEn;
 
         internal sealed class RegistrySession
         {
@@ -36,7 +36,7 @@ namespace NRFWJadeStaff
             internal WeaponStaticData? WeaponItem;
             internal RuntimeArmament? Armament;
             internal HeroRuneData? RuneItem;
-            internal ProjectileData? Projectile;
+            internal readonly Dictionary<long, ProjectileData> Projectiles = new();
             internal WeaponColliderData? StaffColliderData;
             internal readonly Dictionary<long, ActionData> Actions = new();
             internal readonly Dictionary<long, JadeActionTimingSpec> Specs = new();
@@ -76,7 +76,7 @@ namespace NRFWJadeStaff
         internal static WeaponStaticData? RegisteredWeaponItem => _session?.WeaponItem;
         internal static HeroRuneData? RegisteredRuneItem => _session?.RuneItem;
         internal static IReadOnlyDictionary<long, HeroRuneData> RegisteredRunes => _session?.Runes ?? EmptyRunes;
-        internal static ProjectileData? RegisteredProjectile => _session?.Projectile;
+        internal static IReadOnlyDictionary<long, ProjectileData>? RegisteredProjectiles => _session?.Projectiles;
         internal static int RegisteredActionCount => _session?.Actions.Count ?? 0;
         internal static bool ProjectileSimReady => _session?.ProjectileSimReady == true;
         internal static bool WeaponViewReady
@@ -255,12 +255,15 @@ namespace NRFWJadeStaff
                 RazorRang2Spec = r2Spec,
             };
 
+            // RR2 can begin during RR1's orbit. Each spawn owns its own data and
+            // rollback scope, so a failed follow-up cannot take down the staff.
+            // Dispose in reverse storage order if a later part of registration fails.
+            using var first = new ArmamentPublication(JadeStaffMod.Write);
+            using var second = new ArmamentPublication(JadeStaffMod.Write);
             using var publication = new ArmamentPublication(JadeStaffMod.Write);
-
-            // 1. Register custom Razor-Rang ProjectileData (3-step: DynamicAssetDB + m_storageEntityData + readback).
-            bool projReady = TryRegisterRazorRangProjectile(f, storage, publication, out var projClone);
-            session.Projectile = projClone;
-            session.ProjectileSimReady = projReady;
+            session.ProjectileSimReady = TryRegisterRazorRangProjectile(f, storage, first, session, JadeStaffPolicy.RazorRangProjectileGuid);
+            bool secondReady = session.ProjectileSimReady &&
+                TryRegisterRazorRangProjectile(f, storage, second, session, JadeStaffPolicy.RazorRangSecondProjectileGuid);
 
             // 2. Register normal attacks and both Razor-Rang throws.
             var actionTemplate = JadeStaffMod.ResolveAsset<ActionData>(f, JadeStaffPolicy.TemplateMeleeActionGuid)
@@ -268,6 +271,7 @@ namespace NRFWJadeStaff
 
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB1, out var b1Clip);
             bool hasB1 = JadeStaffPolicy.TryResolveB1(b1Clip, b2Clip, out var b1Spec);
+            bool includeB1InCombo = hasB1 && JadeStaffMod.IncludeB1Opener;
             if (hasB1)
             {
                 var b1 = BuildCustomAction(f, actionTemplate, b1Spec, b1Clip, isSpecial: false, attachProjectile: false, publication);
@@ -278,8 +282,7 @@ namespace NRFWJadeStaff
             var b2Action = BuildCustomAction(f, actionTemplate, b2Spec, b2Clip, isSpecial: false, attachProjectile: false, publication);
             var b2124Action = BuildCustomAction(f, actionTemplate, b2124Spec, b2124Clip, isSpecial: false, attachProjectile: false, publication);
             JadeMotionClip? kicksClip = null;
-            bool hasKicks = hasB1 &&
-                JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB2124Kicks, out kicksClip) &&
+            bool hasKicks = JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB2124Kicks, out kicksClip) &&
                 kicksClip?.StudioTiming?.ActionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid;
             if (hasKicks)
             {
@@ -290,8 +293,8 @@ namespace NRFWJadeStaff
                 session.Specs[JadeStaffPolicy.ActionJadeB2124KicksGuid] = kicksSpec;
                 session.B2124KicksSpec = kicksSpec;
             }
-            var r1Action = BuildCustomAction(f, actionTemplate, r1Spec, r1Clip, isSpecial: true, attachProjectile: projReady, publication);
-            var r2Action = BuildCustomAction(f, actionTemplate, r2Spec, r2Clip, isSpecial: true, attachProjectile: projReady, publication);
+            var r1Action = BuildCustomAction(f, actionTemplate, r1Spec, r1Clip, isSpecial: true, attachProjectile: session.ProjectileSimReady, publication);
+            var r2Action = BuildCustomAction(f, actionTemplate, r2Spec, r2Clip, isSpecial: true, attachProjectile: secondReady, publication);
 
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(b2Action, JadeStaffPolicy.ActionJadeB2Guid, b2Spec, speedScale);
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(b2124Action, JadeStaffPolicy.ActionJadeB2124Guid, b2124Spec, speedScale);
@@ -331,7 +334,7 @@ namespace NRFWJadeStaff
 
             var customSelection = CloneAsset(f, baseSelection, "NRFW/JadeStaff/Actions");
             var map = customSelection.SelectionData ?? throw new InvalidOperationException("SelectionData missing");
-            var normalActions = JadeStaffPolicy.NormalComboActions(hasB1, hasKicks);
+            var normalActions = JadeStaffPolicy.NormalComboActions(includeB1InCombo, hasKicks);
             WriteSelectionSlot(map, ArmamentActionType.NormalCombos, normalActions, "jadeStaff.NormalCombos");
             WriteSelectionSlot(map, ArmamentActionType.Specials,
                 new[]
@@ -422,9 +425,11 @@ namespace NRFWJadeStaff
             if (normalCount != normalActions.Length || specialCount != JadeStaffPolicy.StaticRuneSlotCount)
                 throw new InvalidOperationException("RuntimeArmament combo verify failed normal=" + normalCount + " specials=" + specialCount);
 
-            JadeStaffMod.Write(hasB1 && hasKicks
-                ? "normal combo=B1>B2>B2124_Spin>B2124_Kicks"
-                : hasB1 ? "normal combo=B1>B2>B2124" : "normal combo=B2>B2124 (B1 missing or incompatible)");
+            JadeStaffMod.Write(includeB1InCombo && hasKicks
+                ? "normal combo=B1>B2>B2124_Spin>B2124_Kicks (stages=4)"
+                : includeB1InCombo ? "normal combo=B1>B2>B2124 (stages=3)"
+                : hasKicks ? "normal combo=B2>B2124_Spin>B2124_Kicks (stages=3, includeB1=false)"
+                : "normal combo=B2>B2124 (stages=2, B1 omitted)");
 
             // 7. Register the 5 item storage records for the weapon.
             var oldItem = new AssetRefHeroItemData { Id = itemGuid };
@@ -484,6 +489,8 @@ namespace NRFWJadeStaff
                 session.Runes[JadeStaffPolicy.RazorRangRuneItemGuid] = slot0Rune;
 
             publication.Commit();
+            second.Commit();
+            first.Commit();
             session.WeaponItem = clonedWeapon;
             session.Armament = armament;
             JadeLiveRuntime.CaptureSessionBaselines(session);
@@ -636,84 +643,93 @@ namespace NRFWJadeStaff
         }
 
         private static bool TryRegisterRazorRangProjectile(
-            Frame f,
-            InstanceDataStorageSystem storage,
-            ArmamentPublication publication,
-            out ProjectileData? clone)
+            Frame f, InstanceDataStorageSystem storage, ArmamentPublication publication,
+            RegistrySession session, long projectileGuid)
         {
-            clone = null;
             try
             {
-                var projGuid = JadeStaffMod.MakeGuid(JadeStaffPolicy.RazorRangProjectileGuid);
-                if (f.DynamicAssetDB.FindAsset(projGuid) != null)
-                    throw new InvalidOperationException("RazorRang projectile GUID collision in DynamicAssetDB");
-
-                var entitySlot = storage.m_storageEntityData;
-                var lookup = entitySlot?.m_lookup;
-                if (lookup == null || !lookup.ContainsKey(JadeStaffPolicy.ThrowAxeProjectileTemplateGuid))
-                    throw new InvalidOperationException("throwAxe template not exported in m_storageEntityData");
-                if (lookup.ContainsKey(projGuid.Value))
-                    throw new InvalidOperationException("RazorRang projectile GUID collision in m_storageEntityData");
-
-                var template = JadeStaffMod.ResolveAsset<ProjectileData>(f, JadeStaffPolicy.ThrowAxeProjectileTemplateGuid)
-                    ?? throw new InvalidOperationException("throwAxe ProjectileData template missing");
-
-                var copy = CloneAsset(f, template, "NRFW/JadeStaff/RazorRangProjectile");
-                copy.Mode = (ProjectileMode)JadeStaffPolicy.ProjectileModeLinear;
-                copy.Speed = MakeFp(JadeStaffPolicy.RazorRangStraightSpeedMetersPerSec);
-                copy.Lifetime = MakeFp(JadeStaffPolicy.RazorRangMaxLifetimeSeconds);
-                copy.Gravity = FP._0;
-                copy.Allow3DRotation = false;
-                copy.AlignToVelocity = false;
-                copy.ExplodeOnExpiration = false;
-                copy.ExplodeOnHit = default;
-                copy.Payloads = new PayloadData();
-                copy.BreaksBlock = true;
-                copy.HitResponse = new ProjectileCollisionResponse
-                {
-                    ResponseType = (ProjectileCollisionResponseType)JadeStaffPolicy.ProjectileCollisionPierce,
-                };
-                copy.BlockResponse = new ProjectileCollisionResponse
-                {
-                    ResponseType = (ProjectileCollisionResponseType)JadeStaffPolicy.ProjectileCollisionStop,
-                };
-
-                var strikes = copy.StrikeDamageData;
-                if (strikes != null && strikes.Length > 0)
-                {
-                    var d0 = strikes[0];
-                    d0.BaseDamage = FP._0;
-                    d0.DamagePercentageModifier = FP._0;
-                    d0.DamageCompoundingPercentageModifier = MakeFp(JadeStaffPolicy.RazorRangDamageCompoundingMod);
-                    d0.BasePoiseOffset = MakeFp(JadeStaffPolicy.RazorRangBasePoiseOffset);
-                    d0.KickbackMulti = MakeFp(1.1);
-                    d0.DamageSchool = (DamageSchool)JadeStaffPolicy.DamageSchoolPhysical;
-                    d0.VisualType = (DamageVisualType)JadeStaffPolicy.DamageVisualSlashHeavy;
-                    strikes[0] = d0;
-                }
-
-                publication.Publish(f, copy, projGuid);
-
-                EntityData asEntity = copy;
-                publication.BeforeRow(entitySlot, projGuid.Value, asEntity);
-                var added = storage.Add(asEntity);
-                if (!lookup.TryGetValue(projGuid.Value, out int idx) || idx != added.m_index)
-                    throw new InvalidOperationException("RazorRang EntityData storage readback mismatch");
-
-                var resolved = storage.Resolve(new EntityDataId { InternalId = projGuid.Value }).Get(f);
-                if (resolved == null || resolved.Pointer != copy.Pointer)
-                    throw new InvalidOperationException("RazorRang native Resolve readback mismatch");
-
-                clone = copy;
-                JadeStaffMod.Write("razorRang projectile SIM READY guid=0x" + projGuid.Value.ToString("X16") + " idx=" + idx);
+                var data = RegisterRazorRangProjectile(f, storage, publication, projectileGuid);
+                session.Projectiles.Add(projectileGuid, data);
                 return true;
             }
             catch (Exception e)
             {
-                JadeStaffMod.Write("WARN razorRang projectile SIM NOT READY (fail-closed): " + e.GetType().Name + ": " + e.Message);
-                clone = null;
+                publication.Dispose();
+                JadeStaffMod.Write("WARN razorRang projectile SIM NOT READY guid=0x" + projectileGuid.ToString("X16") + " " + e.Message);
                 return false;
             }
+        }
+
+        private static ProjectileData RegisterRazorRangProjectile(
+            Frame f,
+            InstanceDataStorageSystem storage,
+            ArmamentPublication publication,
+            long projectileGuid)
+        {
+            var projGuid = JadeStaffMod.MakeGuid(projectileGuid);
+            if (f.DynamicAssetDB.FindAsset(projGuid) != null)
+                throw new InvalidOperationException("RazorRang projectile GUID collision in DynamicAssetDB");
+
+            var entitySlot = storage.m_storageEntityData;
+            var lookup = entitySlot?.m_lookup;
+            if (lookup == null || !lookup.ContainsKey(JadeStaffPolicy.ThrowAxeProjectileTemplateGuid))
+                throw new InvalidOperationException("throwAxe template not exported in m_storageEntityData");
+            if (lookup.ContainsKey(projGuid.Value))
+                throw new InvalidOperationException("RazorRang projectile GUID collision in m_storageEntityData");
+
+            var template = JadeStaffMod.ResolveAsset<ProjectileData>(f, JadeStaffPolicy.ThrowAxeProjectileTemplateGuid)
+                ?? throw new InvalidOperationException("throwAxe ProjectileData template missing");
+
+            var copy = CloneAsset(f, template, projectileGuid == JadeStaffPolicy.RazorRangSecondProjectileGuid
+                ? "NRFW/JadeStaff/RazorRangSecondProjectile" : "NRFW/JadeStaff/RazorRangProjectile");
+            copy.CanAiDodge = true;
+            copy.Mode = (ProjectileMode)JadeStaffPolicy.ProjectileModeLinear;
+            copy.Speed = MakeFp(JadeStaffPolicy.RazorRangStraightSpeedMetersPerSec);
+            copy.Lifetime = MakeFp(JadeStaffPolicy.RazorRangMaxLifetimeSeconds);
+            copy.Gravity = FP._0;
+            copy.Allow3DRotation = false;
+            copy.AlignToVelocity = false;
+            copy.ExplodeOnExpiration = false;
+            copy.ExplodeOnHit = default;
+            copy.Payloads = new PayloadData();
+            copy.BreaksBlock = true;
+            copy.HitResponse = new ProjectileCollisionResponse
+            {
+                ResponseType = (ProjectileCollisionResponseType)JadeStaffPolicy.ProjectileCollisionPierce,
+            };
+            copy.BlockResponse = new ProjectileCollisionResponse
+            {
+                ResponseType = (ProjectileCollisionResponseType)JadeStaffPolicy.ProjectileCollisionStop,
+            };
+
+            var strikes = copy.StrikeDamageData;
+            if (strikes != null && strikes.Length > 0)
+            {
+                var d0 = strikes[0];
+                d0.BaseDamage = FP._0;
+                d0.DamagePercentageModifier = FP._0;
+                d0.DamageCompoundingPercentageModifier = MakeFp(JadeStaffPolicy.RazorRangDamageCompoundingMod);
+                d0.BasePoiseOffset = MakeFp(JadeStaffPolicy.RazorRangBasePoiseOffset);
+                d0.KickbackMulti = MakeFp(1.1);
+                d0.DamageSchool = (DamageSchool)JadeStaffPolicy.DamageSchoolPhysical;
+                d0.VisualType = (DamageVisualType)JadeStaffPolicy.DamageVisualSlashHeavy;
+                strikes[0] = d0;
+            }
+
+            publication.Publish(f, copy, projGuid);
+
+            EntityData asEntity = copy;
+            publication.BeforeRow(entitySlot, projGuid.Value, asEntity);
+            var added = storage.Add(asEntity);
+            if (!lookup.TryGetValue(projGuid.Value, out int idx) || idx != added.m_index)
+                throw new InvalidOperationException("RazorRang EntityData storage readback mismatch");
+
+            var resolved = storage.Resolve(new EntityDataId { InternalId = projGuid.Value }).Get(f);
+            if (resolved == null || resolved.Pointer != copy.Pointer)
+                throw new InvalidOperationException("RazorRang native Resolve readback mismatch");
+
+            JadeStaffMod.Write("razorRang projectile SIM READY guid=0x" + projGuid.Value.ToString("X16") + " idx=" + idx);
+            return copy;
         }
 
         private static ParryActionData? ResolveParryTemplate(
@@ -881,7 +897,7 @@ namespace NRFWJadeStaff
                 if (!attachProjectile && spec.HitWindows.Length > 0)
                     RebuildStaffColliders(td, spec, clip, totalDuration);
                 if (isSpecial && attachProjectile && spec.ProjectileSpawnFrame > 0)
-                    AttachRazorRangProjectileEvent(td, spec.ProjectileSpawnFrame);
+                    AttachRazorRangProjectileEvent(td, spec.ProjectileSpawnFrame, JadeStaffPolicy.ProjectileForThrow(spec.ActionGuid));
             }
 
             ApplyActionCost(copy, isSpecial ? Il2Cpp.ResourceType.Focus : Il2Cpp.ResourceType.Stamina,
@@ -1201,7 +1217,7 @@ namespace NRFWJadeStaff
             }
         }
 
-        private static void AttachRazorRangProjectileEvent(TimelineActionData td, int spawnFrame)
+        private static void AttachRazorRangProjectileEvent(TimelineActionData td, int spawnFrame, long projectileGuid)
         {
             var list = td.ProjectileEvents;
             if (list == null) return;
@@ -1215,7 +1231,7 @@ namespace NRFWJadeStaff
                 WindowEndTime = t,
                 OverrideProjectile = new AssetRefProjectileData
                 {
-                    Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.RazorRangProjectileGuid),
+                    Id = JadeStaffMod.MakeGuid(projectileGuid),
                 },
                 SpawnParams = new SpawnTransformParams
                 {

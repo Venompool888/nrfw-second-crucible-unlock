@@ -230,7 +230,8 @@ internal static class StudioComboTests
         times[200] = times[199];
         rejects(() => Import(), "Studio rejects damaged sample times");
 
-        if (Environment.GetEnvironmentVariable("NRFW_TEST_JADE_STUDIO254") == "1")
+        bool charge = Environment.GetEnvironmentVariable("NRFW_TEST_JADE_CHARGE") == "1";
+        if (charge || Environment.GetEnvironmentVariable("NRFW_TEST_JADE_STUDIO254") == "1")
         {
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string assetsDir = Path.Combine(local, "NRFW", "JadeStaffAssets");
@@ -242,6 +243,7 @@ internal static class StudioComboTests
             var realCombo = JadeStudioCombo.Load(JadeStudioCombo.DirectoryFor(local), realB1, realB2, realB2124);
             CheckRecovery(realCombo, check);
             SpinRecoveryTests.Replay(realCombo[2], JadeStudioCombo.DirectoryFor(local), check);
+            if (charge) ChargeGripTests.Replay(realCombo, realB1, realB2, assetsDir, JadeStudioCombo.DirectoryFor(local), check);
             check(realCombo.Length == 4 && realCombo.All(c => c.StudioTiming?.Studio?.UseComboCadence == true),
                 "Local real Studio 254F export loads cleanly into 4 stages with cadence active");
             for (int i = 0; i < 4; i++)
@@ -340,9 +342,9 @@ internal static class StudioComboTests
 
     private static void CheckCadence(JadeActionTimingSpec[] specs, Action<bool, string> check)
     {
-        JadeTimeScaleRegionSpec[] Schedule(JadeActionTimingSpec s, double multiplier = 1) =>
+        JadeTimeScaleRegionSpec[] Schedule(JadeActionTimingSpec s, double multiplier = 1, bool b2IsOpener = true) =>
             JadeStudioCombo.ApplyCadence(s, JadeStaffPolicy.ResolveTimeScaleRegions(
-                s, JadeStaffPolicy.GetMoveFeelSpec(s.ActionGuid), multiplier));
+                s, JadeStaffPolicy.GetMoveFeelSpec(s.ActionGuid), multiplier), b2IsOpener);
         var regions = specs.Select(s => Schedule(s)).ToArray();
 
         static double DurationMs(JadeTimeScaleRegionSpec[] sched, int upToFrame)
@@ -386,16 +388,24 @@ internal static class StudioComboTests
             check(normal.All(r => r.EaseInFrames + r.EaseOutFrames <= r.EndFrame - r.StartFrame),
                 $"Studio cadence ease durations stay within region bounds on {s.ClipId}");
 
-            if (i == 0)
+            if (i <= 1)
             {
+                string label = i == 0 ? "B1" : "B2 opener";
                 check(fast[0].EndFrame == JadeStaffPolicy.ChargeHoldBranchFrame &&
                     fast[0].BaseLine <= JadeStaffPolicy.StudioB1WindupMaxTimeScale + 1e-6 &&
                     fast[1].BaseLine > normal[1].BaseLine * 1.49,
-                    "Studio B1 caps F0..11 windup <= 1.25x at 1.5x speed while scaling strike freely");
+                    $"Studio {label} caps F0..11 windup <= 1.25x at 1.5x speed while scaling strike freely");
+                if (i == 1)
+                {
+                    var b2ChainedNormal = Schedule(s, 1.0, b2IsOpener: false);
+                    var b2ChainedFast = Schedule(s, 1.5, b2IsOpener: false);
+                    check(b2ChainedFast.Zip(b2ChainedNormal).All(p => Math.Abs(p.First.BaseLine - Math.Clamp(p.Second.BaseLine * 1.5, 0.30, 3.50)) < 1e-6),
+                        "Studio chained B2 (4-stage opt-in) scales smoothly with AttackSpeed without braking");
+                }
             }
             else
             {
-                // Chained B2, Spin, and Kicks scale cleanly across ALL regions (no <=1.0x brake on B2!)
+                // Spin and Kicks scale cleanly across ALL regions.
                 check(fast.Zip(normal).All(p => Math.Abs(p.First.BaseLine - Math.Clamp(p.Second.BaseLine * 1.5, 0.30, 3.50)) < 1e-6),
                     $"Studio {s.ClipId} scales smoothly with AttackSpeed without braking");
             }
@@ -457,6 +467,19 @@ internal static class StudioComboTests
         check(stoppedSpin != null && stoppedSpin.Contains("staminaRaw=?->?"),
             "Unknown stamina stays distinct from exhaustion and does not carry over from the last kick");
 
+        // 3-stage CadenceTrace telemetry verification (B2 -> Spin -> Kicks -> B2 loop)
+        var trace3 = new JadeStudioCombo.CadenceTrace();
+        string? Obs3(long action, int tick, int local = 0) =>
+            trace3.Observe(action, JadeStaffPolicy.FrameToRawFP(local), tick, 1000 + (long)Math.Round(tick * 1000.0 / 60));
+        Obs3(two, 0);
+        Obs3(three, 39);
+        Obs3(four, 81);
+        Obs3(four, 114, 56);
+        var loop3 = Obs3(two, 115);
+        check(loop3 != null && loop3.Contains("B2=0 Spin=650 Kicks=1350 F224=-1") &&
+            loop3.Contains("next=B2 lastPose=223 simTicks=115"),
+            "Studio 3-stage trace starts at B2=0 and captures Kicks->B2 loop");
+
         var legacy = JadeStaffPolicy.DefaultB2Spec;
         var baseline = JadeStaffPolicy.ResolveTimeScaleRegions(legacy, JadeStaffPolicy.GetMoveFeelSpec(legacy.ActionGuid));
         check(ReferenceEquals(baseline, JadeStudioCombo.ApplyCadence(legacy, baseline)), "Legacy timing stays untouched");
@@ -513,6 +536,20 @@ internal static class StudioComboTests
             length = next;
         }
         check(grows && Near(length, 1), "Looping from Stage 4 F224 through B1 extends once without a length pulse");
+
+        var loopB2 = new JadePoseBlend();
+        loopB2.Begin(At(3, 224));
+        float lenB2 = loopB2.Source.LocalScale.Z;
+        bool growsB2 = true;
+        for (int f = 0; f <= 16; f++)
+        {
+            var target = reach[1].Apply(pose, f, fromFolded: true);
+            float weight = loopB2.Weight(f / 60f, specs[1].ActionGuid);
+            float next = loopB2.BlendStaff(target, weight, Quat.Identity).LocalScale.Z;
+            growsB2 &= next >= lenB2 - 0.0001f;
+            lenB2 = next;
+        }
+        check(growsB2 && Near(lenB2, 1), "Looping from Stage 4 F224 through B2 extends once without a length pulse");
 
         for (int a = 0; a < specs.Length; a++)
         {

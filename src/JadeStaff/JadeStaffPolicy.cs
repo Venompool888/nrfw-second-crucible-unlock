@@ -108,10 +108,45 @@ namespace NRFWJadeStaff
         int EndFrame,
         double PowerArmour);
 
+    internal enum RazorRangEligibility { Invalid, Close, Range, Angle, Height, Normal, Ledge }
+
     internal readonly record struct RazorRangSoftLockCandidate(
         ulong EntityRaw,
         double X,
-        double Z);
+        double Z,
+        double Y = double.NaN)
+    {
+        internal bool WithinAutoHeight(double x, double groundY, double z)
+        {
+            double dx = X - x, dz = Z - z;
+            return Math.Abs(Y - groundY) <= 1.25 + 0.85 * Math.Sqrt(dx * dx + dz * dz);
+        }
+
+        // The ordinary surface band also rejects a nearby enemy on an upper
+        // ledge. Only relax it upwards, inside the original forward cone.
+        internal RazorRangEligibility Assess(double x, double z, double bx, double bz,
+            double range, double minDot, double? groundY, out double distance, out double dot, bool checkFacing = true)
+        {
+            double dx = X - x, dz = Z - z;
+            distance = Math.Sqrt(dx * dx + dz * dz);
+            dot = 0;
+            if (EntityRaw == 0 || !double.IsFinite(distance)) return RazorRangEligibility.Invalid;
+            if (distance < .2) return RazorRangEligibility.Close;
+            if (distance > range) return RazorRangEligibility.Range;
+            dot = (dx * bx + dz * bz) / distance;
+            if (!double.IsFinite(dot) || (checkFacing && dot < minDot)) return RazorRangEligibility.Angle;
+            if (!groundY.HasValue) return RazorRangEligibility.Normal;
+            double rise = Y - groundY.Value;
+            if (distance * distance + rise * rise > JadeStaffPolicy.RazorRangFlightReach * JadeStaffPolicy.RazorRangFlightReach)
+                return RazorRangEligibility.Range;
+            if (WithinAutoHeight(x, groundY.Value, z)) return RazorRangEligibility.Normal;
+            // Only add a fallback for a single nearby ledge. Budget the lift
+            // during the orbit and the steepest outbound pitch before the lip.
+            double lift = JadeStaffPolicy.RazorRangLift(rise, distance + JadeStaffPolicy.RazorRangOrbitRadiusMeters);
+            return rise > 0 && rise <= 6 && rise <= lift + .8 * distance * JadeStaffPolicy.RazorRangMaxGrade
+                ? RazorRangEligibility.Ledge : RazorRangEligibility.Height;
+        }
+    }
 
     internal sealed record JadeMoveFeelSpec(
         double CombatSpeedScale,
@@ -154,6 +189,23 @@ namespace NRFWJadeStaff
         public long LastTimeRaw;
     }
 
+    internal readonly record struct JadeBranchOrigin(long Action, int Request, ulong Weapon)
+    {
+        internal bool Matches(long action, int request, ulong mainhand) =>
+            action == Action && request == Request && mainhand != 0 && Weapon == mainhand;
+
+        internal bool CanPrepare(long next) => next switch
+        {
+            JadeStaffPolicy.ActionChargeHoldGuid => JadeStaffPolicy.SupportsChargeHold(Action),
+            JadeStaffPolicy.ActionChargeEarlyGuid or JadeStaffPolicy.ActionChargeD2Guid =>
+                Action == JadeStaffPolicy.ActionChargeHoldGuid,
+            _ => false,
+        };
+
+        internal static bool Started(long desired, int result, long current, int request) =>
+            result > 0 && desired == current && request == result;
+    }
+
     // Per hero, per execution. Decide before calling Execute so a rejected or
     // re-entrant request can never generate a second strike.
     internal sealed class JadeFollowUp
@@ -161,6 +213,20 @@ namespace NRFWJadeStaff
         private long _action;
         private int _request;
         private bool _issued;
+        private JadeBranchOrigin _owner;
+
+        internal static JadeFollowUp ForCharge(int request, ulong staff) => new()
+        {
+            _owner = new JadeBranchOrigin(JadeStaffPolicy.ActionChargeHoldGuid, request, staff),
+        };
+
+        internal bool OwnsCharge(int request, ulong actionWeapon, ulong mainhand)
+        {
+            if (actionWeapon == mainhand && _owner.Matches(JadeStaffPolicy.ActionChargeHoldGuid, request, mainhand))
+                return true;
+            _owner = default;
+            return false;
+        }
 
         internal long Decide(long action, int request, long timeRaw, bool held, int stateIndex)
         {
@@ -237,6 +303,7 @@ namespace NRFWJadeStaff
         internal const long RazorRangProjectileGuid = unchecked((long)((GuidSubspaceBase + 0x0023UL) | 0xC000000000000000UL));
         internal const long ActionRuneSpinningBoGuid = unchecked((long)((GuidSubspaceBase + 0x0024UL) | 0xC000000000000000UL));
         internal const long ActionRuneStaffSlamGuid = unchecked((long)((GuidSubspaceBase + 0x0025UL) | 0xC000000000000000UL));
+        internal const long RazorRangSecondProjectileGuid = unchecked((long)((GuidSubspaceBase + 0x0026UL) | 0xC000000000000000UL));
 
         internal const long RazorRangRuneItemGuid = unchecked((long)((GuidSubspaceBase + 0x0031UL) | 0xC000000000000000UL));
         internal const long RazorRangRuneItemDataGuid = unchecked((long)((GuidSubspaceBase + 0x0032UL) | 0x8000000000000000UL));
@@ -299,6 +366,7 @@ namespace NRFWJadeStaff
             ActionRazorRang1Guid,
             ActionRazorRang2Guid,
             RazorRangProjectileGuid,
+            RazorRangSecondProjectileGuid,
             ActionRuneSpinningBoGuid,
             ActionRuneStaffSlamGuid,
             RazorRangRuneItemGuid,
@@ -507,9 +575,12 @@ namespace NRFWJadeStaff
         internal const int ActionComponentActionCtxOffset = 0x70;
         internal const int ActionRuntimeStateIndexOffset = 0x0C;
         internal const int ActionRuntimeHoldingInputOffset = 0x14;
+        internal const int ActionRuntimeIsChargeAttackOffset = 0x18;
         internal const int ActionRuntimeTargetHitOffset = 0x1C;
+        internal const int ActionRuntimeSpeedScalarOffset = 0x50;
         internal const int ControllerRadiusOffset = 0x40;
         internal const int ActionRuntimeTargetOffset = 0x30;
+        internal const int ActionRuntimeWeaponOffset = 0x38;
         internal const int ActionRuntimeTimeOffset = 0x68;
         internal const int FocusComponentAmountOffset = 0x08;
         internal const int FocusComponentMaxAmountOffset = 0x18;
@@ -530,6 +601,7 @@ namespace NRFWJadeStaff
         internal const int ProjectileDamageIdOffset = 0x0C;
         internal const int ProjectileStateOffset = 0x14;
         internal const int ProjectileDataOffset = 0x20;
+        internal const int ProjectileDisableHomingOffset = 0x18;
         internal const int ProjectileFiringWeaponOffset = 0x28;
         internal const int ProjectileInstigatorOffset = 0x30;
         internal const int ProjectileStateTimeOffset = 0x60;
@@ -555,13 +627,14 @@ namespace NRFWJadeStaff
         internal const double HoldMinActionSeconds = 0.15; // >= 0.15s continuous ActionCtx.Time hold before Razor-Rang branch
         internal const int ChargeHoldBranchFrame = 11; // Before the first light contact.
         internal const int ChargeFullFrame = 36; // Additional 0.60 s on the hold action's clock.
-        internal const double ChargeHoldMinActionSeconds = 0.15; // >= 0.15s continuous hold (~192.3ms at 0.78x B2 windup)
-        internal const double ChargeWindupBaseTimeScale = 0.78; // 235.0ms wall-clock hold window prevents Gamepad light-tap misfires
+        internal const double ChargeHoldMinActionSeconds = 0.15; // Measured on the action clock. Studio B1 and B2 use their own pacing.
+        internal const double ChargeWindupBaseTimeScale = 0.78; // Legacy non-Studio windup only (~235 ms to F11).
         internal const double ChargeWindupMaxTimeScale = 0.85; // cap non-Studio f0..f11 windup <= 0.85x even at max attack_speed_scale
         internal const double ChargeWindupMinTimeScale = 0.70;
         internal const double StudioB1WindupBaseTimeScale = 1.15; // ~159ms wall-clock to F11 (immune to 60-110ms taps, crisp opener)
         internal const double StudioB1WindupMaxTimeScale = 1.25; // ~147ms wall-clock floor even with high AttackSpeed gear
         internal const double StudioB1WindupMinTimeScale = 0.85;
+        internal const bool DefaultIncludeB1Opener = false;
         internal const int ChargeD2IncrementalStaminaCost = 12; // B1(12)+12=24 or B2(14)+12=26 total stamina
         internal const double NormalComboStaminaRecoveryFreezeSeconds = 0.12; // Scimitar parity (0.10s) vs inherited 0.30s
         internal const double ColliderExtendToOwnerRadiusMultiplier = 0.75; // Exact QDB Scimitar/chippedDaggers value
@@ -584,10 +657,14 @@ namespace NRFWJadeStaff
         internal const double RazorRangOrbitRampSeconds = 0.10; // OutQuad 0.42m -> 1.12m radius expansion
         internal const double RazorRangOrbitDurationSeconds = 0.35; // aligned to RR1 f19-40 / RR2 f30-51 @ 1.00x
         internal const double RazorRangOrbitRadiusMeters = 1.12;
+        internal static double RazorRangLift(double rise, double range) => Math.Min(2.15, rise * 3.5 / (range + 4.2));
+        internal const double RazorRangMaxGrade = 4;
         internal const double RazorRangChestHeightOffsetMeters = 0.78; // Buckler EnemyAimHeightMeters parity (hits short/staggered foes)
         internal const double RazorRangMaxOrbitSpeedMetersPerSec = 36.0; // prevents velocity spikes if hero dashes/rolls
         internal const double RazorRangStraightSpeedMetersPerSec = 38.0; // 0.65s straight leg -> ~24.7m range
         internal const double RazorRangMaxLifetimeSeconds = 1.00; // 0.35s orbit + 0.65s straight
+        internal const double RazorRangFlightReach =
+            (RazorRangMaxLifetimeSeconds - RazorRangOrbitDurationSeconds) * RazorRangStraightSpeedMetersPerSec;
         internal const double RazorRangDamageCompoundingMod = -0.22; // 0.78x weapon damage per hit (1.56x close, 3.12x 4-hit chain)
         internal const double RazorRangBasePoiseOffset = 16.0;
         internal const double RazorRangSpinDegPerSec = 1800.0;
@@ -676,7 +753,9 @@ namespace NRFWJadeStaff
             ? (hasKicks
                 ? new[] { ActionJadeB1Guid, ActionJadeB2Guid, ActionJadeB2124Guid, ActionJadeB2124KicksGuid }
                 : new[] { ActionJadeB1Guid, ActionJadeB2Guid, ActionJadeB2124Guid })
-            : new[] { ActionJadeB2Guid, ActionJadeB2124Guid };
+            : (hasKicks
+                ? new[] { ActionJadeB2Guid, ActionJadeB2124Guid, ActionJadeB2124KicksGuid }
+                : new[] { ActionJadeB2Guid, ActionJadeB2124Guid });
 
         internal static bool TryResolveB1(JadeMotionClip? clip, JadeMotionClip? b2, out JadeActionTimingSpec spec)
         {
@@ -1020,6 +1099,9 @@ namespace NRFWJadeStaff
                 new JadeHitWindowSpec(18, 27, 1, -0.30, 24.0, 1.75, true,  DamageVisualCrushHeavy),
             });
 
+        internal const string RazorRangDescriptionZh = "掷出三刃翡翠飞镖绕身一周，沿地势飞出，略向前方敌人偏转并穿透。锁定高处敌人时，飞镖会在绕身途中抬升。按住额外消耗专注，连投第二镖沿弧线追敌。两镖均可被闪避。";
+        internal const string RazorRangDescriptionEn = "Throw a piercing glaive that circles you once, follows the terrain and veers slightly toward enemies. Lock on to a foe above to start climbing mid-orbit. Hold to spend more Focus and send a second glaive curving after a target. Both can be dodged.";
+
         internal static readonly JadeRuneDescriptor[] AllRuneDescriptors =
         {
             new(
@@ -1031,8 +1113,8 @@ namespace NRFWJadeStaff
                 IconVfxKey: IconKeyRazorRang,
                 NameZh: "翡翠回旋刃",
                 NameEn: "Razor-Rang",
-                DescZh: "掷出绕身旋转一圈后直线穿透飞出的三刃翡翠飞镖。按住按键可在第一发后自动消耗第二次专注连扔第二发。",
-                DescEn: "Hurl a spinning Edenian glaive that orbits once around you before piercing forward. Hold the input to spend Focus again and chain a second throw.",
+                DescZh: RazorRangDescriptionZh,
+                DescEn: RazorRangDescriptionEn,
                 DefaultFocusCost: DefaultFocusCost),
             new(
                 SlotIndex: 1,
@@ -1563,7 +1645,15 @@ namespace NRFWJadeStaff
 
         internal static bool IsJadeStaffWeaponGuid(long guid) => guid == WeaponItemGuid;
 
-        internal static bool IsJadeRazorRangProjectileGuid(long guid) => guid == RazorRangProjectileGuid;
+        internal static bool IsJadeRazorRangProjectileGuid(long guid) =>
+            guid is RazorRangProjectileGuid or RazorRangSecondProjectileGuid;
+
+        internal static long ProjectileForThrow(long actionGuid) => actionGuid switch
+        {
+            ActionRazorRang1Guid => RazorRangProjectileGuid,
+            ActionRazorRang2Guid => RazorRangSecondProjectileGuid,
+            _ => throw new ArgumentOutOfRangeException(nameof(actionGuid))
+        };
 
         internal static bool IsJadeRazorRangActionGuid(long guid) =>
             guid == ActionRazorRang1Guid || guid == ActionRazorRang2Guid;
@@ -1896,8 +1986,11 @@ namespace NRFWJadeStaff
             double minDot,
             double maxCorrectionDeg,
             out double outAimX,
-            out double outAimZ)
+            out double outAimZ,
+            out RazorRangSoftLockCandidate chosen,
+            double? groundY = null)
         {
+            chosen = default;
             double baseLen = Math.Sqrt(baseAimX * baseAimX + baseAimZ * baseAimZ);
             double bx = baseLen > 1e-5 ? baseAimX / baseLen : 0.0;
             double bz = baseLen > 1e-5 ? baseAimZ / baseLen : 1.0;
@@ -1907,34 +2000,30 @@ namespace NRFWJadeStaff
             if (candidates == null || candidates.Count == 0 || maxRangeMeters <= 0.1)
                 return false;
 
-            double maxRangeSq = maxRangeMeters * maxRangeMeters;
             double bestScore = double.NegativeInfinity;
             double bestDirX = bx;
             double bestDirZ = bz;
             bool found = false;
+            bool bestLedge = false;
 
             for (int i = 0; i < candidates.Count; ++i)
             {
                 var c = candidates[i];
-                double dx = c.X - originX;
-                double dz = c.Z - originZ;
-                double distSq = dx * dx + dz * dz;
-                if (distSq < 0.04 || distSq > maxRangeSq)
-                    continue;
-                double dist = Math.Sqrt(distSq);
-                double nx = dx / dist;
-                double nz = dz / dist;
-                double dot = nx * bx + nz * bz;
-                if (dot < minDot)
-                    continue;
+                var gate = c.Assess(originX, originZ, bx, bz, maxRangeMeters, minDot, groundY,
+                    out double dist, out double dot);
+                bool ledge = gate == RazorRangEligibility.Ledge;
+                if (gate != RazorRangEligibility.Normal && !ledge) continue;
 
                 // Favor centered targets first, breaking ties toward closer enemies.
                 double score = dot * 2.0 - (dist / maxRangeMeters) * 0.35;
-                if (score > bestScore)
+                if (!found || (bestLedge && !ledge) || (bestLedge == ledge &&
+                    (score > bestScore || (score == bestScore && c.EntityRaw < chosen.EntityRaw))))
                 {
+                    chosen = c;
                     bestScore = score;
-                    bestDirX = nx;
-                    bestDirZ = nz;
+                    bestLedge = ledge;
+                    bestDirX = (c.X - originX) / dist;
+                    bestDirZ = (c.Z - originZ) / dist;
                     found = true;
                 }
             }
@@ -1954,6 +2043,14 @@ namespace NRFWJadeStaff
             outAimX = Math.Cos(finalAngle);
             outAimZ = Math.Sin(finalAngle);
             return true;
+        }
+
+        internal static (double X, double Z) OrbitOffset(double time, double duration, double radius, double startAngle)
+        {
+            double t = Math.Min(time, duration);
+            double angle = startAngle + 2 * Math.PI * t / duration;
+            double r = ComputeOrbitRadiusAtTime(t, radius);
+            return (Math.Cos(angle) * r, Math.Sin(angle) * r);
         }
 
         internal static RazorRangFlightStep ComputeRazorRangFlightStep(
@@ -1984,12 +2081,10 @@ namespace NRFWJadeStaff
 
             if (!alreadyStraight && stateTimeSec < safeOrbitDur)
             {
-                double nextTime = Math.Min(stateTimeSec + safeDt, safeOrbitDur);
-                double nextAngle = orbitStartAngleRad + (2.0 * Math.PI) * (nextTime / safeOrbitDur);
-                double effectiveRadius = ComputeOrbitRadiusAtTime(nextTime, orbitRadiusMeters);
-                double targetX = ownerX + Math.Cos(nextAngle) * effectiveRadius;
+                var offset = OrbitOffset(stateTimeSec + safeDt, safeOrbitDur, orbitRadiusMeters, orbitStartAngleRad);
+                double targetX = ownerX + offset.X;
                 double targetY = ownerY + chestHeightOffsetMeters;
-                double targetZ = ownerZ + Math.Sin(nextAngle) * effectiveRadius;
+                double targetZ = ownerZ + offset.Z;
 
                 double vx = (targetX - curX) / safeDt;
                 double vy = (targetY - curY) / safeDt;
