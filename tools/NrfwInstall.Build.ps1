@@ -44,6 +44,9 @@ function Get-NrfwBuildInputs([string]$Root, [string]$Sdk) {
     $state = @(& git -C $Root --no-optional-locks status --branch --no-ahead-behind --porcelain=v2 -uall)
     if ($LASTEXITCODE -or !$state.Count -or $state[0] -notmatch '^# branch.oid [a-f0-9]+$' -or
         ($state -cnotmatch '^# branch\.')) { return }
+    # A first push can add an upstream without changing the build. Keep the
+    # actual branch, HEAD and version inputs independent of tracking status.
+    $state = @($state -cmatch '^# branch\.(oid|head) ')
     if ($state -cmatch '^# branch.head t/') {
         $state += & git -C $Root for-each-ref '--format=%(refname) %(objectname)' refs/heads/main refs/remotes/origin/main refs/heads/excavation
         if ($LASTEXITCODE) { return }

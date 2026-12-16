@@ -3,6 +3,7 @@
 param(
     [Parameter(Mandatory, ParameterSetName = 'Install')][ValidateSet('public', 'excavation')][string]$Line,
     [Parameter(ParameterSetName = 'Install')][string]$Source,
+    [Parameter(ParameterSetName = 'Install')][ValidatePattern('^(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$')][string]$ExpectedCommit,
     [Parameter(ParameterSetName = 'Install')][string]$ArtifactsDir,
     [Parameter(ParameterSetName = 'Install')][switch]$Maintenance,
     [Parameter(ParameterSetName = 'Install')][switch]$AllowDirty,
@@ -79,9 +80,17 @@ try {
             @{ checks = $checks; overridden = [bool]$missing.Count }
         }
         $preSource = $Source -creplace '^refs/heads/', ''
+        if ($ExpectedCommit) {
+            if (!$preSource -or $ArtifactsDir -or $AllowDirty) {
+                throw '-ExpectedCommit requires a clean -Source branch.'
+            }
+        }
         $preCommit = if ($preSource -and $preSource -cne (Get-NrfwTrunkName $Line)) { & git -C $NrfwRepo rev-parse --verify --quiet --end-of-options "$preSource^{commit}" }
         if ($preCommit) { $null = & $assertDependencies $preSource $preCommit }
-        $manifest = Get-NrfwManifest $Line $Source $ArtifactsDir -AllowDirty:$AllowDirty -Rebuild:$Rebuild
+        $manifest = Get-NrfwManifest $Line $Source $ArtifactsDir -AllowDirty:$AllowDirty -Rebuild:$Rebuild -ExpectedCommit $ExpectedCommit
+        if ($ExpectedCommit -and $manifest.sourceCommit -ne $ExpectedCommit) {
+            throw 'Prepared commit changed during build. Installation stopped.'
+        }
         $dependencyResult = & $assertDependencies $manifest.ref $manifest.sourceCommit
         $manifest.dependencies = @($dependencyResult.checks)
         $manifest.allowMissingDependencies = $dependencyResult.overridden

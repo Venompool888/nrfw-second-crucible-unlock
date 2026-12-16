@@ -136,15 +136,20 @@ exit /b %errorlevel%'
         $sdk = "$sample/.dotnet/dotnet.exe"
         Put $sdk 'fixture'
         Put "$sample/.dotnet/sdk/6/MSBuild.dll" 'fixture'
-        Put "$sample/.gitignore" "vendor/`n.dotnet/`n.tmp/`n**/bin/`n"
+        Put "$sample/.gitignore" "vendor/`n.dotnet/`n.tmp/`n**/bin/`ntools/`n"
         Put "$sample/vendor/refs/Example.dll" 'reference'
         Put "$sample/vendor/generated/Game.dll" 'generated'
         foreach ($name in 'One','Two') {
             Put "$sample/src/$name/$name.csproj" "<Project><PropertyGroup><AssemblyName>Mod$name</AssemblyName></PropertyGroup></Project>"
-            Put "$sample/src/$name/bin/Release/Mod$name.dll" "build $name"
         }
         FixtureGit $sample @('add','.')
         FixtureGit $sample @('-c','user.name=Fixture','-c','user.email=fixture','-c','commit.gpgsign=false','commit','-m','Build') | Out-Null
+        $sampleTip = FixtureGit $sample @('rev-parse','HEAD')
+        foreach ($name in 'One','Two') {
+            Fixture "$sample/src/$name/bin/Release/Mod$name.dll" "Mod$name" public main '1.0.0' 'false' $sampleTip
+        }
+        [void][IO.Directory]::CreateDirectory("$sample/tools")
+        Copy-Item "$sourceTools/NrfwInstall.*.ps1","$sourceTools/NrfwEnv.ps1","$sourceTools/nrfw-prepare-playtest.ps1" "$sample/tools"
         $overrides = @{}
         foreach ($name in Get-NrfwBuildOverrides) {
             $overrides[$name] = [Environment]::GetEnvironmentVariable($name)
@@ -159,6 +164,18 @@ exit /b %errorlevel%'
             Save-NrfwBuildReceipt $sample $sdk $inputs $projects $outputs
             $slash = $sample.Replace('\','/')
             Assert (Test-NrfwBuildReceipt $slash (Get-NrfwBuildInputs $slash $sdk) $projects) 'worktree path separator is immaterial'
+            FixtureGit $sample @('branch','fixture-base')
+            FixtureGit $sample @('branch','--set-upstream-to=fixture-base','main') | Out-Null
+            Assert (Test-NrfwBuildReceipt $sample (Get-NrfwBuildInputs $sample $sdk) $projects) 'setting upstream alone preserves build readiness'
+            $prepare = "$sample/tools/nrfw-prepare-playtest.ps1"
+            Reject { & $prepare -Line excavation -Source main } 'Wrong line'
+            $ready = & $prepare -Line public -Source main 6>&1 | Out-String
+            Assert ($ready -match "line=public source=main commit=$sampleTip plugins=2") 'preparation pins an exact source without installation config or a real SDK'
+            & {
+                . "$sample/tools/NrfwInstall.Common.ps1"
+                $pinned = Get-NrfwManifest public main '' -ExpectedCommit $sampleTip
+                Assert ($pinned.sourceCommit -eq $sampleTip -and $pinned.dlls.Count -eq 2) 'matching pin reuses both prepared DLLs'
+            }
             $prev = $env:DefineConstants
             try {
                 $env:DefineConstants = 'CUSTOM'
@@ -166,6 +183,7 @@ exit /b %errorlevel%'
             } finally { $env:DefineConstants = $prev }
             Put "$sample/src/New.cs" 'change'
             Assert (!(Get-NrfwBuildInputs $sample $sdk)) 'untracked changes prevent reuse'
+            Reject { & $prepare -Line public -Source main } 'Cannot prepare'
             Remove-Item -LiteralPath "$sample/src/New.cs"
             Put "$sample/vendor/generated/Game.dll" 'new generated reference'
             Assert (!(Test-NrfwBuildReceipt $sample (Get-NrfwBuildInputs $sample $sdk) $projects)) 'ignored reference changes invalidate the receipt'
@@ -354,6 +372,10 @@ exit /b %errorlevel%'
     $baselineStatus = & $status | Out-String
     $baselineText = (@($baselineStatus) -join "`n")
 Assert ($baselineText -match 'Extra NRFW DLLs:(?:[^\n]|\n    )*?NRFWEchoCombo\.dll' -and $baselineText -notmatch 'NRFWTrainer\.dll') 'status sees legacy NRFW but not third-party NRFWTrainer'
+    $wrongTip = FixtureGit $repo @('rev-parse','excavation')
+    Reject { & $install -Line public -Source main -ExpectedCommit $wrongTip -Session a -LinesConfig $config } 'Prepared branch moved'
+    Reject { & $install -Line public -Source main -ExpectedCommit $wrongTip -AllowDirty -Session a -LinesConfig $config } 'requires a clean'
+    Reject { & $install -Line public -ArtifactsDir "$root/first" -ExpectedCommit $wrongTip -Session a -LinesConfig $config } 'requires a clean'
     Reject { & $install -Line public -ArtifactsDir "$root/dig" -Session a -LinesConfig $config } 'NrfwLine'
     Reject { & $install -Line public -ArtifactsDir "$root/legacy-dig" -Session a -LinesConfig $config } 'does not belong'
     Reject { & $install -Line public -ArtifactsDir "$root/missing" -Session a -LinesConfig $config } 'ArtifactsDir'

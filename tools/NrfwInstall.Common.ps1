@@ -360,11 +360,15 @@ function Get-NrfwSourceLine([string]$Source, [string]$Commit = $Source) {
     'excavation'
 }
 
-function Get-NrfwWorktree([string]$Source) {
+function Get-NrfwWorktree([string]$Source, [string]$ExpectedCommit) {
     $path = $null
     foreach ($row in (Invoke-NrfwGit $NrfwRepo @('worktree', 'list', '--porcelain', '-z')) -split "`0") {
-        if ($row.StartsWith('worktree ')) { $path = $row.Substring(9) }
-        if ($row -ceq "branch refs/heads/$Source") { return $path }
+        if ($row.StartsWith('worktree ')) { $path = $row.Substring(9); $tip = $null }
+        if ($row.StartsWith('HEAD ')) { $tip = $row.Substring(5) }
+        if ($row -ceq "branch refs/heads/$Source") {
+            if ($ExpectedCommit -and $tip -ne $ExpectedCommit) { throw 'Prepared branch moved. Check the requested version before installing.' }
+            return $path
+        }
     }
     throw "No worktree checked out at branch '$Source'."
 }
@@ -410,7 +414,7 @@ function Get-NrfwWorktreeChanges([string]$Tree) {
     }
 }
 
-function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir, [switch]$AllowDirty, [switch]$Rebuild) {
+function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir, [switch]$AllowDirty, [switch]$Rebuild, [string]$ExpectedCommit) {
     $Source = $Source -creplace '^refs/heads/', ''
     $dirty = $null
     if ($ArtifactsDir) {
@@ -419,7 +423,7 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
         $files = @(Get-ChildItem -LiteralPath $ArtifactsDir -File -Filter '*.dll' -Force)
     } else {
         if (-not $Source) { throw 'Specify -Source or -ArtifactsDir.' }
-        $tree = Get-NrfwWorktree $Source
+        $tree = Get-NrfwWorktree $Source $ExpectedCommit
         $before = @(Get-NrfwWorktreeChanges $tree) -join "`n"
         $dirty = [bool]$before
         if ($dirty -and -not $AllowDirty) { throw "Source worktree '$Source' is dirty; use -AllowDirty to record that explicitly." }
@@ -457,7 +461,8 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     if (-not $ArtifactsDir) {
         # Built from the source worktree just now: the stamped commit must be exactly that worktree's HEAD
         # (not "$Source^{commit}", which a tag of the same name could shadow).
-        $sourceTip = & git -C $tree rev-parse --verify --quiet HEAD
+        $sourceTip, $headRef = Invoke-NrfwGit $tree @('rev-parse','HEAD','--symbolic-full-name','HEAD')
+        if ($headRef -cne "refs/heads/$Source") { throw 'Source branch changed during build.' }
         $evidence = $sourceTip
         if (-not $sourceTip) { throw "拒绝安装：无法解析源 '$Source' 的提交，不能核对插件。请确认本地源分支存在后重试。" }
         if (-not $identities[0].resolved -or $identity -ne $sourceTip) {
@@ -484,10 +489,7 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     if ($dirty -and -not $AllowDirty) { throw 'Dirty build metadata; use -AllowDirty to record that explicitly.' }
     $trunk = if ($Line -eq 'excavation') { 'excavation' } else { 'main' }
     $base = if (!$ArtifactsDir -and $Source -ceq $trunk) {
-        # HEAD was checked against the DLL commit above. Confirm the branch
-        # still owns that worktree before treating the ticket range as empty.
-        $branch = Invoke-NrfwGit $tree @('branch','--show-current')
-        if ($branch -cne $Source) { throw 'Source branch changed during build.' }
+        # Both HEAD and the checked-out branch were confirmed above.
         $sourceTip
     } elseif ($Line -eq 'excavation') {
         @('refs/heads/excavation', 'refs/remotes/origin/excavation') | Where-Object { & git -C $NrfwRepo rev-parse --verify --quiet $_ 2>$null; $LASTEXITCODE -eq 0 } | Select-Object -First 1

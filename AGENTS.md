@@ -57,6 +57,10 @@
 
 ## 安装与状态（在主检出里用 PowerShell 7 执行）
 
+**把等待放在开发收尾阶段。** ChatGPT、Gemini 和其他会话完成可试玩改动后，在最终提交和规定验证结束时，对准备交给维护者的确切分支运行 `./tools/nrfw-prepare-playtest.ps1 -Line <线> -Source '<分支>'`。合入后若改为试玩主干，改用更新后的本线主干准备。只检查或编译工作树，不组包、不占槽、不安装。纯文档和工具工单跳过。成功后简短告知「已备好，未安装」，附线、分支、完整提交号。失败时说明原因。
+
+维护者紧接着说「装上我玩玩」「装上」「安装刚才那个」等，且目标唯一，即已明确授权本次安装。直接执行 `./tools/nrfw-install.ps1 -Line <线> -Source '<刚才的分支>' -ExpectedCommit '<刚才的完整提交号>' -Session '<本会话唯一标识>'`，成功后立即原样转发安装报告。无需再次询问、重新跑全量验证、联网查工单或预先生成状态页。举例、询问和讨论流程不算安装指令。目标不清时只问缺少的信息。提交变化、槽冲突、游戏运行或检查失败时停止，不能自行换版本或绕过保护。见[开发流程 4.2](docs/DEVELOPMENT-PROCESS.md#42-默认节奏主干优先)。
+
 ```powershell
 ./tools/nrfw-install.ps1 -Line public -Source main -Session '<你的会话标识>'
 ./tools/nrfw-install.ps1 -Line excavation -Source excavation -Session '<你的会话标识>'
