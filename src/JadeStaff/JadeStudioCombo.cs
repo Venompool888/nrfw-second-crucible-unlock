@@ -162,7 +162,7 @@ namespace NRFWJadeStaff
                         string next = action == JadeStaffPolicy.ActionJadeB1Guid ? "B1"
                             : action == JadeStaffPolicy.ActionJadeB2Guid ? "B2"
                             : action == 0 ? "idle" : "other";
-                        result = $"Studio cadence observed ms from B1: B2={second} Spin={third} Kicks={fourth} F224={recovery}" +
+                        result = $"Studio cadence observed ms from opener: B2={second} Spin={third} Kicks={fourth} F224={recovery}" +
                             $" exit={nowMs - startMs} next={next} lastPose={lastPose} simTicks={tick - firstTick}" +
                             $" localFrame={localFrame} staminaRaw={entryStamina?.ToString() ?? "?"}->{lastStamina?.ToString() ?? "?"}";
                     }

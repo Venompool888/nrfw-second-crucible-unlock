@@ -212,6 +212,7 @@ internal static class StudioComboTests
             specs[2].Studio!.RightFoot.Length == 0 && specs[2].Studio!.LeftFoot.Length == 0,
             "Stage 3 Spin owns 2 staff spins and zero foot tracks");
         var kickHits = specs[3].HitWindows;
+        CheckContactTrace(specs[3], check);
         check(kickHits.Length == 3 &&
             kickHits[0].Part == JadeHitPart.Staff && !kickHits[0].KnockDown &&
             kickHits[1].Part == JadeHitPart.RightFoot && !kickHits[1].KnockDown &&
@@ -607,6 +608,35 @@ internal static class StudioComboTests
         check(reach[3].Include(8, 35).Apply(pose, 36) == pose, "Live Stage 4 End extension delays post-sweep pole fold");
         check(JadeStaffReach.From(JadeStaffPolicy.DefaultB1Spec).Apply(pose, 10) == pose &&
             reach[0].Apply(WeaponPose6DoF.Hidden, 10) == WeaponPose6DoF.Hidden, "Preserve legacy and hidden tracks");
+    }
+
+    private static void CheckContactTrace(JadeActionTimingSpec spec, Action<bool, string> check)
+    {
+        var trace = new JadeContactTrace();
+        const long hp = JadeStaffPolicy.RawFpOne;
+        void Step(int tick, int frame, int mask, long? health, ulong target = 1) =>
+            trace.Sample(tick, JadeStaffPolicy.FrameToRawFP(frame), target, mask, health * hp);
+        trace.Begin(spec, 1);
+        Step(4, 8, 0, 100);
+        Step(5, 9, 1, 90);
+        Step(5, 9, 1, 80); // replaying a verified tick cannot double count
+        Step(6, 30, 2, 90);
+        Step(7, 44, 4, 10, 2); // another target's health is not a delta
+        var row = trace.End();
+        check(row != null && row.Contains("registered=7") && row.Contains("hpDropRaw=655360/0/?"),
+            "Verified contact trace separates registration, zero damage, repeated tick and target swap");
+        trace.Begin(spec, 2);
+        Step(9, 9, 0, 90);
+        Step(10, 12, 0, 75);
+        Step(12, 36, 2, 60);
+        check(trace.End() is string sparse && sparse.Contains("registered=2") && sparse.Contains("hpDropRaw=?/?/?"),
+            "Without matching registration and consecutive samples, HP changes stay unattributed");
+        trace.Begin(spec, 3);
+        Step(13, 3, 0, null, 0);
+        check(trace.End() == null, "Aborted windups do not consume the hit trace budget");
+        check(JadeContactTrace.Match(153, 42, 153, 42, 1) == 2 &&
+            JadeContactTrace.Match(153, 42, 150, 42, 1) == 0 && JadeContactTrace.Match(153, 42, 153, 43, 2) == 0 &&
+            JadeContactTrace.Match(153, 42, 153, 42, 3) == 0, "Ignore stale registrations, unrelated attacks and invalid sub IDs");
     }
 
     private static void CheckKicks3DOverlap(JadeMotionClip kicksClip, Action<bool, string> check)
