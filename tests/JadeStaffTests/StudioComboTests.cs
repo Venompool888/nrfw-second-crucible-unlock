@@ -302,6 +302,7 @@ internal static class StudioComboTests
             }
             CheckKicks3DOverlap(realCombo[3], check);
             StudioContactTests.Replay(realCombo[3], check);
+            StaffTrailTests.Replay(realCombo, check);
             Console.WriteLine("Studio 254F local export validated across all 4 stages.");
         }
     }

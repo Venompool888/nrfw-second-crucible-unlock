@@ -32,8 +32,9 @@ namespace NRFWJadeStaff
         internal int Cue => Tone == JadeTone.Kick ? Math.Min(Stop - 1, Start + 2)
             : Math.Max(Jab ? JadeStaffPolicy.ChargeHoldBranchFrame + 1 : 0, Start - (Jab ? 2 : 3));
         internal bool Crossed(int previous, int current) => previous < Cue && Cue <= current;
-        internal bool DrawsTrail(float frame) => Tone != JadeTone.Kick && frame >= Cue &&
-            frame < (Jab ? Math.Min(Stop, Start + (Tone == JadeTone.Jab3 ? 8 : 5)) : Stop);
+        internal int TrailEnd => Tone == JadeTone.Kick ? 0 :
+            Jab ? Math.Min(Stop, Start + (Tone == JadeTone.Jab3 ? 8 : 5)) : Stop;
+        internal bool DrawsTrail(float frame) => frame >= Cue && frame < TrailEnd;
     }
 
     // Snapshot together with the reach on action entry. No native collider reads per render.

@@ -56,6 +56,7 @@ namespace NRFWJadeStaff
         internal static int ConfiguredFocusCost => _focusCost;
         internal static float ConfiguredAttackSpeedScale => _attackSpeedScale;
         internal static bool EnableCustomWwiseAudio => _enableCustomWwiseAudio;
+        internal static bool EnableStaffTrail { get; private set; } = true;
         internal static bool IncludeB1Opener => _includeB1Opener;
         internal static string ConfiguredStarterGrant => _starterGrant;
         internal static string ActiveSkinKey => _skinKey;
@@ -95,6 +96,8 @@ namespace NRFWJadeStaff
                 description: "Enable native NRFW Wwise Cerim gender-adaptive voice & weapon SFX cues for Jade Staff moves (uses in-game volume sliders and 3D reverb).").Value;
             JadeStaffAccent.Volume = JadeStaffPolicy.ClampAudioVolume(category.CreateEntry("staff_accent_volume", 0.65f,
                 description: "Original short staff movement sounds (0..1, 0 = Wwise only). Follows master and sound FX sliders.").Value);
+            EnableStaffTrail = category.CreateEntry("enable_staff_trail", true,
+                description: "Green particles at the moving staff tips during Studio light attacks. Visual only.").Value;
             _includeB1Opener = category.CreateEntry("include_b1_opener", JadeStaffPolicy.DefaultIncludeB1Opener,
                 description: "Include B1 opener in normal combo (false = seamless 3-stage B2->Spin->Kicks; true = 4-stage B1->B2->Spin->Kicks).").Value;
             _stockFillmore = category.CreateEntry("stock_fillmore_shop", true,
