@@ -10,6 +10,8 @@ namespace NRFWJadeStaff
     // return stroke can hit. Preparing it must not move the hero or replay D2 cues.
     internal static class JadeCombatClips
     {
+        internal const float StaffHalfLength = 1.44f;
+        internal const float Floor = .04f;
         private const int Apex = 22;
         private const int RiposteCut = 6;
 
@@ -74,11 +76,10 @@ namespace NRFWJadeStaff
         // and the unmodified source track still drives the simulation.
         internal static WeaponPose6DoF ClearFloor(WeaponPose6DoF pose, float modelScale = 1f)
         {
-            const float floor = 0.04f;
-            float half = 1.44f * pose.LocalScale.Z * modelScale;
+            float half = StaffHalfLength * pose.LocalScale.Z * modelScale;
             var q = pose.LocalRotation;
             float y = 2f * (q.Y * q.Z - q.W * q.X);
-            float depth = floor + half * MathF.Abs(y) - pose.LocalPosition.Y;
+            float depth = Floor + half * MathF.Abs(y) - pose.LocalPosition.Y;
             if (!pose.Visible || depth <= 0 || half <= 0 || MathF.Abs(y) < 0.001f) return pose;
             float shift = MathF.Min(half * 0.5f, 0.5f * depth / MathF.Abs(y));
             float delta = MathF.CopySign(shift, y);

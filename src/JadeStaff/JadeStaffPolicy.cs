@@ -189,6 +189,23 @@ namespace NRFWJadeStaff
         public long LastTimeRaw;
     }
 
+    internal readonly record struct JadeBranchOrigin(long Action, int Request, ulong Weapon)
+    {
+        internal bool Matches(long action, int request, ulong mainhand) =>
+            action == Action && request == Request && mainhand != 0 && Weapon == mainhand;
+
+        internal bool CanPrepare(long next) => next switch
+        {
+            JadeStaffPolicy.ActionChargeHoldGuid => JadeStaffPolicy.SupportsChargeHold(Action),
+            JadeStaffPolicy.ActionChargeEarlyGuid or JadeStaffPolicy.ActionChargeD2Guid =>
+                Action == JadeStaffPolicy.ActionChargeHoldGuid,
+            _ => false,
+        };
+
+        internal static bool Started(long desired, int result, long current, int request) =>
+            result > 0 && desired == current && request == result;
+    }
+
     // Per hero, per execution. Decide before calling Execute so a rejected or
     // re-entrant request can never generate a second strike.
     internal sealed class JadeFollowUp
@@ -196,6 +213,20 @@ namespace NRFWJadeStaff
         private long _action;
         private int _request;
         private bool _issued;
+        private JadeBranchOrigin _owner;
+
+        internal static JadeFollowUp ForCharge(int request, ulong staff) => new()
+        {
+            _owner = new JadeBranchOrigin(JadeStaffPolicy.ActionChargeHoldGuid, request, staff),
+        };
+
+        internal bool OwnsCharge(int request, ulong actionWeapon, ulong mainhand)
+        {
+            if (actionWeapon == mainhand && _owner.Matches(JadeStaffPolicy.ActionChargeHoldGuid, request, mainhand))
+                return true;
+            _owner = default;
+            return false;
+        }
 
         internal long Decide(long action, int request, long timeRaw, bool held, int stateIndex)
         {
@@ -226,7 +257,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t197.5";
+        internal const string Version = "0.1.0-t199.2";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -544,9 +575,12 @@ namespace NRFWJadeStaff
         internal const int ActionComponentActionCtxOffset = 0x70;
         internal const int ActionRuntimeStateIndexOffset = 0x0C;
         internal const int ActionRuntimeHoldingInputOffset = 0x14;
+        internal const int ActionRuntimeIsChargeAttackOffset = 0x18;
         internal const int ActionRuntimeTargetHitOffset = 0x1C;
+        internal const int ActionRuntimeSpeedScalarOffset = 0x50;
         internal const int ControllerRadiusOffset = 0x40;
         internal const int ActionRuntimeTargetOffset = 0x30;
+        internal const int ActionRuntimeWeaponOffset = 0x38;
         internal const int ActionRuntimeTimeOffset = 0x68;
         internal const int FocusComponentAmountOffset = 0x08;
         internal const int FocusComponentMaxAmountOffset = 0x18;
@@ -593,8 +627,8 @@ namespace NRFWJadeStaff
         internal const double HoldMinActionSeconds = 0.15; // >= 0.15s continuous ActionCtx.Time hold before Razor-Rang branch
         internal const int ChargeHoldBranchFrame = 11; // Before the first light contact.
         internal const int ChargeFullFrame = 36; // Additional 0.60 s on the hold action's clock.
-        internal const double ChargeHoldMinActionSeconds = 0.15; // >= 0.15s continuous hold (~192.3ms at 0.78x B2 windup)
-        internal const double ChargeWindupBaseTimeScale = 0.78; // 235.0ms wall-clock hold window prevents Gamepad light-tap misfires
+        internal const double ChargeHoldMinActionSeconds = 0.15; // Measured on the action clock. Studio B1 and B2 use their own pacing.
+        internal const double ChargeWindupBaseTimeScale = 0.78; // Legacy non-Studio windup only (~235 ms to F11).
         internal const double ChargeWindupMaxTimeScale = 0.85; // cap non-Studio f0..f11 windup <= 0.85x even at max attack_speed_scale
         internal const double ChargeWindupMinTimeScale = 0.70;
         internal const double StudioB1WindupBaseTimeScale = 1.15; // ~159ms wall-clock to F11 (immune to 60-110ms taps, crisp opener)

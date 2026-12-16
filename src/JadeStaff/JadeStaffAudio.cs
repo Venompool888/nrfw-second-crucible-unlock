@@ -77,7 +77,6 @@ namespace NRFWJadeStaff
         private const float WeaponWhooshMinInterval = 0.085f;
         private const float SameImpactDedup = 0.120f;
         private const int MaxConcurrentProjectileSounds = 2;
-        private const int B2ChargeCancelDelayFrame = 12;
 
         private enum WeaponChannel : byte
         {
@@ -104,6 +103,9 @@ namespace NRFWJadeStaff
             internal int CurrentReqId;
             internal int VoiceCountInAction;
             internal bool DeferredB2VoicePending;
+            internal bool DeferredB2SwipePending;
+            internal JadeChargeSound WindUp;
+            internal int LastVoiceRequestId;
 
             internal float LastVoiceTime = -100f;
             internal bool LastVoiceWasHeavy;
@@ -319,11 +321,15 @@ namespace NRFWJadeStaff
         {
             _enabled = enabled;
             if (!enabled)
+            {
+                StopAllWindUps(fadeMs: 25);
                 StopAllProjectileSounds(fadeMs: 25);
+            }
         }
 
         internal static void ResetForWorldChange()
         {
+            StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
             _b2ThrustAudio = false;
@@ -331,6 +337,7 @@ namespace NRFWJadeStaff
 
         internal static void Shutdown()
         {
+            StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
             _b2ThrustAudio = false;
@@ -354,39 +361,60 @@ namespace NRFWJadeStaff
             if (hero == null || hero.Pointer == IntPtr.Zero) return;
 
             var state = GetOrCreateHeroState(hero.Pointer);
+            bool cancelVoice = JadeChargeSound.CancelLightVoice(prevActionGuid, newActionGuid) &&
+                state.LastVoiceWasFromB2 && state.LastVoiceRequestId == state.CurrentReqId;
             state.CurrentActionGuid = newActionGuid;
             state.CurrentReqId = newReqId;
             state.VoiceCountInAction = 0;
-            state.DeferredB2VoicePending = false;
+            state.DeferredB2VoicePending = state.DeferredB2SwipePending = false;
 
+            StopWindUp(state.WindUp.Change(newActionGuid, newReqId, out bool play));
             if (!_enabled) return;
 
-            // B2 -> ChargeD2: cancel any unplayed or just-started B2 light voice so ChargeD2's
-            // AttackHeavy plays cleanly, and play the native charge wind-up cue on entry.
-            if (newActionGuid == JadeStaffPolicy.ActionChargeHoldGuid)
+            // A brief hold can fall entirely between two graph evaluations.
+            if (cancelVoice)
             {
-                if (prevActionGuid == JadeStaffPolicy.ActionJadeB2Guid && state.LastVoiceWasFromB2)
+                try
                 {
-                    try
-                    {
-                        if (state.LastVoiceHandle != null && state.LastVoiceHandle.IsValid)
-                            state.LastVoiceHandle.Stop(hero, 30, AkCurveInterpolation.AkCurveInterpolation_Linear);
-                    }
-                    catch { }
-                    state.LastVoiceHandle = null;
-                    state.LastVoiceWasFromB2 = false;
-                    // Allow ChargeD2 heavy voice immediately after cancelling B2's light voice.
-                    state.LastVoiceTime = -100f;
-                    state.LastVoiceWasHeavy = false;
+                    if (state.LastVoiceHandle != null && state.LastVoiceHandle.IsValid)
+                        state.LastVoiceHandle.Stop(hero, 30, AkCurveInterpolation.AkCurveInterpolation_Linear);
                 }
+                catch { }
+                state.LastVoiceHandle = null;
+                state.LastVoiceWasFromB2 = false;
+                state.LastVoiceTime = -100f;
+                state.LastVoiceWasHeavy = false;
+            }
 
-                TryTriggerWeaponCue(
-                    hero,
-                    weaponView,
-                    state,
+            if (play)
+                TryTriggerWeaponCue(hero, weaponView, state,
                     new WeaponCue(0, WeaponChannel.FireAndForget, FireChargeWindUp, IsImpactClass: true),
                     Time.unscaledTime);
-            }
+        }
+
+        private static void StopWindUp(uint id, int fadeMs = 25)
+        {
+            if (id == 0) return;
+            try { AkSoundEngine.StopPlayingID(id, fadeMs, AkCurveInterpolation.AkCurveInterpolation_Linear); }
+            catch (Exception e) { JadeStaffMod.ReportError("wwise-charge-stop", e); }
+        }
+
+        private static void StopAllWindUps(int fadeMs)
+        {
+            foreach (var state in HeroStates.Values)
+                StopWindUp(state.WindUp.Take(), fadeMs);
+        }
+
+        internal static void StopCharge(IntPtr heroPtr)
+        {
+            if (HeroStates.TryGetValue(heroPtr, out var state))
+                StopWindUp(state.WindUp.Take());
+        }
+
+        internal static void ForgetHero(IntPtr heroPtr)
+        {
+            if (HeroStates.Remove(heroPtr, out var state))
+                StopWindUp(state.WindUp.Take());
         }
 
         internal static void OnActionReleased(IntPtr heroPtr)
@@ -394,7 +422,8 @@ namespace NRFWJadeStaff
             if (heroPtr == IntPtr.Zero) return;
             if (HeroStates.TryGetValue(heroPtr, out var state))
             {
-                state.DeferredB2VoicePending = false;
+                StopWindUp(state.WindUp.Take());
+                state.DeferredB2VoicePending = state.DeferredB2SwipePending = false;
                 state.CurrentActionGuid = 0;
                 state.CurrentReqId = 0;
                 state.VoiceCountInAction = 0;
@@ -409,7 +438,8 @@ namespace NRFWJadeStaff
             int prevFrame,
             int curFrame,
             bool holdingInput,
-            JadeActionTimingSpec? studioTiming)
+            JadeActionTimingSpec? studioTiming,
+            JadeChargeContact chargeContact)
         {
             if (!_enabled || hero == null || hero.Pointer == IntPtr.Zero)
                 return;
@@ -424,6 +454,7 @@ namespace NRFWJadeStaff
             bool Crossed(int frame) => frame >= 0 && prevFrame < frame && frame <= curFrame;
             int Cue(int source)
             {
+                if (JadeChargeGrip.IsRelease(actionGuid)) return chargeContact.Cue(source);
                 var frames = studioTiming?.Studio?.CueFrames;
                 if (frames == null || frames.Length == 0) return source;
                 return source >= 0 && source < frames.Length ? frames[source] : -1;
@@ -432,10 +463,7 @@ namespace NRFWJadeStaff
             var state = GetOrCreateHeroState(hero.Pointer);
             if (state.CurrentActionGuid != actionGuid || state.CurrentReqId != reqId)
             {
-                state.CurrentActionGuid = actionGuid;
-                state.CurrentReqId = reqId;
-                state.VoiceCountInAction = 0;
-                state.DeferredB2VoicePending = false;
+                OnActionChanged(hero, weaponView, state.CurrentActionGuid, actionGuid, reqId);
             }
 
             float now = Time.unscaledTime;
@@ -447,20 +475,9 @@ namespace NRFWJadeStaff
             {
                 if (actionGuid == JadeStaffPolicy.ActionJadeB2Guid)
                 {
-                    if (state.DeferredB2VoicePending && curFrame >= B2ChargeCancelDelayFrame)
-                    {
-                        state.DeferredB2VoicePending = false;
+                    if (JadeChargeSound.LightCueDue(Crossed(Cue(VoiceB2[0].Frame)), holdingInput,
+                        curFrame, ref state.DeferredB2VoicePending))
                         TryTriggerVoiceCue(hero, state, VoiceB2[0], now, fromB2: true);
-                    }
-                    else if (Crossed(Cue(VoiceB2[0].Frame)))
-                    {
-                        // If the player is holding attack near the f11 ChargeD2 branch frame, delay B2's
-                        // light voice until f12 so branching to ChargeD2 cleanly cancels it.
-                        if (holdingInput && curFrame < B2ChargeCancelDelayFrame)
-                            state.DeferredB2VoicePending = true;
-                        else
-                            TryTriggerVoiceCue(hero, state, VoiceB2[0], now, fromB2: true);
-                    }
                 }
                 else
                 {
@@ -479,7 +496,13 @@ namespace NRFWJadeStaff
             for (int i = 0; i < weapons.Length; ++i)
             {
                 var wc = weapons[i];
-                if (studioTiming != null && wc.EventId == FireKickFastHeavy)
+                if (actionGuid == JadeStaffPolicy.ActionJadeB2Guid && i == 0)
+                {
+                    if (JadeChargeSound.LightCueDue(Crossed(Cue(wc.Frame)), holdingInput,
+                        curFrame, ref state.DeferredB2SwipePending))
+                        TryTriggerWeaponCue(hero, weaponView, state, wc, now);
+                }
+                else if (studioTiming != null && wc.EventId == FireKickFastHeavy)
                 {
                     foreach (var hit in studioTiming.HitWindows)
                         if (hit.Part != JadeHitPart.Staff && Crossed(hit.StartFrame))
@@ -689,6 +712,7 @@ namespace NRFWJadeStaff
                 state.LastSameVoiceTime = now;
                 state.LastVoiceHandle = fromB2 ? handle : null;
                 state.LastVoiceWasFromB2 = fromB2;
+                state.LastVoiceRequestId = state.CurrentReqId;
 
                 if (!_firstVoiceLogged)
                 {
@@ -718,7 +742,7 @@ namespace NRFWJadeStaff
         {
             if (cue.IsImpactClass)
             {
-                if (state.LastImpactTimes.TryGetValue(cue.EventId, out float lastT) &&
+                if (cue.EventId != FireChargeWindUp && state.LastImpactTimes.TryGetValue(cue.EventId, out float lastT) &&
                     now - lastT < SameImpactDedup)
                     return;
             }
@@ -778,7 +802,9 @@ namespace NRFWJadeStaff
 
                 if (posted)
                 {
-                    if (cue.IsImpactClass)
+                    if (cue.EventId == FireChargeWindUp)
+                        state.WindUp.PlayingId = postId;
+                    else if (cue.IsImpactClass)
                         state.LastImpactTimes[cue.EventId] = now;
                     else
                         state.LastWhooshTime = now;

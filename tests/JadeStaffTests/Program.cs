@@ -980,6 +980,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.DefaultEnableCustomWwiseAudio, "native Wwise audio defaults enabled");
     Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).IsChargedAttack, "Charge D2 marked IsChargedAttack");
     CombatTests.Run(Assert);
+    ChargeGripTests.Run(Assert);
     Assert(JadeStaffPolicy.ChargeHoldSpec.StaminaCost == JadeStaffPolicy.ChargeD2IncrementalStaminaCost &&
            JadeStaffPolicy.DefaultB1Spec.StaminaCost + JadeStaffPolicy.ChargeHoldSpec.StaminaCost == 24 &&
            JadeStaffPolicy.DefaultB2Spec.StaminaCost + JadeStaffPolicy.ChargeHoldSpec.StaminaCost == 26 &&
