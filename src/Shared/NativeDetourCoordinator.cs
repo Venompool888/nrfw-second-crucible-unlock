@@ -19,6 +19,7 @@ namespace Nrfw
     // one slot table without compile-time coupling.
     internal static unsafe class NativeDetourCoordinator
     {
+        internal const bool ProcessLifetimeForwarder = true;
         internal const string DefaultRegistryKey = "NRFW.NativeDetourCoordinator.v1";
 
         internal enum AcquireKind
@@ -71,7 +72,7 @@ namespace Nrfw
 
         internal static bool IsNativeProloguePatched(IntPtr address)
         {
-            if (address == IntPtr.Zero) return false;
+            if (address == IntPtr.Zero) return true;
             try
             {
                 byte b0 = Marshal.ReadByte(address, 0);
@@ -80,7 +81,7 @@ namespace Nrfw
             }
             catch
             {
-                return false;
+                return true;
             }
         }
 
@@ -117,7 +118,7 @@ namespace Nrfw
                     return new AcquireResult(AcquireKind.JoinedExisting, trampoline, existingBox, null);
                 }
 
-                if (isProloguePatched != null && isProloguePatched(targetAddress))
+                if (isProloguePatched == null || isProloguePatched(targetAddress))
                 {
                     return new AcquireResult(
                         AcquireKind.Failed,
@@ -137,13 +138,13 @@ namespace Nrfw
                 }
                 catch (Exception e)
                 {
-                    try { detach?.Invoke(); } catch { }
+                    Volatile.Write(ref handlersBox[0], Array.Empty<IntPtr>());
                     return new AcquireResult(AcquireKind.Failed, IntPtr.Zero, null, e.GetType().Name + ": " + e.Message);
                 }
 
                 if (installedTrampoline == IntPtr.Zero || installedTrampoline == targetAddress)
                 {
-                    try { detach?.Invoke(); } catch { }
+                    Volatile.Write(ref handlersBox[0], Array.Empty<IntPtr>());
                     return new AcquireResult(AcquireKind.Failed, IntPtr.Zero, null, "primary native hook did not provide a valid trampoline");
                 }
 
@@ -173,7 +174,6 @@ namespace Nrfw
 
                 var slotLock = slot[0];
                 var handlersBox = (IntPtr[][])slot[2];
-                int remainingCount;
                 lock (slotLock)
                 {
                     var current = Volatile.Read(ref handlersBox[0]) ?? Array.Empty<IntPtr>();
@@ -184,7 +184,6 @@ namespace Nrfw
                     if (current.Length == 1)
                     {
                         Volatile.Write(ref handlersBox[0], Array.Empty<IntPtr>());
-                        remainingCount = 0;
                     }
                     else
                     {
@@ -192,16 +191,12 @@ namespace Nrfw
                         if (idx > 0) Array.Copy(current, 0, next, 0, idx);
                         if (idx < current.Length - 1) Array.Copy(current, idx + 1, next, idx, current.Length - idx - 1);
                         Volatile.Write(ref handlersBox[0], next);
-                        remainingCount = next.Length;
                     }
                 }
 
-                if (remainingCount > 0)
-                    return ReleaseKind.RemovedKeptShared;
-
-                try { (slot[3] as Action)?.Invoke(); }
-                finally { registry.TryRemove(key, out _); }
-                return ReleaseKind.RemovedAndDetached;
+                // A native reader may have entered before publication, even before its
+                // first managed instruction. Never retire or replace its forwarding target.
+                return ReleaseKind.RemovedKeptShared;
             }
         }
 
