@@ -14,7 +14,9 @@ try {
     Copy-Item "$root/Directory.Build.props" .
     Set-Content fixture.csproj '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><Version>1.2.3</Version><NrfwGenerateVersion>true</NrfwGenerateVersion></PropertyGroup></Project>'
     function CheckVersion($expected, $baseline = '1.2.3') {
-        $log = & $Dotnet build fixture.csproj --nologo "-p:Version=$baseline" 2>&1
+        # Dependencies stay fixed while Git branches and display versions change.
+        $restore = @(if (Test-Path obj/project.assets.json) { '--no-restore' })
+        $log = & $Dotnet build fixture.csproj --nologo "-p:Version=$baseline" @restore 2>&1
         if ($LASTEXITCODE) { throw ($log -join "`n") }
         $info = (Get-Item bin/Debug/fixture.dll).VersionInfo
         $generated = Get-Content obj/Debug/NrfwPluginVersion.g.cs -Raw

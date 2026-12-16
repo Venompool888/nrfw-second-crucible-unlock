@@ -173,6 +173,8 @@ gh api --paginate 'repos/Venompool888/nrfw-second-crucible-unlock/issues?state=a
 - 插件日志带来源、时间和关键参数（实体、槽位、版本），方便和试玩时间点对上。调试循环：先有可复现的失败（日志哪一行）→ 加诊断或测试验证猜想 → 定位 → 修 → 回归。不靠猜着改。
 - 两层都有封装好的命令（短 PATH、离线方法库）：第 1 层 `tools/nrfw-verify-plugin.ps1 -Root <worktree> -Plugin <插件>`，第 2 层 `tools/nrfw-verify-full.ps1 -Root <worktree>`。合测合并、工单收尾和审查红旗清单见 [协调会话工作流工具](WORKFLOW-TOOLS.md)（T-122）。
 
+两线第 2 层统一从主检出用 `./tools/nrfw-verify-full.ps1 -Root <工作树>` 执行。该入口使用工作树自己的本线检查清单，批量构建、并行验证，全部通过才成功。需要逐项诊断时加 `-Serial`。试炼专项验证仍按上表执行。
+
 ## 4. 安装测试版
 
 ### 4.1 基本规则

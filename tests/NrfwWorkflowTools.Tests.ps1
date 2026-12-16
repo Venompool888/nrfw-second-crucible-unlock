@@ -45,6 +45,26 @@ function Invoke-Merge([string]$repo, [string[]]$extra) {
 function Block([string]$ours, [string]$theirs) { "<<<<<<< HEAD`n$ours=======`n$theirs>>>>>>> theirs`n" }
 
 try {
+    # Full gates must preserve the actual audit inputs and propagate failures.
+    . "$tools/verification/Batch.ps1"
+    $batchDir = Join-Path $root 'batch'
+    Put "$batchDir/Test.csproj" '<Project />'
+    $steps = [Collections.Generic.List[object]]::new()
+    Add-NrfwSdkStep $steps @('run','--project',"$batchDir/Test.csproj",'-c','Release','--','--db','offline',"$batchDir/Plugin.dll")
+    Assert ($steps.Count -eq 1 -and $steps[0].Parameters.Count -eq 3 -and $steps[0].Parameters[0] -ceq '--db') 'audit arguments reach the executable unchanged'
+    $outputs = @{}
+    $outputs[$steps[0].Project] = "$batchDir/Test.dll"
+    Put "$batchDir/Plugin.dll" 'old output'
+    $blocked = try { Assert-NrfwBatchOutputs $steps $outputs; $false } catch { $_ -match 'outside the current build' }
+    Assert $blocked 'a leftover DLL cannot stand in for a redirected build output'
+    $outputs['plugin'] = [IO.Path]::GetFullPath("$batchDir/Plugin.dll")
+    Assert-NrfwBatchOutputs $steps $outputs
+    $blocked = try { Add-NrfwSdkStep $steps @('publish','test'); $false } catch { $_ -match 'Unsupported' }
+    Assert $blocked 'unrecognised SDK operations fail closed'
+    Put "$batchDir/gate.ps1" 'param($Dotnet) exit 17'
+    & pwsh -NoProfile -File "$tools/verification/Excavation.ps1" -Gate "$batchDir/gate.ps1" -Sdk unused | Out-Null
+    Assert ($LASTEXITCODE -eq 17) 'a gate can reject its input before running the batch'
+
     # --- 1. pure text resolution ---------------------------------------------------------------------
     $versionOnly = "a`n" + (Block "  Version = `"0.1.0-combo.20261203-1`";`n" "  Version = `"0.1.0-t091.3`";`n") + "b`n"
     Assert ((Resolve-NrfwVersionOnlyText -Text $versionOnly) -eq "a`n  Version = `"0.1.0-combo.20261203-1`";`nb`n") 'version-only block resolves to the combo side'

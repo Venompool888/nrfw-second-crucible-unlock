@@ -10,7 +10,8 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Root,
-    [string]$Script
+    [string]$Script,
+    [switch]$Serial
 )
 $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'NrfwEnv.ps1')
@@ -28,14 +29,21 @@ $saved = Save-NrfwEnvironment
 $start = Get-Date
 $code = 1
 try {
-    Set-NrfwBuildEnvironment -Root $Root | Out-Null
+    $sdk = Set-NrfwBuildEnvironment -Root $Root
     if ($Script -eq 'verify-excavation.ps1' -and -not $env:NRFW_METHOD_DB) {
         throw "verify-excavation.ps1 runs the full ICF audit and needs an offline MethodAddressToToken.db: set NRFW_METHOD_DB or copy it to %LOCALAPPDATA%/NRFW/offline-db/."
     }
     Write-Host "=== $Script in $Root (PATH $($env:PATH.Length) chars; method DB: $(if ($env:NRFW_METHOD_DB) { 'set' } else { 'none' })) ==="
     Push-Location $Root
     try {
-        & pwsh -NoProfile -File $gate
+        if (!$Serial -and $Script -eq 'verify-excavation.ps1' -and
+            (Select-String -LiteralPath $gate -SimpleMatch 'RunSdk $icfArgs' -Quiet)) {
+            & pwsh -NoProfile -File "$PSScriptRoot/verification/Excavation.ps1" -Gate $gate -Sdk $sdk
+        } elseif ($Serial -and $Script -eq 'verify-local.ps1' -and (Get-Command $gate).Parameters.ContainsKey('Serial')) {
+            & pwsh -NoProfile -File $gate -Serial
+        } else {
+            & pwsh -NoProfile -File $gate
+        }
         $code = $LASTEXITCODE
     } finally { Pop-Location }
 } finally {

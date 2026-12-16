@@ -17,6 +17,14 @@
 | `tools/MetaQuery`（`dotnet run --project tools/MetaQuery -c Release -- vendor/generated <类型正则> [成员正则]`） | 只读查询互操作元数据：类型、基类、字段偏移、方法签名。只读 PE 元数据，不加载、不执行程序集 | 写钩子、审查互操作写法时 |
 | `tools/NrfwEnv.ps1` | 共用助手：`Get-NrfwShortPath`、`Resolve-NrfwDotnet`、`Resolve-NrfwPython`、`Resolve-NrfwMethodDb`、`Set-NrfwBuildEnvironment` | 被上面的脚本和 `nrfw-install.ps1` 使用 |
 
+### 两线全量验证（T-206）
+
+从主检出运行 `./tools/nrfw-verify-full.ps1 -Root <工作树>`。公开线也可在工作树根运行 `./verify-local.ps1`。挖掘线通过共用入口读取工作树内 `verify-excavation.ps1` 的完整构建、测试和审计参数，直接执行挖掘线原脚本仍为串行。旧版公开线工作树需要同步本线验证入口才能使用批量模式。
+
+- 每次由 MSBuild 还原并构建全部项目。公开线共用本次构建读取的 Git 状态，版本生成仍由各插件的构建目标执行。以本轮构建输出清单核对 DLL 参数，避免审计旧输出。
+- 独立进程执行全部托管套件与审计。审计工具使用 PEReader 的整文件预读选项，仍按原逻辑查每个方法体。挖掘线 ICF 仍一次传入全部插件。公开线的 PowerShell 回归各自启动进程并使用临时目录。分支树测试只在临时仓库不变时复用相同 Git 查询，变更前清空。
+- 查日志中的 `BUILT`、`SUITE`、`EXECUTED` 和最后的总数、退出码。并行输出顺序可不同，只有所有任务成功才通过。不跨轮次复用测试结论。可加 `-Serial` 逐项执行，排查系统负载或新命令格式引起的问题。
+
 ### 公开线版本与看板守卫（T-121）
 
 - csproj 只维护纯 `X.Y.Z`。`main` 原样发布；`t/T-NNN-*` 加 `-tNNN.r`（`r` 为相对 `origin/main` merge-base 的领先提交数，无远端引用则用本地 `main`）；`combo/public-YYYYMMDD-n` 加 `-combo.YYYYMMDD-n`。其他分支或 Git 信息不可用时加 `-dev`；旧项目已有后缀则原样保留。
