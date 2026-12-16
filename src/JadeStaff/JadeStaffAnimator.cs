@@ -65,6 +65,7 @@ namespace NRFWJadeStaff
             internal Quat[] PrevRotSnapshot = Array.Empty<Quat>();
             internal Vec3 PrevHipsSnapshot;
             internal WeaponPose6DoF LastAppliedWeapon = WeaponPose6DoF.Hidden;
+            internal Vec3? LastChargePalm;
             internal readonly JadePoseBlend Blend = new();
             internal JadeStaffReach StaffReach;
             internal bool HasCrossfadeSource;
@@ -312,6 +313,14 @@ namespace NRFWJadeStaff
                         JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(state.LastWeaponViewPtr);
                     state.DrivingWeapon = false;
                     state.LastAppliedWeapon = WeaponPose6DoF.Hidden;
+                    state.LastChargePalm = null;
+                    if (state.Blend.Charge.Active)
+                    {
+                        // The old snapshot contains the previous prop and
+                        // grip. Do not blend either into a replacement view.
+                        state.HasCrossfadeSource = false;
+                        state.Blend.Begin(WeaponPose6DoF.Hidden);
+                    }
                 }
             }
             state.LastAppliedFrame = frameCount;
@@ -377,6 +386,8 @@ namespace NRFWJadeStaff
             // rig changes and prediction corrections, independently of the pose cache.
             int clipFrame = (int)MathF.Floor(MathF.Max(0f, actionTimeSec * clip.FrameRate));
             var studio = clip.StudioTiming?.Studio;
+            JadeActionTimingSpec? activeSpec = clip.StudioTiming ??
+                (JadeStaffRegistry.TryGetRegisteredSpec(actionGuid, out var registeredSpec) ? registeredSpec : null);
             long prevActionGuid = state.Cues.Action;
             bool actionChanged = state.Cues.Advance(actionGuid, reqId, clipFrame, out int previousFrame);
             bool resume = state.ActiveLastFrame && state.ReleaseAdvancesClip && state.ReleaseUsesGripReturn &&
@@ -391,7 +402,7 @@ namespace NRFWJadeStaff
             }
             if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
             {
-                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default : ReadStaffReach(clip.StudioTiming);
+                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default : ReadStaffReach(activeSpec);
                 state.HasCrossfadeSource = !resume && state.ActiveLastFrame && state.HasLastAppliedPose;
                 bool joined = studio != null && !state.Blend.Releasing && state.LastClip?.StudioTiming is { Studio: { } prior } previous &&
                     prior.Start + previous.NextAttackStartFrame == studio.Start &&
@@ -400,11 +411,18 @@ namespace NRFWJadeStaff
                     (joined || JadePoseBlend.MatchesStart(clip, state.LastAppliedHips, state.LastAppliedRots, state.LastAppliedWeapon));
                 if (state.HasCrossfadeSource)
                 {
-                    bool followB1 = actionChanged && !state.Blend.Releasing && state.LastWeight >= 0.999f &&
-                        prevActionGuid == JadeStaffPolicy.ActionJadeB1Guid && actionGuid == JadeStaffPolicy.ActionJadeB2Guid;
+                    bool handoff = actionChanged && !state.Blend.Releasing && state.LastWeight >= 0.999f && !state.AlignedStart;
                     state.Snapshot(boneCount, actionChanged ? 0 : actionTimeSec);
-                    if (studio == null && followB1 && !state.AlignedStart && state.LastClip != null)
-                        state.Blend.ContinueB1(state.LastClip, state.LastClipTime);
+                    if (handoff && studio == null)
+                    {
+                        if (prevActionGuid == JadeStaffPolicy.ActionJadeB1Guid &&
+                            actionGuid == JadeStaffPolicy.ActionJadeB2Guid && state.LastClip != null)
+                            state.Blend.ContinueB1(state.LastClip, state.LastClipTime);
+                        else
+                            state.Blend.Charge = JadeChargeGrip.Begin(prevActionGuid, actionGuid, state.LastClipTime,
+                                state.LastAppliedWeapon, state.LastChargePalm, state.StaffReach, clip,
+                                state.LastClip?.StudioTiming?.Studio?.UseComboCadence == true);
+                    }
                 }
                 else
                 {
@@ -451,8 +469,6 @@ namespace NRFWJadeStaff
                 ? 1.0f
                 : Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(clampedTime / BlendInSeconds));
             float remaining = MathF.Max(0f, duration - clampedTime);
-            JadeActionTimingSpec? activeSpec = clip.StudioTiming ??
-                (JadeStaffRegistry.TryGetRegisteredSpec(actionGuid, out var registeredSpec) ? registeredSpec : null);
             float blendOutSeconds = JadePoseBlend.ComputeBlendOutSeconds(activeSpec, duration, clip.FrameRate);
             float outWeight = blendOutSeconds > 1e-4f
                 ? Mathf.SmoothStep(0f, 1f, Mathf.Clamp01(remaining / blendOutSeconds))
@@ -469,23 +485,29 @@ namespace NRFWJadeStaff
                     for (int i = 0; i < boneCount; ++i)
                         state.SampleBuffer[i] = JadePoseBlend.BlendRotation(state.PrevRotSnapshot[i],
                             state.SampleBuffer[i], state.LastAppliedRots[i], xfT);
+                    state.Blend.Charge.ApplyStance(state.PrevRotSnapshot, state.SampleBuffer, xfT);
                     weaponPose = state.Blend.BlendStaff(weaponPose, xfT, state.LastAppliedWeapon.LocalRotation);
                 }
-                else
+                // Even a shortened charge cut must not re-enter the native
+                // blend-in on the next render if a contact moved earlier.
+                else if (!state.Blend.Charge.Active || clampedTime >= BlendInSeconds)
                 {
                     state.HasCrossfadeSource = false;
+                    state.Blend.Charge = default;
                 }
             }
 
             WriteBody(state, rig, hipsPos, state.SampleBuffer, weight);
 
             // Keep the animated staff in skeleton root space.
+            state.LastChargePalm = null;
             if (weaponPtr != IntPtr.Zero)
             {
                 state.DrivingWeapon = clip.HasWeaponTrack || actionGuid == JadeStaffPolicy.ActionRunShadowKickGuid ||
                     JadeStaffPolicy.IsJadeRazorRangActionGuid(actionGuid);
                 if (state.DrivingWeapon)
                 {
+                    weaponPose = FitChargeGrip(state, rig, clip, clampedTime, weaponPose);
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
                         weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid);
                 }
@@ -502,11 +524,26 @@ namespace NRFWJadeStaff
             state.ActiveLastFrame = true;
         }
 
+        private static WeaponPose6DoF FitChargeGrip(HeroAnimState state, RigBinding rig,
+            JadeMotionClip clip, float seconds, WeaponPose6DoF pose)
+        {
+            var grip = state.Blend.Charge;
+            if (!pose.Visible || !grip.NeedsPalm(state.Cues.Action, seconds, state.StaffReach) ||
+                rig.RootJnt == null) return pose;
+            // Measure the actual displayed joints, not the graph pose before
+            // WriteBody or the unblended clip sampled for this render.
+            var palm = JadeStaffWeaponVisual.ChargePalm(state.LastWeaponViewPtr, rig.RootJnt,
+                rig.RightWrist, rig.LeftGrip, out float scale);
+            // Keep one coordinate basis throughout ReturnToGrip.
+            if (!state.Blend.Releasing) state.LastChargePalm = palm;
+            return grip.Fit(pose, palm, scale, seconds, clip, state.StaffReach);
+        }
+
         // Snapshot contact bounds once per execution. Live edits are published between actions.
         private static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec)
         {
             var reach = JadeStaffReach.From(spec);
-            if (spec?.Studio == null || !JadeStaffRegistry.TryGetRegisteredAction(spec.ActionGuid, out var action))
+            if (reach.Action == 0 || !JadeStaffRegistry.TryGetRegisteredAction(reach.Action, out var action))
                 return reach;
             var colliders = action.TimelineData?.WeaponColliders;
             if (colliders == null) return reach;
@@ -543,12 +580,12 @@ namespace NRFWJadeStaff
         }
 
         private static void WriteBody(HeroAnimState state, RigBinding rig, Vec3 hips, Quat[] rotations, float weight,
-            bool returningSpin = false)
+            bool returningGrip = false)
         {
             // Repeated shortest-arc blends from the original pose can switch
             // sides as the live native wrist crosses 180 degrees.
             float displayWeight = weight;
-            if (returningSpin && weight < 1)
+            if (returningGrip && weight < 1)
             {
                 weight = 1 - JadePoseBlend.ReturnFraction(state.LastWeight, weight);
                 hips = state.LastAppliedHips;
@@ -623,11 +660,14 @@ namespace NRFWJadeStaff
             var advancingClip = state.ReleaseAdvancesClip ? state.LastClip : null;
             float beforeRelease = state.LastClipTime;
             bool spin = state.ReleaseUsesGripReturn && advancingClip?.TwoHandedRecovery == true;
-            var nativeGrip = spin && state.DrivingWeapon
+            long lastActionGuid = state.Cues.Action;
+            bool followWrist = state.ReleaseUsesGripReturn &&
+                JadePoseBlend.FollowWrist(advancingClip, lastActionGuid, state.LastChargePalm);
+            var nativeGrip = followWrist && state.DrivingWeapon
                 ? JadeStaffWeaponVisual.NativeGripRotation(state.LastWeaponViewPtr, rig.RootJnt, state.Blend,
                     rig.RightWrist, rig.LeftGrip) : null;
             var pelvis = rig.Joints[0];
-            if (spin && beforeRelease >= advancingClip!.DurationSeconds && pelvis != null)
+            if (followWrist && beforeRelease >= advancingClip!.DurationSeconds && pelvis != null)
             {
                 var p = pelvis.localPosition;
                 Quaternion q = pelvis.localRotation;
@@ -641,7 +681,7 @@ namespace NRFWJadeStaff
                 {
                     if (spin) state.SpinReports++;
                     else state.GripReports++;
-                    string detail = spin && nativeGrip is { } target
+                    string detail = followWrist && nativeGrip is { } target
                         ? $" peakSample={state.Blend.PeakGripSample} exitDeg={state.Blend.HandoffDegrees(target):F1}" +
                             $" restored={state.PoseRestores} staleMounts={state.Blend.StaleMounts} lateChange={state.Blend.LateChange}"
                         : "";
@@ -650,7 +690,6 @@ namespace NRFWJadeStaff
                 return false;
             }
 
-            long lastActionGuid = state.Cues.Action;
             if (advancingClip is { } lastClip &&
                 rig.Joints.Length == lastClip.BoneNames.Length)
             {
@@ -672,12 +711,18 @@ namespace NRFWJadeStaff
                     };
 
                 bool returning = state.ReleaseUsesGripReturn && state.LastClipTime >= lastClip.DurationSeconds;
-                WriteBody(state, rig, hipsPos, state.SampleBuffer, weight, returning && lastClip.TwoHandedRecovery);
+                WriteBody(state, rig, hipsPos, state.SampleBuffer, weight, returning && followWrist);
                 // A hidden throw track still owns the renderer until this fade ends.
                 if (state.LastWeaponViewPtr != IntPtr.Zero && state.DrivingWeapon)
+                {
+                    // ReturnToGrip captures its relative offset on the first
+                    // sample. Seed it with the corrected end, not the raw stand.
+                    if (JadeChargeGrip.IsRelease(lastActionGuid) && (!returning || state.Blend.GripSamples == 0))
+                        weaponPose = FitChargeGrip(state, rig, lastClip, state.LastClipTime, weaponPose);
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
                         state.LastWeaponViewPtr, rig.RootJnt, weaponPose, weight, lastActionGuid,
                         returning ? state.Blend : null, nativeGrip, rig.LeftGrip, rig.RightWrist);
+                }
                 if (state.RecoveryReports < 8 && beforeRelease < lastClip.DurationSeconds &&
                     state.LastClipTime >= lastClip.DurationSeconds && state.ReleaseUsesGripReturn)
                 {
@@ -714,6 +759,8 @@ namespace NRFWJadeStaff
             state.LastClip = null;
             state.LastSpec = null;
             state.HasLastAppliedPose = false;
+            state.LastChargePalm = null;
+            state.Blend.Charge = default;
             state.LastAppliedWeapon = WeaponPose6DoF.Hidden;
             if (state.LastWeaponViewPtr != IntPtr.Zero)
                 JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(state.LastWeaponViewPtr);

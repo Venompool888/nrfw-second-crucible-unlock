@@ -1,0 +1,159 @@
+#nullable enable
+using System;
+using P = NRFWJadeStaff.JadeStaffPolicy;
+using V = System.Numerics.Vector3;
+using Q = System.Numerics.Quaternion;
+
+namespace NRFWJadeStaff
+{
+    // Render-only. Keep the body and prop on the same action clock. The
+    // original track still owns the entire (possibly live-edited) contact.
+    internal readonly struct JadeChargeGrip
+    {
+        private const float Lift = 12f;
+        // Include both rounded boundaries. FrameToRawFP quantizes to seconds
+        // in units of 1/65536, which need not map to an integer render key.
+        private const float FrameEpsilon = P.TargetFramerate / (float)P.RawFpOne;
+        private const int TurnStart = 13, TurnEnd = 23;
+        private const float SharpTurn = .81915f; // cos(70 degrees / 2)
+        private readonly float _frames, _lead, _lever;
+        private readonly V _radial;
+        private readonly int _rearAnkle, _frontHip, _frontKnee;
+        internal bool Active => _frames > 0;
+        internal Quat? Apex { get; }
+
+        private static V Position(Vec3 p) => new(p.X, p.Y, p.Z);
+        private static Q Rotation(Quat q) => new(q.X, q.Y, q.Z, q.W);
+        private static V Axis(Quat q) => V.Transform(V.UnitZ, Rotation(q));
+        internal static bool IsRelease(long action) => action is P.ActionChargeEarlyGuid or P.ActionChargeD2Guid;
+
+        private JadeChargeGrip(float frames, float lead, WeaponPose6DoF source, Vec3 palm,
+            Quat? apex = null, string[]? stance = null, bool withdraw = false)
+        {
+            Apex = apex;
+            _rearAnkle = stance == null ? -1 : Array.IndexOf(stance, "legR1_mainJoint3_JNT");
+            _frontHip = stance == null || !withdraw ? -1 : Array.IndexOf(stance, "legL1_mainJoint1_JNT");
+            _frontKnee = stance == null || !withdraw ? -1 : Array.IndexOf(stance, "legL1_mainJoint2_JNT");
+            _frames = frames;
+            _lead = lead;
+            var offset = Position(source.LocalPosition) - Position(palm);
+            var axis = Axis(source.LocalRotation);
+            _lever = V.Dot(offset, axis);
+            _radial = offset - _lever * axis;
+        }
+
+        internal static JadeChargeGrip Begin(long from, long to, float shownSeconds,
+            WeaponPose6DoF source, Vec3? lastPalm, JadeStaffReach contact, JadeMotionClip clip, bool studioLight)
+        {
+            if (lastPalm is not { IsFinite: true } palm || !source.Visible ||
+                clip.FrameCount == 0 || !clip.HasWeaponTrack || !source.LocalRotation.IsFinite ||
+                !source.LocalScale.IsFinite || source.LocalScale.Z <= 0 ||
+                !float.IsFinite(shownSeconds) || !source.LocalPosition.IsFinite ||
+                V.DistanceSquared(Position(source.LocalPosition), Position(palm)) > 4) return default;
+
+            bool light = P.SupportsChargeHold(from);
+            // The first eight hold keys are another moving upswing. Aim at its
+            // settled grip and converge by F12 without delaying the decision.
+            if (light && to == P.ActionChargeHoldGuid)
+                return new JadeChargeGrip(Lift, 8, source, palm, stance: studioLight ? clip.BoneNames : null,
+                    withdraw: from == P.ActionJadeB2Guid);
+            if (!IsRelease(to) || (!light && from != P.ActionChargeHoldGuid) ||
+                contact.Action != to || contact.First <= 0) return default;
+
+            // An immediate release goes directly towards the first downswing
+            // contact. A raised hand needs only a short blend to the apex.
+            // A skipped hold has no displayed lift, even on a coarse tick.
+            float raised = light ? 0 : JadePoseBlend.Smooth(shownSeconds * 60 / Lift);
+            float first = Math.Min(7, contact.First);
+            return new JadeChargeGrip(first + (Math.Min(first, 3) - first) * raised,
+                first * (1 - raised), source, palm, clip.WeaponTrack[0].LocalRotation);
+        }
+
+        // On the calibrated 254F pair the rear toes dip below local ground
+        // mid-lift. Roll through the ankle over the ball of the foot. B2
+        // also has to withdraw its planted front foot. Let the hip and knee
+        // follow the torso with weight squared, lifting before they settle.
+        internal void ApplyStance(Quat[] source, Quat[] joints, float w)
+        {
+            if (!Active || _rearAnkle < 0) return;
+            float roll = (13f * MathF.PI / 180) * 4 * w * (1 - w) * (.5f + w);
+            var q = joints[_rearAnkle];
+            var ankle = new Q(q.X, q.Y, q.Z, q.W) * Q.CreateFromAxisAngle(V.UnitY, roll);
+            joints[_rearAnkle] = new Quat(ankle.X, ankle.Y, ankle.Z, ankle.W).Normalized();
+            if (_frontHip < 0 || _frontKnee < 0) return;
+            joints[_frontHip] = Quat.Slerp(source[_frontHip], joints[_frontHip], w);
+            joints[_frontKnee] = Quat.Slerp(source[_frontKnee], joints[_frontKnee], w);
+        }
+
+        private bool InHandoff(float frame) => Active && frame < _frames - FrameEpsilon;
+        private static bool InRecovery(float frame, JadeStaffReach contact) =>
+            IsRelease(contact.Action) && frame > contact.End + FrameEpsilon;
+
+        internal float TargetTime(float seconds) => InHandoff(seconds * 60)
+            ? seconds + _lead / 60 * Math.Clamp(1 - seconds * 60 / _frames, 0, 1)
+            : seconds;
+
+        internal float Weight(float seconds)
+        {
+            if (!InHandoff(seconds * 60)) return 1;
+            float t = Math.Clamp(seconds * 60 / _frames, 0, 1);
+            // Keep more of the initial velocity on the shorter release.
+            return t + (Apex.HasValue ? .25f : .5f) * (JadePoseBlend.Smooth(t) - t);
+        }
+
+        internal bool NeedsPalm(long action, float seconds, JadeStaffReach contact) =>
+            (P.SupportsChargeHold(action) && seconds * 60 <= P.ChargeHoldBranchFrame + 3) ||
+            action == P.ActionChargeHoldGuid || (IsRelease(action) && contact.Action == action &&
+                (InHandoff(seconds * 60) || InRecovery(seconds * 60, contact)));
+
+        // Called after the joints are written and before local floor clearance.
+        // The palm follows a curved path even when the prop centre lerps linearly.
+        internal WeaponPose6DoF Fit(WeaponPose6DoF pose, Vec3? displayedPalm, float modelScale,
+            float seconds, JadeMotionClip clip, JadeStaffReach contact)
+        {
+            if (!pose.Visible || seconds <= 0 || displayedPalm is not { IsFinite: true } hand ||
+                !float.IsFinite(seconds) || !float.IsFinite(modelScale) || modelScale <= 0) return pose;
+
+            float f = seconds * 60;
+            bool blending = InHandoff(f);
+            if (!blending && !InRecovery(f, contact)) return pose;
+            var palm = Position(hand);
+            var offset = Position(pose.LocalPosition) - palm;
+            if (offset.LengthSquared() > 4) return pose;
+            float half = 1.44f * pose.LocalScale.Z * modelScale;
+            if (!float.IsFinite(half) || half <= 0) return pose;
+
+            // The D2 prop turns 78 degrees in a single key after contact.
+            // Spread that turn over recovery, slowing into the stand. Keep
+            // all joint keys. If the contact was extended, leave its arc alone.
+            if (!blending && contact.End <= TurnStart && f > TurnStart && f < TurnEnd &&
+                clip.WeaponTrack.Length > TurnEnd &&
+                MathF.Abs(Q.Dot(Rotation(clip.WeaponTrack[14].LocalRotation),
+                    Rotation(clip.WeaponTrack[15].LocalRotation))) < SharpTurn)
+            {
+                float t = (f - TurnStart) / (TurnEnd - TurnStart);
+                pose = pose with { LocalRotation = Quat.Slerp(
+                    JadePoseBlend.StaffRotation(clip.WeaponTrack, TurnStart),
+                    JadePoseBlend.StaffRotation(clip.WeaponTrack, TurnEnd), t + .5f * t * (1 - t)) };
+            }
+            var axis = Axis(pose.LocalRotation);
+            float lever = V.Dot(offset, axis);
+            if (blending)
+            {
+                float w = Weight(seconds);
+                // Retain the old lever while turning. The linear centre can be
+                // far off the arc, so trust its projection only as we converge.
+                lever = (1 - w) * _lever + w * w * w * lever;
+            }
+            var center = palm + Math.Clamp(lever, -half, half) * axis;
+            if (blending)
+            {
+                // Also release any initial overhang gradually on short models.
+                center = V.Lerp(palm + lever * axis + _radial, center, JadePoseBlend.Smooth(f / 2));
+            }
+            else
+                center = V.Lerp(Position(pose.LocalPosition), center, JadePoseBlend.Smooth(f - contact.End));
+            return pose with { LocalPosition = new Vec3(center.X, center.Y, center.Z) };
+        }
+    }
+}

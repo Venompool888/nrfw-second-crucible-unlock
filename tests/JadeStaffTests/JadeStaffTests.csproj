@@ -15,6 +15,7 @@
     <Compile Include="../../src/JadeStaff/JadeSpinRecovery.cs" Link="JadeSpinRecovery.cs" />
     <Compile Include="../../src/JadeStaff/JadeRun187.cs" Link="JadeRun187.cs" />
     <Compile Include="../../src/JadeStaff/JadeStaffBuildGuard.cs" Link="JadeStaffBuildGuard.cs" />
+    <Compile Include="../../src/JadeStaff/JadeChargeGrip.cs" Link="JadeChargeGrip.cs" />
     <Compile Include="../../src/JadeStaff/JadePoseBlend.cs" Link="JadePoseBlend.cs" />
     <Compile Include="../../src/JadeStaff/JadeRuneArt.cs" Link="JadeRuneArt.cs" />
     <Compile Include="../../src/JadeStaff/JadeLiveTuning.cs" Link="JadeLiveTuning.cs" />
