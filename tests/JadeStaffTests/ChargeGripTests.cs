@@ -121,7 +121,23 @@ internal static class ChargeGripTests
         // Test a moving hand and a quarter turn after the last authored key.
         var end = new WeaponPose6DoF(new Vec3(0, 1, -.2f), Quat.Identity, Vec3.One, true);
         var rest = new Quat(0, .7071068f, 0, .7071068f);
-        var clip = new JadeMotionClip { ClipId = P.ClipChargeD2 };
+        var clip = new JadeMotionClip { ClipId = P.ClipChargeD2, FrameCount = 40 };
+        var interrupted = new JadePoseBlend();
+        interrupted.BeginRelease(end, 1, JadePoseBlend.GripRelease);
+        foreach (var spec in new[] { P.ChargeEarlySpec, P.DefaultChargeD2Spec })
+        {
+            bool Resume(bool changed, float incoming, Vec3? palm) =>
+                interrupted.CanResumeGrip(clip, changed, 37f / 60, incoming / 60, spec, palm);
+            check(Resume(false, 34, Vec3.Zero) && !Resume(true, 34, Vec3.Zero) &&
+                !Resume(false, 7, Vec3.Zero) && !Resume(false, 34, null),
+                "resume a predicted gap only for the same charge recovery and calibrated wrist");
+        }
+        float clock = clip.DurationSeconds;
+        check(interrupted.AdvanceRelease(.4f, clip, P.ChargeEarlySpec, ref clock, followWrist: true) > .9f,
+            "a hitch does not skip from the final D2 sample to the native mount");
+        interrupted.BeginRelease(end, 1, JadePoseBlend.ActionCancelRelease);
+        check(interrupted.AdvanceRelease(.4f, null, null, ref clock) == 0,
+            "a true native interruption never waits for the charge wrist return");
         check(!JadePoseBlend.FollowWrist(clip, P.ActionChargeD2Guid, null) &&
             !JadePoseBlend.FollowWrist(clip, P.ActionRiposteGuid, Vec3.Zero) &&
             JadePoseBlend.FollowWrist(clip, P.ActionChargeEarlyGuid, Vec3.Zero),
@@ -292,12 +308,9 @@ internal static class ChargeGripTests
                 lowest = Math.Min(lowest, Lowest(swing));
                 releaseGap = Math.Max(releaseGap, swing.Max(p => p.Error));
                 releaseTip = Math.Max(releaseTip, TipStep(swing));
-                if (h is >= 4 and <= 8)
-                {
-                    lowTip = Math.Max(lowTip, TipStep(swing));
-                    for (int j = 1; j <= 14; ++j)
-                        monotone &= swing[j].Staff.LocalScale.Z >= swing[j-1].Staff.LocalScale.Z - .0001f;
-                }
+                if (h is >= 4 and <= 8) lowTip = Math.Max(lowTip, TipStep(swing));
+                for (int j = 1; j <= 2 * P.DefaultChargeD2Spec.StartupFrames; ++j)
+                    monotone &= swing[j].Staff.LocalScale.Z >= swing[j-1].Staff.LocalScale.Z - .0001f;
                 releasePalm = Math.Max(releasePalm, PalmStep(swing));
                 int first = action == P.ActionChargeD2Guid ? 0 : 2 * P.DefaultChargeD2Spec.StartupFrames;
                 for (int i = first; i < swing.Length; ++i)
@@ -313,7 +326,8 @@ internal static class ChargeGripTests
             check(releaseGap < .03f && releaseTip < 1 && releasePalm < .50f,
                 $"{light.ClipId} early release at every half frame keeps the grip without a tip snap");
             check(low, "an immediate release avoids chasing the full-height apex");
-            check(monotone && lowTip < .72f,
+            check(monotone, "all cuts extend continuously into contact without folding a second time");
+            check(lowTip < .72f,
                 $"H2 through H4 release turns before extending, peak {lowTip:F3}m per key");
             check(exact, "full startup and every early and full contact preserve the authored trajectory");
             Console.WriteLine($"Charge grip replay {light.ClipId} lift cm gap={100*gap:F2} palm={100*palmStep:F2} " +

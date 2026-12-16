@@ -280,14 +280,16 @@ namespace NRFWJadeStaff
                 StatesByHero[heroPtr] = state;
             }
 
+            IntPtr weaponPtr = weaponView != null ? weaponView.Pointer : IntPtr.Zero;
             if (state.LastAppliedFrame == frameCount)
             {
                 // A second graph evaluation can write the native pose over this
                 // frame's recovery. Restore the cached body without spending
                 // another tick, advancing cues or applying the prop twice.
                 if (state.ActiveLastFrame && state.HasLastAppliedPose &&
-                    state.LastClip?.TwoHandedRecovery == true &&
-                    JadePoseBlend.InGripRecovery(state.LastClip, state.LastClipTime) &&
+                    JadePoseBlend.FollowWrist(state.LastClip, state.Cues.Action,
+                        weaponPtr == state.LastWeaponViewPtr ? state.LastChargePalm : null) &&
+                    JadePoseBlend.InGripRecovery(state.LastClip, state.LastSpec, state.LastClipTime) &&
                     (!state.Blend.Releasing || state.ReleaseUsesGripReturn) &&
                     state.Rig is { } priorRig && priorRig.RootJnt != null &&
                     hero.AvatarView != null && hero.AvatarView.Pointer == priorRig.AvatarPtr &&
@@ -300,7 +302,6 @@ namespace NRFWJadeStaff
                 }
                 return;
             }
-            IntPtr weaponPtr = weaponView != null ? weaponView.Pointer : IntPtr.Zero;
             if (state.ActiveLastFrame)
             {
                 int frameGap = frameCount - state.LastAppliedFrame;
@@ -393,7 +394,8 @@ namespace NRFWJadeStaff
             bool actionChanged = state.Cues.Advance(actionGuid, reqId, clipFrame, out int previousFrame);
             bool resume = state.ActiveLastFrame && state.ReleaseAdvancesClip && state.ReleaseUsesGripReturn &&
                 ReferenceEquals(clip, state.LastClip) &&
-                state.Blend.CanResumeSpin(clip, actionChanged, state.LastClipTime, actionTimeSec);
+                state.Blend.CanResumeGrip(clip, actionChanged, state.LastClipTime, actionTimeSec,
+                    activeSpec, state.LastChargePalm);
             if (resume && state.LastClipTime >= clip.DurationSeconds)
             {
                 // A repeated prediction of the same finished action must not
@@ -694,7 +696,7 @@ namespace NRFWJadeStaff
                 state.Blend.ObserveNative(new Vec3(p.x, p.y, p.z), new Quat(q.x, q.y, q.z, q.w),
                     nativeGrip, state.LastWeight, deltaTime);
             }
-            float weight = state.Blend.AdvanceRelease(deltaTime, advancingClip, releaseSpec, ref state.LastClipTime);
+            float weight = state.Blend.AdvanceRelease(deltaTime, advancingClip, releaseSpec, ref state.LastClipTime, followWrist);
             if (weight <= (state.Blend.LateChange ? 0 : .001f))
             {
                 if ((spin ? state.SpinReports : state.GripReports) < 8 && state.Blend.GripSamples > 0)

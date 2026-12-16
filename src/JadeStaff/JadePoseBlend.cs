@@ -260,9 +260,11 @@ namespace NRFWJadeStaff
 
         // When prediction briefly clears a live execution near its end,
         // a fresh five-key crossfade can outlast the entire remaining take.
-        internal bool CanResumeSpin(JadeMotionClip clip, bool changed, float shown, float incoming) =>
-            !changed && Releasing && clip.TwoHandedRecovery &&
-            InGripRecovery(clip, shown) && InGripRecovery(clip, incoming);
+        internal bool CanResumeGrip(JadeMotionClip clip, bool changed, float shown, float incoming,
+            JadeActionTimingSpec? spec = null, Vec3? chargePalm = null) =>
+            !changed && Releasing && FollowWrist(clip, spec?.ActionGuid ?? 0, chargePalm) &&
+            InGripRecovery(clip, spec ?? clip.StudioTiming, shown) &&
+            InGripRecovery(clip, spec ?? clip.StudioTiming, incoming);
 
         // If the graph changes stance on the last couple of samples, even a
         // relative blend has virtually no time left. Retain the current weight
@@ -558,7 +560,8 @@ namespace NRFWJadeStaff
         internal float AdvanceRelease(float delta, JadeMotionClip? clip, ref float seconds) =>
             AdvanceRelease(delta, clip, clip?.StudioTiming, ref seconds);
 
-        internal float AdvanceRelease(float delta, JadeMotionClip? clip, JadeActionTimingSpec? spec, ref float seconds)
+        internal float AdvanceRelease(float delta, JadeMotionClip? clip, JadeActionTimingSpec? spec, ref float seconds,
+            bool followWrist = false)
         {
             if (clip != null)
             {
@@ -568,7 +571,9 @@ namespace NRFWJadeStaff
                     float.IsFinite(delta) && delta >= 0f;
                 seconds = MathF.Min(clip.DurationSeconds, seconds + step);
                 if (finishing) return _releaseStartWeight; // display the final sample before starting the fade
-                if (clip.TwoHandedRecovery && delta > step && float.IsFinite(delta))
+                // Budget the native wrist turn as well as the remaining keys.
+                // A real cancellation passes a null clip and fades immediately.
+                if ((clip.TwoHandedRecovery || followWrist) && delta > step && float.IsFinite(delta))
                     delta = step;
             }
             return ReleaseWeight(delta);
