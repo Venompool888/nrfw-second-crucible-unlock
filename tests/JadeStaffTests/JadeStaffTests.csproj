@@ -10,6 +10,7 @@
     <Compile Include="../../src/JadeStaff/AssetFormat.cs" Link="AssetFormat.cs" />
     <Compile Include="../../src/JadeStaff/JadeCombatClips.cs" Link="JadeCombatClips.cs" />
     <Compile Include="../../src/JadeStaff/JadeStaffPolicy.cs" Link="JadeStaffPolicy.cs" />
+    <Compile Include="../../src/JadeStaff/JadeRazorRangFlight.cs" Link="JadeRazorRangFlight.cs" />
     <Compile Include="../../src/JadeStaff/JadeStudioCombo.cs" Link="JadeStudioCombo.cs" />
     <Compile Include="../../src/JadeStaff/JadeComboChainTrace.cs" Link="JadeComboChainTrace.cs" />
     <Compile Include="../../src/JadeStaff/JadeSpinRecovery.cs" Link="JadeSpinRecovery.cs" />

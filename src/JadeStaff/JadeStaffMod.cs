@@ -367,6 +367,7 @@ namespace NRFWJadeStaff
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.DamageId)).ToInt32() != JadeStaffPolicy.ProjectileDamageIdOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.State)).ToInt32() != JadeStaffPolicy.ProjectileStateOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.Data)).ToInt32() != JadeStaffPolicy.ProjectileDataOffset ||
+                Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.DisableHoming)).ToInt32() != JadeStaffPolicy.ProjectileDisableHomingOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.FiringWeaponData)).ToInt32() != JadeStaffPolicy.ProjectileFiringWeaponOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.InstigatorRef)).ToInt32() != JadeStaffPolicy.ProjectileInstigatorOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.StateTime)).ToInt32() != JadeStaffPolicy.ProjectileStateTimeOffset ||
