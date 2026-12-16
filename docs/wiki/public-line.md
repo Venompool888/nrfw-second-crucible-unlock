@@ -29,14 +29,16 @@
 
 ## 插件与版本
 
-| DLL | 主干版本 | 最新下载版（[`v0.11.0`](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0)） | 依赖 |
+| DLL / 模块 | 主干情况 | 最新下载版（[`v0.11.0`](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0)） | 依赖 |
 |---|---|---|---|
-| `CrucibleUnlock.dll`（试炼核心） | 0.12.1 | 0.11.0 | 独立；自带 Build 22928553 守卫 |
-| `NRFWBowgunAudioSync.dll`（弩枪组件） | 0.3.5 | 0.3.3 | **必须同时装试炼核心** |
-| `NRFWNecromancy.dll`（死灵法师） | 0.27.2 | 0.26.4 | 独立；装了核心才会从第四试炼宝箱拿到法典 |
-| `NRFWEchoCombo.dll`（回声骑士连招） | 0.1.0 | 未发布 | 独立 |
-| `NRFWSpectre.dll`（幽灵术） | 0.1.1 | 未发布 | 独立；自带版本守卫 |
-| `NRFWArsenal.dll`（军械库与瘟疫之鞭） | 0.1.0（T-163） | 未发布 | 独立；若与 `NRFWNecromancy.dll` 同装，须用含原生钩子协调器的配套版本 |
+| `CrucibleUnlock.dll`（试炼核心） | 0.12.4+（主干已整合下方 6 个模块） | 0.11.0 | 独立；自带 Build 22928553 守卫 |
+| `NRFWBowgunAudioSync.dll`（弩枪组件） | 已并入 `CrucibleUnlock.dll`（0.3.6 基准） | 0.3.3 | 下载版需配合核心；主干已内置 |
+| `NRFWNecromancy.dll`（死灵法师） | 已并入 `CrucibleUnlock.dll`（0.27.7 基准） | 0.26.4 | 独立；已内嵌图标 |
+| `NRFWEchoCombo.dll`（回声骑士连招） | 已并入 `CrucibleUnlock.dll`（0.1.1 基准） | 未发布 | 独立（仅离线） |
+| `NRFWSpectre.dll`（幽灵术） | 已并入 `CrucibleUnlock.dll`（0.1.2 基准） | 未发布 | 独立；自带版本守卫 |
+| `NRFWArsenal.dll`（军械库与瘟疫之鞭） | 已并入 `CrucibleUnlock.dll`（0.1.0 基准） | 未发布 | 独立（默认仅离线） |
+| `TieShanKao.dll`（铁山靠） | 已并入 `CrucibleUnlock.dll`（1.2.0 基准） | 未发布 | 独立 |
+| `NRFWDarakDualBoss.dll`（达拉克双 Boss） | 0.1.0 | 未发布 | 独立（仅离线） |
 
 `src/Shared` 不产出 DLL，是编进每个插件的公共代码：启动时在日志打一行 `[nrfw-build] plugin=… version=… line=… commit=…`，发现公开线和挖掘线插件混装时报警。
 

@@ -1,3 +1,4 @@
+#nullable enable
 using System;
 using System.IO;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
@@ -6,14 +7,12 @@ using MelonLoader;
 using UnityEngine;
 using Obj = UnityEngine.Object;
 
-[assembly: MelonInfo(typeof(TieShanKao.TieMod), "Tie Shan Kao", Nrfw.NrfwPluginVersion.Value, "NRFW research")]
-[assembly: MelonGame("Moon Studios","NoRestForTheWicked")]
-[assembly: MelonAdditionalDependencies("0Harmony")]
-
 namespace TieShanKao;
 
-public sealed class TieMod : MelonMod
+public sealed class TieMod
 {
+    internal const string PluginName = "Tie Shan Kao";
+    internal MelonLogger.Instance LoggerInstance { get; } = new MelonLogger.Instance(PluginName);
     private Motion? dance;
     private SoundBank? soundBank;
     private Texture2D? leather, glyph;
@@ -74,9 +73,9 @@ public sealed class TieMod : MelonMod
         }
     }
 
-    public override void OnInitializeMelon()
+    internal void OnInitializeMelon()
     {
-        Nrfw.NrfwBuildInfo.LogStartup("Tie Shan Kao", msg => LoggerInstance.Msg(msg), msg => LoggerInstance.Warning(msg));
+        LoggerInstance.Msg("[nrfw-module] " + PluginName + " bundled in Crucible Unlock " + Nrfw.NrfwPluginVersion.Value);
         dance = new Motion(Data("dance.bin"));
         var prefs = MelonPreferences.CreateCategory("CerimTieShanKao");
         hideItems = prefs.CreateEntry("HideHeldItems",true,description:"Hide both hand items for the performance, then restore their prior visibility.").Value;
@@ -174,7 +173,7 @@ public sealed class TieMod : MelonMod
         LoggerInstance.Msg("Started on native MoonAnimator.");
     }
 
-    public override void OnUpdate()
+    internal void OnUpdate()
     {
         try
         {
@@ -197,7 +196,7 @@ public sealed class TieMod : MelonMod
         catch (Exception e) { Fail(e); }
     }
 
-    public override void OnLateUpdate()
+    internal void OnLateUpdate()
     {
         if (player == null) return;
         try
@@ -212,7 +211,7 @@ public sealed class TieMod : MelonMod
         catch (Exception e) { Fail(e); }
     }
 
-    public override void OnGUI()
+    internal void OnGUI()
     {
         if (key == KeyCode.None && notice == null) return;
         try
@@ -264,13 +263,13 @@ public sealed class TieMod : MelonMod
         if (++issues <= 5) LoggerInstance.Warning(e.ToString());
     }
 
-    public override void OnSceneWasUnloaded(int buildIndex, string sceneName)
+    internal void OnSceneWasUnloaded(int buildIndex, string sceneName)
     {
         try { if (player != null && player.Interrupted() != null) Stop("scene changed"); }
         catch (Exception e) { Fail(e); }
     }
 
-    public override void OnDeinitializeMelon()
+    internal void OnDeinitializeMelon()
     {
         try { Stop("unload"); }
         finally

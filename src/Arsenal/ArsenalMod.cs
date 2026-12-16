@@ -15,16 +15,13 @@ using Il2CppQuantum;
 using MelonLoader;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(Arsenal.ArsenalMod), Arsenal.ArsenalCatalog.PluginName, Nrfw.NrfwPluginVersion.Value, "NRFW research")]
-[assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
-[assembly: MelonAdditionalDependencies("0Harmony")]
-
 namespace Arsenal
 {
     // Ports all 82 unreleased Arsenal items + Plague Whip + 15 rune icons + buckler/shield polish +
     // online all-peers capability gate to public Steam build 22928553.
-    public sealed partial class ArsenalMod : MelonMod
+    public sealed partial class ArsenalMod
     {
+        internal MelonLogger.Instance LoggerInstance { get; } = new MelonLogger.Instance(ArsenalCatalog.PluginName);
         private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static string _logPath;
         private static volatile bool _enabled;
@@ -41,9 +38,9 @@ namespace Arsenal
         private static bool _menuHooksInstalled, _menuHookSkipLogged;
         private static HarmonyLib.Harmony _simHarmony, _menuHarmony;
 
-        public override void OnInitializeMelon()
+        internal void OnInitializeMelon()
         {
-            Nrfw.NrfwBuildInfo.LogStartup(ArsenalCatalog.PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
+            LoggerInstance.Msg("[nrfw-module] " + ArsenalCatalog.PluginName + " bundled in Crucible Unlock " + Nrfw.NrfwPluginVersion.Value);
 
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWArsenal.log");
             var category = MelonPreferences.CreateCategory("NRFWArsenal", "NRFW Arsenal");

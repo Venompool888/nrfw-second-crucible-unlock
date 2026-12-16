@@ -13,15 +13,12 @@ using MelonLoader;
 using Nrfw;
 using UnityEngine;
 
-[assembly: MelonInfo(typeof(EchoCombo.EchoComboMod), EchoCombo.EchoComboMod.PluginName, NrfwPluginVersion.Value, "NRFW research")]
-[assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
-[assembly: MelonAdditionalDependencies("0Harmony")]
-
 namespace EchoCombo
 {
-    public sealed class EchoComboMod : MelonMod
+    public sealed class EchoComboMod
     {
         internal const string PluginName = "NRFW Echo Combo";
+        internal MelonLogger.Instance LoggerInstance { get; } = new MelonLogger.Instance(PluginName);
 
         private sealed class ActiveComboState
         {
@@ -89,9 +86,9 @@ namespace EchoCombo
         private static int _actionLogCount;
         private static int _runtimeErrorCount;
 
-        public override void OnInitializeMelon()
+        internal void OnInitializeMelon()
         {
-            NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
+            LoggerInstance.Msg("[nrfw-module] " + PluginName + " bundled in Crucible Unlock " + NrfwPluginVersion.Value);
             var category = MelonPreferences.CreateCategory("NRFWEchoCombo", PluginName);
             _enabledEntry = category.CreateEntry("enabled", true, "Enable custom Echo Knight AI combos");
             _logActionsEntry = category.CreateEntry("log_all_echo_actions", false, "Log observed Echo Knight actions for playtest verification");
@@ -135,7 +132,7 @@ namespace EchoCombo
             FlushLogs();
         }
 
-        public override void OnDeinitializeMelon()
+        internal void OnDeinitializeMelon()
         {
             lock (SimLock)
             {
@@ -194,7 +191,7 @@ namespace EchoCombo
             }
         }
 
-        public override void OnUpdate()
+        internal void OnUpdate()
         {
             try
             {

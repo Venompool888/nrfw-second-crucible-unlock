@@ -88,7 +88,8 @@ if (File.Exists(pluginPath))
     using var ppe = new PEReader(ps);
     var pr = ppe.GetMetadataReader();
     string asmName = pr.GetString(pr.GetAssemblyDefinition().Name);
-    Check(asmName == "TieShanKao", "AssemblyName == TieShanKao (actual: " + asmName + ")");
+    Check(asmName == "TieShanKao" || asmName == "CrucibleUnlock",
+        "AssemblyName == TieShanKao or CrucibleUnlock (actual: " + asmName + ")");
 
     var refs = pr.AssemblyReferences.Select(h => pr.GetString(pr.GetAssemblyReference(h).Name)).ToHashSet();
     Check(!refs.Contains("CrucibleUnlock") && !refs.Contains("NRFWNecromancy"),
@@ -119,8 +120,25 @@ if (File.Exists(pluginPath))
         .OrderBy(n => n, StringComparer.Ordinal)
         .ToArray();
     var expectedResources = new[] { "ball.png", "ball1.wav", "ball2.wav", "ball3.wav", "ball4.wav", "cues.json", "dance.bin", "icon.png" };
-    Check(resources.SequenceEqual(expectedResources),
-        "manifest resources match copyright-safe allowlist (" + string.Join(", ", resources) + ")");
+    if (asmName == "TieShanKao")
+    {
+        Check(resources.SequenceEqual(expectedResources),
+            "manifest resources match copyright-safe allowlist (" + string.Join(", ", resources) + ")");
+    }
+    else
+    {
+        var missing = expectedResources.Where(e => !resources.Contains(e, StringComparer.Ordinal)).ToArray();
+        var unexpectedMedia = resources
+            .Where(r => !expectedResources.Contains(r, StringComparer.Ordinal) &&
+                        (r.EndsWith(".wav", StringComparison.OrdinalIgnoreCase) ||
+                         r.EndsWith(".ogg", StringComparison.OrdinalIgnoreCase) ||
+                         r.EndsWith(".mp3", StringComparison.OrdinalIgnoreCase) ||
+                         r.EndsWith(".motion", StringComparison.OrdinalIgnoreCase)))
+            .ToArray();
+        Check(missing.Length == 0 && unexpectedMedia.Length == 0,
+            "bundled TieShanKao resources present and no unexpected audio/motion resources (missing=" +
+            string.Join(",", missing) + "; unexpectedMedia=" + string.Join(",", unexpectedMedia) + ")");
+    }
 
     int scannedInterop = 0;
     var foundStubs = new List<string>();

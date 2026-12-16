@@ -182,6 +182,34 @@ try {
     $noCache = try { & ./tools/playtest-ticket-check.ps1 -Offline -Line excavation -Ref excavation -SnapshotDirectory $snapDir -Log $snapshotLog 2>&1 | Out-String } catch { $_.Exception.Message }
     if ($noCache -notmatch 'Ticket snapshot not found for line=excavation') { throw "FAIL: missing cache does not read BOARD`n$noCache" }
     Write-Output 'PASS: missing cache does not read BOARD'
+
+    # Bundled module directory without its own MelonInfo/csproj maps to the hosting plugin.
+    RunFixtureGit @('checkout', '-q', 'main')
+    New-Item -ItemType Directory -Path 'src/BundledSub' | Out-Null
+    Set-Content 'src/BundledSub/Feature.cs' 'namespace BundledSub { internal static class Feature {} }'
+    Set-Content 'src/TestMod/TestMod.csproj' '<Project><PropertyGroup><Version>1.0.0</Version></PropertyGroup><ItemGroup><Compile Include="../Shared/BuildInfo.cs" /><Compile Include="../BundledSub/**/*.cs" /></ItemGroup></Project>'
+    RunFixtureGit @('add', 'src/BundledSub/Feature.cs', 'src/TestMod/TestMod.csproj')
+    RunFixtureGit @('commit', '-qm', 'Add bundled module to TestMod')
+    RunFixtureGit @('checkout', '-qb', 't/T-127-bundled', 'main')
+    Add-Content 'src/BundledSub/Feature.cs' '// bundled module fix'
+    RunFixtureGit @('commit', '-qam', 'T-127: bundled module fix')
+    RunFixtureGit @('checkout', '-q', 'main')
+    RunFixtureGit @('merge', '--no-ff', '-qm', 'T-127: bundled module fix', 't/T-127-bundled')
+    $bundledMerge = RunFixtureGit @('rev-parse', 'HEAD')
+    $bundledShort = RunFixtureGit @('rev-parse', '--short', 'HEAD')
+    $bundledIssues = $issues + @(@{ number=127; title='T-127 Bundled module'; state='open'; pull_request=$null; labels=@(@{name='line:public'},@{name='待试玩验证'}) })
+    $bundledPrs = $prs + @(@{ number=127; base=@{ref='main'}; head=@{ref='t/T-127-bundled'}; title='T-127 Bundled module'; body='Refs #127'; merged_at='2026-12-02T00:00:00Z'; merge_commit_sha=$bundledMerge })
+    foreach ($snapshot in (ConvertTo-NrfwTicketSnapshots -Issues $bundledIssues -PullRequests $bundledPrs)) {
+        Set-Content -LiteralPath (Join-Path $snapDir ($snapshot.line + '.json')) -Value (ConvertTo-Json -InputObject $snapshot -Depth 8) -Encoding UTF8
+    }
+    $bundledLog = Join-Path $fixture 'bundled-module-maps-to-host-plugin.log'
+    $bundledBanner = $banner -replace 'line=excavation', 'line=public'
+    Set-Content -LiteralPath $bundledLog -Value ($load + ($bundledBanner -f $bundledShort) + $play) -Encoding UTF8
+    $bundledReport = & ./tools/playtest-ticket-check.ps1 -Offline -Line public -Ref main -SnapshotDirectory $snapDir -Log $bundledLog | Out-String
+    if ($bundledReport -notmatch 'T-127 \[INCLUDED\]' -or $bundledReport -notmatch 'Test Mod: commit') {
+        throw "FAIL: bundled-module-maps-to-host-plugin`n$bundledReport"
+    }
+    Write-Output 'PASS: bundled-module-maps-to-host-plugin'
 } finally {
     $env:LOCALAPPDATA = $oldLocalAppData
     Remove-Item Function:\gh -ErrorAction SilentlyContinue

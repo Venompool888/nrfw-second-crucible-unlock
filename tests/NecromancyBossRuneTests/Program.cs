@@ -655,9 +655,9 @@ internal static class Program
             "T-169: embedded icon resource name helper formats valid filenames and rejects blanks");
         {
             string necroDir = NecromancySourceDir();
-            string csproj = File.ReadAllText(Path.Combine(necroDir, "Necromancy.csproj"));
-            Check(csproj.Contains("<EmbeddedResource Include=\"Icons\\*.png\" />", StringComparison.Ordinal),
-                "T-169: Necromancy.csproj embeds Icons/*.png as manifest resources");
+            string csproj = File.ReadAllText(Path.Combine(necroDir, "../CrucibleUnlock/CrucibleUnlock.csproj"));
+            Check(csproj.Contains("<EmbeddedResource Include=\"..\\Necromancy\\Icons\\*.png\" LogicalName=\"Necromancy.Icons.%(Filename)%(Extension)\" />", StringComparison.Ordinal),
+                "T-169: CrucibleUnlock.csproj embeds Necromancy Icons/*.png as manifest resources");
 
             var expectedIcons = defaults.Select(r => r.Icon).Append(BossRunePolicy.CodexIconFile).Distinct().ToArray();
             bool allValid512Rgba = expectedIcons.Length == 22 && expectedIcons.All(file => IsValid512RgbaPng(Path.Combine(necroDir, "Icons", file)));

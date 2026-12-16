@@ -1,4 +1,7 @@
 #nullable enable
+using System;
+using System.Collections.Generic;
+
 namespace BowgunRepair;
 
 internal readonly record struct ShotBinding(ulong Hero, ulong Item, long HeroView, long WeaponView, long ActionView)

@@ -41,14 +41,14 @@ namespace Arsenal
         private static int _uiGeneration = -1;
         private static IReadOnlyList<(long ItemGuid, string Key, string NameZh, string NameEn)> _nameTargets;
 
-        public override void OnApplicationQuit()
+        internal void OnApplicationQuit()
         {
             _quitting = true;
             FinishViewsPipeline();
             DisposeAllPlagueWhipRigs();
         }
 
-        public override void OnDeinitializeMelon()
+        internal void OnDeinitializeMelon()
         {
             _enabled = false;
             try { _simHarmony?.UnpatchSelf(); } catch (Exception e) { Error("unpatch-sim", e); }
@@ -71,7 +71,7 @@ namespace Arsenal
             Flush(512);
         }
 
-        public override void OnUpdate()
+        internal void OnUpdate()
         {
             if (!_enabled || _quitting) return;
             try
