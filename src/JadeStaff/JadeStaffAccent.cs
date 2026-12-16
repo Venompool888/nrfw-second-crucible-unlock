@@ -1,13 +1,15 @@
 #nullable enable
 using System;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using Core = Il2CppMoon.Forsaken.Core;
 using UnityEngine;
 
 namespace NRFWJadeStaff
 {
-    // Windows PCM layer for the local player's motion only. Wwise retains spatial sound and
-    // all contact responses. No paths, callback threads or changes to device/session volume.
+    // Local one-shots over native positional Wwise audio. A single waveOut stream would
+    // queue a hit *behind* the preceding whoosh. Each bounded voice owns its own stream.
     internal static unsafe class JadeStaffAccent
     {
         [StructLayout(LayoutKind.Sequential, Pack = 2)]
@@ -43,13 +45,22 @@ namespace NRFWJadeStaff
         [DllImport(WinMm), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
         private static extern uint waveOutClose(IntPtr device);
 
-        private static readonly IntPtr[] Buffers = new IntPtr[3];
+        private static readonly IntPtr[] Devices = new IntPtr[6];
+        private static readonly IntPtr[] Buffers = new IntPtr[Devices.Length];
         private static readonly object Gate = new();
         private static readonly uint HeaderSize = (uint)sizeof(Header);
-        private static readonly short[][] Sounds = new short[(int)JadeTone.Kick][];
-        private static IntPtr _device;
-        private static bool _failed;
+        private static JadeStaffBank _bank = JadeStaffBank.Load(null);
+        private static volatile bool _failed, _ready, _opening;
+        private static int _generation;
         internal static float Volume;
+        internal static bool HasHits => !_failed && Volume > 0 && _bank.HasHits;
+
+        internal static void Load(string? assets)
+        {
+            if (Volume <= 0) return;
+            _bank = JadeStaffBank.Load(assets);
+            JadeStaffMod.Write($"Studio staff local PCM samples={_bank.Count} hits={_bank.HasHits}");
+        }
 
         private static float Gain()
         {
@@ -60,60 +71,95 @@ namespace NRFWJadeStaff
                 settings.SoundFXVolume?.GetNormalizedValue() ?? 0, Volume);
         }
 
-        internal static void WarmUp() { lock (Gate) Open(); }
-        internal static void Play(JadeTone tone) { lock (Gate) Submit(tone); }
-        internal static void Stop() { lock (Gate) Close(); }
+        internal static void WarmUp()
+        {
+            if (_failed || _ready || _opening || Volume <= 0) return;
+            try
+            {
+                // Evaluate the Unity settings on the view thread. Only WinMM setup runs
+                // on the worker. No attack waits for a cold output device.
+                if (Gain() <= 0) return;
+                lock (Gate)
+                {
+                    if (_failed || _ready || _opening) return;
+                    _opening = true;
+                    int generation = _generation;
+                    _ = Task.Run(() =>
+                    {
+                        lock (Gate)
+                        {
+                            try { if (generation == _generation) Open(); }
+                            finally { _opening = false; }
+                        }
+                    });
+                }
+            }
+            catch (Exception e)
+            {
+                lock (Gate) { _opening = false; Disable(e); }
+            }
+        }
+
+        internal static bool Play(JadeTone tone, int variant) => Play(_bank.Motion(tone, variant));
+        internal static bool Play(JadeImpactCue cue) => Play(_bank.Hit(cue.Sound, cue.Variant));
+
+        private static bool Play(short[] pcm)
+        {
+            if (pcm.Length == 0) return false;
+            if (!_ready) { WarmUp(); return false; }
+            lock (Gate) return _ready && Submit(pcm);
+        }
+
+        internal static void Stop()
+        {
+            lock (Gate) { _generation++; Close(); }
+        }
 
         private static void Open()
         {
-            if (_failed || _device != IntPtr.Zero) return;
+            if (_failed || Devices[0] != IntPtr.Zero) return;
             try
             {
-                if (Gain() <= 0) return;
-                int capacity = 0;
-                for (int i = 0; i < Sounds.Length; ++i)
-                {
-                    Sounds[i] ??= JadeStaffSound.Render((JadeTone)i);
-                    capacity = Math.Max(capacity, Sounds[i].Length);
-                }
                 var format = new Format { Tag = 1, Channels = 1, Rate = JadeStaffSound.SampleRate,
                     BytesPerSecond = JadeStaffSound.SampleRate * 2, BlockAlign = 2, Bits = 16 };
-                Check(waveOutOpen(out var device, uint.MaxValue, ref format, IntPtr.Zero, IntPtr.Zero, 0));
-                _device = device;
-                for (int i = 0; i < Buffers.Length; ++i)
+                int voices = _bank.HasHits ? Devices.Length : 3;
+                for (int i = 0; i < voices; ++i)
                 {
-                    Buffers[i] = Marshal.AllocHGlobal(sizeof(Header) + capacity * sizeof(short));
+                    Check(waveOutOpen(out var device, uint.MaxValue, ref format, IntPtr.Zero, IntPtr.Zero, 0));
+                    Devices[i] = device;
+                    Buffers[i] = Marshal.AllocHGlobal(sizeof(Header) + JadeStaffBank.MaxSamples * sizeof(short));
                     *(Header*)Buffers[i] = default;
                 }
-                JadeStaffMod.Write("Studio staff motion audio ready: original PCM, 48 kHz");
+                _ready = true;
+                JadeStaffMod.Write($"Studio staff audio ready: 48 kHz voices={voices}");
             }
             catch (Exception e) { Disable(e); }
         }
 
-        private static void Submit(JadeTone tone)
+        private static bool Submit(short[] pcm)
         {
-            if (_failed || tone == JadeTone.Kick) return;
+            if (_failed || pcm.Length > JadeStaffBank.MaxSamples) return false;
             try
             {
-                Open();
-                if (_device == IntPtr.Zero) return;
                 float gain = Gain();
-                if (gain <= 0) return;
-                var pcm = Sounds[(int)tone];
-                foreach (IntPtr slot in Buffers)
+                if (gain <= 0) return false;
+                for (int i = 0; i < Buffers.Length; ++i)
                 {
+                    IntPtr slot = Buffers[i], device = Devices[i];
+                    if (device == IntPtr.Zero || slot == IntPtr.Zero) continue;
                     var h = (Header*)slot;
-                    if ((h->Flags & 0x10) != 0) continue; // WHDR_INQUEUE: still owned by the driver
-                    if ((h->Flags & 2) != 0) Check(waveOutUnprepareHeader(_device, h, HeaderSize));
+                    if ((Volatile.Read(ref h->Flags) & 0x10) != 0) continue; // WHDR_INQUEUE: still owned by the driver
+                    if ((h->Flags & 2) != 0) Check(waveOutUnprepareHeader(device, h, HeaderSize));
                     *h = new Header { Data = slot + sizeof(Header), Length = (uint)(pcm.Length * sizeof(short)) };
                     var output = new Span<short>((void*)h->Data, pcm.Length);
-                    for (int i = 0; i < pcm.Length; ++i) output[i] = (short)(pcm[i] * gain);
-                    Check(waveOutPrepareHeader(_device, h, HeaderSize));
-                    Check(waveOutWrite(_device, h, HeaderSize));
-                    return;
+                    for (int j = 0; j < pcm.Length; ++j) output[j] = (short)(pcm[j] * gain);
+                    Check(waveOutPrepareHeader(device, h, HeaderSize));
+                    Check(waveOutWrite(device, h, HeaderSize));
+                    return true;
                 }
             }
             catch (Exception e) { Disable(e); }
+            return false;
         }
 
         private static void Check(uint code)
@@ -130,27 +176,27 @@ namespace NRFWJadeStaff
 
         private static void Close()
         {
-            if (_device == IntPtr.Zero) return;
-            try
+            _ready = false;
+            for (int i = 0; i < Devices.Length; ++i)
             {
-                waveOutReset(_device);
-                for (int i = 0; i < Buffers.Length; ++i)
+                var device = Devices[i];
+                if (device == IntPtr.Zero) continue;
+                try
                 {
+                    Check(waveOutReset(device));
                     var h = (Header*)Buffers[i];
-                    if (h == null) continue;
-                    // Never free storage while a device could still own it.
-                    if ((h->Flags & 2) != 0 && waveOutUnprepareHeader(_device, h, HeaderSize) != 0)
+                    if (h != null)
                     {
-                        _failed = true;
-                        continue;
+                        // Unprepare before releasing any storage the device could own.
+                        if ((h->Flags & 2) != 0) Check(waveOutUnprepareHeader(device, h, HeaderSize));
+                        Marshal.FreeHGlobal(Buffers[i]);
+                        Buffers[i] = IntPtr.Zero;
                     }
-                    Marshal.FreeHGlobal(Buffers[i]);
-                    Buffers[i] = IntPtr.Zero;
+                    Check(waveOutClose(device));
+                    Devices[i] = IntPtr.Zero;
                 }
-                if (waveOutClose(_device) == 0) _device = IntPtr.Zero;
-                else _failed = true;
+                catch { _failed = true; }
             }
-            catch { _failed = true; }
         }
     }
 }

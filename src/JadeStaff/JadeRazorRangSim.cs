@@ -113,6 +113,7 @@ namespace NRFWJadeStaff
             LoggedFirstActions.Clear();
             ComboTraces.Clear();
             JadeContactObserver.Reset();
+            JadeImpactListener.ClearSimulation();
             ComboChainTraces.Clear();
             JadeRunSimulation.Reset();
             TrackedHeroes.Clear();
@@ -217,6 +218,11 @@ namespace NRFWJadeStaff
                     manual.EntityRaw, soft.IsValid ? soft.Raw : ac->ActionCtx.Target.Raw, moving);
             }
             else CastsByHero.Remove(hero.Raw);
+
+            if (hero.Raw == JadeStaffMod.BoundHeroRaw && session.Specs.TryGetValue(activeActionGuid, out var activeSpec) &&
+                JadeStudioCombo.IsStaffChain(activeSpec))
+                JadeImpactListener.Track(hero.Raw, f.Number, ac->ActionCtx.DamageId,
+                    ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer], activeActionGuid);
 
             // Only verified, offline samples from the matching Studio take. Reuse the existing
             // action observation hook and leave all simulation state untouched.

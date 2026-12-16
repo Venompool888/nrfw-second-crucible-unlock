@@ -266,6 +266,8 @@ namespace NRFWJadeStaff
             return false;
         }
 
+        internal static bool HasStaffBinding => WeaponViewByHero.Count > 0;
+
         internal static bool TryGetWeaponViewForHero(IntPtr heroPtr, out HeroWeaponView weaponView)
         {
             weaponView = null!;

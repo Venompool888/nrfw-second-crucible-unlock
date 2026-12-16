@@ -11,6 +11,7 @@ internal static class StaffBeatsTests
         var spin = JadeStaffBeats.From(specs[2]);
         var finish = JadeStaffBeats.From(specs[3]);
         StaffTrailTests.Check(jabs, spin, finish, check);
+        ResolvedHitTests.Run(specs, check);
         check(jabs.Count == 3 && jabs[0].Cue == 14 && jabs[1].Cue == 22 && jabs[2].Cue == 34 &&
             jabs[0].Cue > JadeStaffPolicy.ChargeHoldBranchFrame && jabs[2].Tone == JadeTone.Jab3,
             "Each jab has a separate lead-in after the hold branch");

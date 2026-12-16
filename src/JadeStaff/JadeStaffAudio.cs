@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace NRFWJadeStaff
 {
-    // Wwise spatial sound with optional short, locally synthesized motion accents.
+    // Wwise spatial sound with optional local motion and confirmed contact accents.
     // - Gender-adaptive Cerim voice efforts via WwiseGlobalDefinitions.Instance.Voices.TimelineVoiceEvent
     //   using exact 4-arg Main.pck order: [VoiceGender, VocalizationType, VoiceCharacter, ArmorAccessoryMaterial]
     //   (automatically routes Male/Female voice, custom voice switch, and equipped HelmetFutz).
@@ -323,6 +323,7 @@ namespace NRFWJadeStaff
             _enabled = enabled;
             if (!enabled)
             {
+                JadeImpactListener.Detach();
                 JadeStaffAccent.Stop();
                 StopAllWindUps(fadeMs: 25);
                 StopAllProjectileSounds(fadeMs: 25);
@@ -331,6 +332,7 @@ namespace NRFWJadeStaff
 
         internal static void ResetForWorldChange()
         {
+            JadeImpactListener.Detach();
             JadeStaffAccent.Stop();
             StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
@@ -340,6 +342,7 @@ namespace NRFWJadeStaff
 
         internal static void Shutdown()
         {
+            JadeImpactListener.Detach();
             JadeStaffAccent.Stop();
             StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
@@ -517,7 +520,7 @@ namespace NRFWJadeStaff
                     };
                     TryTriggerWeaponCue(hero, weaponView, state, cue, now, authoredBeat: true);
                     if (hero.EntityRef.Raw == JadeStaffMod.BoundHeroRaw)
-                        JadeStaffAccent.Play(beat.Tone);
+                        JadeStaffAccent.Play(beat.Tone, reqId);
                 }
                 return;
             }

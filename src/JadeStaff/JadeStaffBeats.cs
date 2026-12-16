@@ -10,6 +10,12 @@ namespace NRFWJadeStaff
         private readonly (long Action, int Request, int Mask)[] _recent = new (long, int, int)[4];
         private int _next;
 
+        internal void Clear()
+        {
+            Array.Clear(_recent);
+            _next = 0;
+        }
+
         internal bool TryPlay(long action, int request, int index)
         {
             int bit = 1 << index;
