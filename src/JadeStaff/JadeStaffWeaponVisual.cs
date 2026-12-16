@@ -66,6 +66,7 @@ namespace NRFWJadeStaff
             internal Vector3 TipLocalA;
             internal Vector3 TipLocalB;
             internal JadeStaffTrailView? Trail;
+            internal JadeEmeraldView? Emerald;
 
             internal readonly List<Renderer> HiddenRenderers = new();
             internal readonly HashSet<IntPtr> HiddenRendererPtrs = new();
@@ -105,6 +106,8 @@ namespace NRFWJadeStaff
 
             internal void Dispose()
             {
+                Emerald?.Dispose();
+                Emerald = null;
                 Trail?.Dispose();
                 Trail = null;
                 if (PrimaryOriginalRendererPtr != IntPtr.Zero)
@@ -449,6 +452,7 @@ namespace NRFWJadeStaff
 
             if (state.StaffRenderer != null)
                 state.StaffRenderer.enabled = pose.Visible;
+            state.Emerald?.Update(state.View, pose.Visible, trail);
 
             if (pose.Visible)
                 SyncMeleeTrailLocators(state);
@@ -471,7 +475,9 @@ namespace NRFWJadeStaff
             RestoreRestTransform(state);
         }
 
-        internal static void Shutdown()
+        internal static void Shutdown() => ResetForWorldChange();
+
+        internal static void ResetForWorldChange()
         {
             foreach (var state in new List<StaffVisualState>(StatesByView.Values))
             {
@@ -568,6 +574,7 @@ namespace NRFWJadeStaff
 
                 if (!state.AnimatorControlled)
                 {
+                    state.Emerald?.Update(state.View, state.StaffRenderer != null && state.StaffRenderer.enabled);
                     try
                     {
                         var melee = __instance.MeleeEffects;
@@ -757,6 +764,8 @@ namespace NRFWJadeStaff
             if (state.StaffFilter == null || state.StaffRenderer == null || state.CustomRoot == null)
                 return;
 
+            state.Emerald?.Dispose();
+            state.Emerald = null;
             state.DestroyOwnedMaterials();
 
             bool isEmissiveSkin = string.Equals(bundle.SkinId, JadeStaffPolicy.EmissiveSkinKey, StringComparison.OrdinalIgnoreCase);
@@ -771,6 +780,7 @@ namespace NRFWJadeStaff
             for (int i = 0; i < mats.Length; ++i)
                 ilMats[i] = mats[i];
             state.StaffRenderer.sharedMaterials = ilMats;
+            state.Emerald = JadeEmeraldView.Attach(bundle, state.CustomRoot, state.StaffFilter, state.StaffRenderer);
 
             // Compute rest grip orientation & ±1.40m native melee locators aligned to shipped 2H halberds:
             // - All 16 shipped 2H halberds run strictly coaxial along +Y through weaponRoot (0,0,0) with zero X/Z tilt.
@@ -885,6 +895,7 @@ namespace NRFWJadeStaff
             }
             if (state.StaffRenderer != null && !state.StaffRenderer.enabled)
                 state.StaffRenderer.enabled = true;
+            state.Emerald?.Update(state.View, true);
         }
 
         // Keep native melee anchors and enchantments independent of the cosmetic particles.

@@ -43,6 +43,7 @@ namespace NRFWJadeStaff
         internal string SkinId { get; init; } = "";
         internal string ModelName { get; init; } = "";
         internal UnityMesh? Mesh { get; init; }
+        internal JadeEmeraldAssets? Emerald { get; init; }
         internal float Scale { get; init; } = 1.0f;
         internal string[] SubmeshSlots { get; init; } = Array.Empty<string>();
         internal Dictionary<string, JadeLoadedMaterialSet> MaterialsBySlot { get; init; } = new(StringComparer.OrdinalIgnoreCase);
@@ -64,6 +65,7 @@ namespace NRFWJadeStaff
 
         internal void DestroyUnityObjects()
         {
+            Emerald?.Dispose();
             if (Mesh != null)
             {
                 try { UnityObject.Destroy(Mesh); } catch { }
@@ -400,7 +402,8 @@ namespace NRFWJadeStaff
                 DestroyUnitySkinAssets();
 
                 if (staffData != null && skin.Staff != null)
-                    _staffModel = BuildUnityModelBundle(rootDir!, skin.Id, staffData, skin.Staff);
+                    _staffModel = BuildUnityModelBundle(rootDir!, skin.Id, staffData, skin.Staff,
+                        JadeStaffMod.EnableEmeraldEnds && skin.Id == JadeStaffPolicy.DefaultSkinKey);
                 if (glaiveData != null && skin.Glaive != null)
                     _glaiveModel = BuildUnityModelBundle(rootDir!, skin.Id, glaiveData, skin.Glaive);
 
@@ -853,7 +856,8 @@ namespace NRFWJadeStaff
             string rootDir,
             string skinId,
             JadeMeshData data,
-            JadeModelAssetRef modelRef)
+            JadeModelAssetRef modelRef,
+            bool emerald = false)
         {
             UnityMesh mesh = BuildUnityMesh(data);
             var subSlots = new string[data.Submeshes.Length];
@@ -883,6 +887,7 @@ namespace NRFWJadeStaff
                 SkinId = skinId,
                 ModelName = data.Name,
                 Mesh = mesh,
+                Emerald = emerald ? JadeEmeraldAssets.Create(data) : null,
                 Scale = scale,
                 SubmeshSlots = subSlots,
                 MaterialsBySlot = matsBySlot,
@@ -891,7 +896,7 @@ namespace NRFWJadeStaff
             };
         }
 
-        private static UnityMesh BuildUnityMesh(JadeMeshData data)
+        internal static UnityMesh BuildUnityMesh(JadeMeshData data)
         {
             var mesh = new UnityMesh
             {

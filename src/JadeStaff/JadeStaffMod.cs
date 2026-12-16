@@ -57,6 +57,7 @@ namespace NRFWJadeStaff
         internal static float ConfiguredAttackSpeedScale => _attackSpeedScale;
         internal static bool EnableCustomWwiseAudio => _enableCustomWwiseAudio;
         internal static bool EnableStaffTrail { get; private set; } = true;
+        internal static bool EnableEmeraldEnds { get; private set; } = true;
         internal static bool IncludeB1Opener => _includeB1Opener;
         internal static string ConfiguredStarterGrant => _starterGrant;
         internal static string ActiveSkinKey => _skinKey;
@@ -97,7 +98,9 @@ namespace NRFWJadeStaff
             JadeStaffAccent.Volume = JadeStaffPolicy.ClampAudioVolume(category.CreateEntry("staff_accent_volume", 0.65f,
                 description: "Local staff motion and confirmed contacts (0..1, 0 = Wwise only). Follows master and sound FX sliders.").Value);
             EnableStaffTrail = category.CreateEntry("enable_staff_trail", true,
-                description: "Green particles at the moving staff tips during Studio light attacks. Visual only.").Value;
+                description: "Green staff trails and emerald enchantment particles. Visual only.").Value;
+            EnableEmeraldEnds = category.CreateEntry("enable_emerald_ends", true,
+                description: "Translucent jade with internal lights on the classic staff ends and bridge. Disable for the opaque version.").Value;
             _includeB1Opener = category.CreateEntry("include_b1_opener", JadeStaffPolicy.DefaultIncludeB1Opener,
                 description: "Include B1 opener in normal combo (false = seamless 3-stage B2->Spin->Kicks; true = 4-stage B1->B2->Spin->Kicks).").Value;
             _stockFillmore = category.CreateEntry("stock_fillmore_shop", true,

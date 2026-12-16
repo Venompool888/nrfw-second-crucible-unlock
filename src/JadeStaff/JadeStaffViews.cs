@@ -314,6 +314,9 @@ namespace NRFWJadeStaff
         private static void RetireAllViews()
         {
             JadeStaffRegistry.WeaponViewReady = false;
+            // Retire equipped instances before releasing animator poses. A rest-pose
+            // update must never request particles for an old weapon in the new pool.
+            JadeStaffWeaponVisual.ResetForWorldChange();
             JadeStaffAnimator.ResetForWorldChange();
 
             if (_weaponRows != null || _weaponWrapper != null || _weaponNameMsg != null)
