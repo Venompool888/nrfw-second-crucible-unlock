@@ -81,9 +81,9 @@ internal static class ComboChainTraceTests
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 0, 131, 1416),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 165, 1980, queuedPluginIndex: 3),
                 MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 0, 166, 2000, comboNextGuid: JadeStaffPolicy.ActionJadeB2124KicksGuid, canAffordKicks: true),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 90, 215, 2800, queuedPluginIndex: 3, canAffordKicks: true, intNext: true, intKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 66, 215, 2800, queuedPluginIndex: 9, canAffordKicks: true, intNext: true, intKicks: true),
                 MakeSample(JadeStaffPolicy.ActionJadeB2124KicksGuid, 4, 0, 216, 2816),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124KicksGuid, 4, 62, 250, 3400),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124KicksGuid, 4, 86, 250, 3400),
                 MakeSample(0L, 0, 0, 251, 3416),
             });
             assert(lines.Count == 1, "completed 4-stage emits 1 summary line");
@@ -99,8 +99,8 @@ internal static class ComboChainTraceTests
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 40, 600),
                 MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 0, 41, 616, staminaRaw: 5L * RawOne, canAffordKicks: true, comboNextGuid: JadeStaffPolicy.ActionJadeB2124KicksGuid),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 90, 90, 1400, staminaRaw: 0L, attackDown: true, attackWasPressed: true, canAffordKicks: false),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 105, 1650, staminaRaw: -2L * RawOne, canAffordKicks: false),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 66, 90, 1400, staminaRaw: 0L, attackDown: true, attackWasPressed: true, canAffordKicks: false),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 105, 1650, staminaRaw: -2L * RawOne, canAffordKicks: false),
                 MakeSample(0L, 0, 0, 106, 1666, staminaRaw: 0L),
             });
             assert(lines.Count == 2, "spin stop emits summary + detail line");
@@ -115,28 +115,29 @@ internal static class ComboChainTraceTests
             {
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 40, 600),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 90, 90, 1400, staminaRaw: 10L * RawOne, canAffordKicks: false),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 105, 1650, staminaRaw: 12L * RawOne, canAffordKicks: false),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 66, 90, 1400, staminaRaw: 10L * RawOne, canAffordKicks: false),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 105, 1650, staminaRaw: 12L * RawOne, canAffordKicks: false),
                 MakeSample(0L, 0, 0, 106, 1666),
             });
             assert(lines.Count == 2 && lines[0].Contains("reason=SPIN_EXHAUSTED"),
                 "positive stamina with CanAffordKicks=false classified as SPIN_EXHAUSTED");
         }
 
-        // 3. B2 single-slot swallow (Attack pressed while QueuedPluginIndex=3, 0 Spin presses) -> SPIN_NO_INPUT_B2_SWALLOWED.
+        // 3. B2 single-slot queue (-1 -> 9 is NOT a swallow; subsequent press while _prevQueuedPluginIndex=9 IS !SWALLOW).
         {
             var trace = new JadeComboChainTrace();
             var lines = Feed(trace, new[]
             {
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
-                MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 10, 20, 300, queuedPluginIndex: 3),
-                MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 42, 35, 550, attackDown: true, attackWasPressed: true, queuedPluginIndex: 3),
+                MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 10, 20, 300, attackDown: true, attackWasPressed: true, queuedPluginIndex: 9),
+                MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 42, 35, 550, attackDown: true, attackWasPressed: true, queuedPluginIndex: 9),
                 MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 0, 41, 650, canAffordKicks: true, comboNextGuid: JadeStaffPolicy.ActionJadeB2124KicksGuid),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 95, 1450, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 95, 1450, canAffordKicks: true),
                 MakeSample(0L, 0, 0, 96, 1466),
             });
-            assert(lines.Count == 2 && lines[0].Contains("reason=SPIN_NO_INPUT_B2_SWALLOWED") && lines[0].Contains("!SWALLOW"),
-                "B2 press with QueuedPluginIndex=3 emits !SWALLOW and SPIN_NO_INPUT_B2_SWALLOWED");
+            assert(lines.Count == 2 && lines[0].Contains("reason=SPIN_NO_INPUT_B2_SWALLOWED") &&
+                lines[0].Contains("press=[f10,f42!SWALLOW(q=9)]"),
+                "B2 first -1->9 press is not falsely tagged !SWALLOW while second press with prev q=9 is !SWALLOW");
         }
 
         // 4. Held Attack across B2 -> Spin with WasAttackReleased=false -> SPIN_NO_INPUT_HELD_FROM_B2.
@@ -147,7 +148,7 @@ internal static class ComboChainTraceTests
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 45, 35, 550, attackDown: true, wasAttackReleased: false),
                 MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 0, 36, 566, attackDown: true, wasAttackReleased: false, canAffordKicks: true),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 90, 1400, attackDown: true, wasAttackReleased: false, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 90, 1400, attackDown: true, wasAttackReleased: false, canAffordKicks: true),
                 MakeSample(0L, 0, 0, 91, 1416),
             });
             assert(lines.Count == 2 && lines[0].Contains("reason=SPIN_NO_INPUT_HELD_FROM_B2"),
@@ -164,7 +165,7 @@ internal static class ComboChainTraceTests
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 30, 400),
                 MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 0, 31, 416, canAffordKicks: true),
                 MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 30, 50, 700, attackDown: true, attackWasPressed: true, queuedPluginIndex: -1, wasAttackReleased: wasRel, inputModifiers: mod, allowsQueue: allowQ),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 90, 1400, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 90, 1400, canAffordKicks: true),
                 MakeSample(0L, 0, 0, 91, 1416),
             });
             return lines[0];
@@ -182,9 +183,9 @@ internal static class ComboChainTraceTests
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 30, 400),
                 MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 0, 31, 416, canAffordKicks: true),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 25, 45, 650, attackDown: true, attackWasPressed: true, queuedPluginIndex: 3, canAffordKicks: true),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 91, 80, 1200, queuedPluginIndex: -1, canAffordKicks: true, intNext: true, intKicks: false, allowsQueue: true),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 95, 1450, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 25, 45, 650, attackDown: true, attackWasPressed: true, queuedPluginIndex: 9, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 67, 80, 1200, queuedPluginIndex: -1, canAffordKicks: true, intNext: true, intKicks: false, allowsQueue: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 95, 1450, canAffordKicks: true),
                 MakeSample(0L, 0, 0, 96, 1466),
             });
             assert(lines.Count == 2 && lines[0].Contains("reason=SPIN_QUEUE_DROPPED") && lines[1].Contains("Spin.drop=["),
@@ -198,8 +199,8 @@ internal static class ComboChainTraceTests
             {
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 30, 400),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 95, 1450, queuedPluginIndex: 3, canAffordKicks: true),
-                MakeSample(0L, 0, 0, 96, 1466, queuedPluginIndex: 3),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 95, 1450, queuedPluginIndex: 9, canAffordKicks: true),
+                MakeSample(0L, 0, 0, 96, 1466, queuedPluginIndex: 9),
             });
             assert(lines.Count == 2 && lines[0].Contains("reason=SPIN_QUEUE_HELD_NOT_EXEC"),
                 "queue held at Spin exit classified as SPIN_QUEUE_HELD_NOT_EXEC");
@@ -213,21 +214,21 @@ internal static class ComboChainTraceTests
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 30, 400),
                 MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 5, 35, 480, comboNextGuid: JadeStaffPolicy.ActionJadeB1Guid, canAffordKicks: true),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 95, 1450, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 95, 1450, canAffordKicks: true),
                 MakeSample(0L, 0, 0, 96, 1466),
             });
             assert(lines.Count == 2 && lines[0].Contains("reason=SPIN_COMBO_NEXT_MISMATCH"),
                 "ComboNextGuid mismatch classified as SPIN_COMBO_NEXT_MISMATCH");
         }
 
-        // 9. Early interrupt (f60 to another action) -> SPIN_INTERRUPTED_OTHER.
+        // 9. Early interrupt (f40 to another action) -> SPIN_INTERRUPTED_OTHER.
         {
             var trace = new JadeComboChainTrace();
             var lines = Feed(trace, new[]
             {
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 30, 400),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 60, 60, 900, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 40, 60, 900, canAffordKicks: true),
                 MakeSample(JadeStaffPolicy.ActionRollTripGuid, 4, 0, 61, 916),
             });
             assert(lines.Count == 2 && lines[0].Contains("reason=SPIN_INTERRUPTED_OTHER"),
@@ -241,7 +242,7 @@ internal static class ComboChainTraceTests
             {
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 30, 400),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 80, 1200, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 80, 1200, canAffordKicks: true),
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 4, 0, 81, 1216),
                 MakeSample(0L, 0, 0, 90, 1366),
             });
@@ -258,7 +259,7 @@ internal static class ComboChainTraceTests
             {
                 MakeSample(JadeStaffPolicy.ActionJadeB1Guid, 1, 0, 10, 100),
                 MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 2, 54, 30, 400),
-                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 118, 90, 1400, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 3, 94, 90, 1400, canAffordKicks: true),
                 MakeSample(0L, 0, 0, 91, 1416),
                 MakeSample(0L, 0, 0, 92, 1433),
                 MakeSample(0L, 0, 0, 93, 1450),

@@ -175,7 +175,7 @@ namespace NRFWJadeStaff
             new(80, WeaponChannel.FireAndForget, FireKickFastHeavy, IsImpactClass: true),
         };
 
-        // 4-stage Studio split: Stage 3 Spin plays only the 3 staff spins; Stage 4 Kicks owns vault + both kicks.
+        // 4-stage Studio split (F167): Stage 3 Spin plays 1st sweep + overhead spin; Stage 4 Kicks owns 2nd sweep + vault + both kicks.
         private static readonly VoiceCue[] VoiceB2124Spin =
         {
             new(26, VocAttackMedium, IsHeavy: false),
@@ -184,18 +184,18 @@ namespace NRFWJadeStaff
         {
             new(27, WeaponChannel.MeleeAction, ActSwipeVertical, WeaponStaff, SpeedFast),
             new(44, WeaponChannel.MeleeAction, ActSwipeHorizontal, WeaponStaff, SpeedFast),
-            new(60, WeaponChannel.MeleeAction, ActPolearmSpin, WeaponStaff, SpeedFast),
         };
 
         private static readonly VoiceCue[] VoiceB2124Kicks =
         {
-            new(3, VocJumpUpMedium, IsHeavy: true),
+            new(27, VocJumpUpMedium, IsHeavy: true),
         };
         private static readonly WeaponCue[] WeaponB2124Kicks =
         {
-            new(3, WeaponChannel.MeleeSpecial, Sp2HLeapSpin, WeaponHalberd, SpeedFast),
+            new(8, WeaponChannel.MeleeAction, ActPolearmSpin, WeaponStaff, SpeedFast),
+            new(27, WeaponChannel.MeleeSpecial, Sp2HLeapSpin, WeaponHalberd, SpeedFast),
             // The Studio dispatcher expands FireKickFastHeavy to both rightFoot and leftFoot start frames.
-            new(6, WeaponChannel.FireAndForget, FireKickFastHeavy, IsImpactClass: true),
+            new(30, WeaponChannel.FireAndForget, FireKickFastHeavy, IsImpactClass: true),
         };
 
         private static readonly VoiceCue[] VoiceChargeD2 =

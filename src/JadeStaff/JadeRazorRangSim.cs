@@ -286,13 +286,15 @@ namespace NRFWJadeStaff
             ActionComponent* ac,
             long activeActionGuid)
         {
+            int spinNext = session.B2124Spec.NextAttackStartFrame;
+            int spinTotal = session.B2124Spec.TotalFrames;
             try
             {
                 if (!ComboChainTraces.TryGetValue(hero.Raw, out var trace))
                 {
                     if (activeActionGuid != JadeStaffPolicy.ActionJadeB1Guid)
                         return;
-                    ComboChainTraces[hero.Raw] = trace = new JadeComboChainTrace();
+                    ComboChainTraces[hero.Raw] = trace = new JadeComboChainTrace(spinNext);
                 }
 
                 if (trace.Finished)
@@ -367,7 +369,8 @@ namespace NRFWJadeStaff
                 if (isNormalCombo && session.Actions.TryGetValue(activeActionGuid, out var curAction) && curAction != null)
                 {
                     if (attackWasPressed || attackDown || queueChanged ||
-                        (activeActionGuid == JadeStaffPolicy.ActionJadeB2124Guid && localFrame is >= 88 and <= 95))
+                        (activeActionGuid == JadeStaffPolicy.ActionJadeB2124Guid &&
+                         localFrame >= spinNext - 2 && localFrame <= spinNext + 5))
                     {
                         allowsQueue = curAction.AllowsActionQueueing(f, hero, ActionType.Melee);
                     }
@@ -383,10 +386,12 @@ namespace NRFWJadeStaff
 
                         if (session.Actions.TryGetValue(JadeStaffPolicy.ActionJadeB2124KicksGuid, out var kicksAction) && kicksAction != null)
                         {
-                            if (localFrame <= 2 || queueChanged || localFrame is >= 89 and <= 95 || localFrame >= 115)
+                            if (localFrame <= 2 || queueChanged ||
+                                (localFrame >= spinNext - 2 && localFrame <= spinNext + 5) ||
+                                localFrame >= spinTotal - 3)
                                 canAffordKicks = kicksAction.CanAffordAction(f, hero, Il2Cpp.CostWarnMode.Suppress);
 
-                            if (localFrame is >= 89 and <= 95 || queueDropped)
+                            if ((localFrame >= spinNext - 2 && localFrame <= spinNext + 5) || queueDropped)
                             {
                                 interruptibleNext = curAction.IsInterruptibleByNextAttack(f, hero);
                                 interruptibleByKicks = ac->IsExecutingActionInterruptibleByAction(f, kicksAction, ActionComponent.ActionLayer);

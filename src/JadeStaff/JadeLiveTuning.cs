@@ -620,8 +620,8 @@ namespace NRFWJadeStaff
         private static JadeLiveTuningConfig BuildBaselinePreset()
         {
             var b2124Base = JadeStaffPolicy.DefaultB2124Spec;
-            // Stage 3 Spin owns the 3 staff spins (0..2); Stage 4 Kicks owns RightFoot + LeftFoot (0..1).
-            // In non-Studio 4-hit fallback, subDamageId=3 has no entry here so ApplyActionHits preserves its built-in finisher.
+            // Stage 3 Spin owns the 1st sweep + overhead spin (0..1); Stage 4 Kicks owns 2nd sweep + RightFoot + LeftFoot (0..2).
+            // In non-Studio fallback, subDamageId=2..3 have no entry here so ApplyActionHits preserves built-in hits.
             var b2124Hits = new[]
             {
                 new JadeLiveHitConfig
@@ -646,18 +646,6 @@ namespace NRFWJadeStaff
                     KnockDown = b2124Base.HitWindows[1].KnockDown,
                     AttackDirection = DirRight,
                     VisualType = MapIntToVisualType(b2124Base.HitWindows[1].DamageVisualType),
-                    UseThrustTipCollider = false,
-                },
-                new JadeLiveHitConfig
-                {
-                    SubDamageId = 2,
-                    KickbackMulti = b2124Base.HitWindows[2].KickbackMulti,
-                    BasePoiseOffset = b2124Base.HitWindows[2].BasePoiseOffset,
-                    BaseStaggerOffset = b2124Base.HitWindows[2].BasePoiseOffset * 0.5,
-                    DamageCompoundingMod = b2124Base.HitWindows[2].DamageCompoundingMod,
-                    KnockDown = b2124Base.HitWindows[2].KnockDown,
-                    AttackDirection = DirThrust,
-                    VisualType = MapIntToVisualType(b2124Base.HitWindows[2].DamageVisualType),
                     UseThrustTipCollider = false,
                 },
             };

@@ -39,7 +39,13 @@ namespace NRFWJadeStaff
         internal const int MaxChains = 24;
         private const int MaxEventsPerStage = 12;
         private const int PostExitWatchTicks = 12;
-        private const int SpinComboWindowFrame = 90;
+        internal const int DefaultSpinComboWindowFrame = 66;
+        private readonly int _spinComboWindowFrame;
+
+        internal JadeComboChainTrace(int spinComboWindowFrame = DefaultSpinComboWindowFrame)
+        {
+            _spinComboWindowFrame = spinComboWindowFrame;
+        }
 
         private readonly record struct PressEvent(
             int Frame,
@@ -325,7 +331,7 @@ namespace NRFWJadeStaff
             {
                 if (!st.AffordKicksEntry.HasValue && s.CanAffordKicks.HasValue)
                     st.AffordKicksEntry = s.CanAffordKicks.Value;
-                if (s.LocalFrame >= SpinComboWindowFrame - 2 && s.LocalFrame <= SpinComboWindowFrame + 6)
+                if (s.LocalFrame >= _spinComboWindowFrame - 2 && s.LocalFrame <= _spinComboWindowFrame + 6)
                 {
                     if (s.CanAffordKicks.HasValue) st.AffordKicksAt90 = s.CanAffordKicks.Value;
                     if (s.InterruptibleNext.HasValue) st.IntNextAt90 = s.InterruptibleNext.Value;
@@ -344,7 +350,7 @@ namespace NRFWJadeStaff
                     s.WasAttackReleased,
                     s.InputModifiers,
                     s.AllowsQueue,
-                    Swallowed: s.QueuedPluginIndex >= 0));
+                    Swallowed: !isStageFirstTick && _prevQueuedPluginIndex >= 0 && s.QueuedPluginIndex >= 0));
             }
 
             bool queueChanged = !isStageFirstTick
@@ -375,7 +381,7 @@ namespace NRFWJadeStaff
             _chainActive = false;
 
             var last = _stages[^1];
-            string reason = ClassifyOutcome(_stages, nextSample.ActionGuid);
+            string reason = ClassifyOutcome(_stages, nextSample.ActionGuid, _spinComboWindowFrame);
             long durMs = Math.Max(0L, last.EndMs - _stages[0].StartMs);
             string outcome = $"{ShortActionName(last.ActionGuid)}->{ShortActionName(nextSample.ActionGuid)}";
 
@@ -402,7 +408,7 @@ namespace NRFWJadeStaff
             _stages.Clear();
         }
 
-        private static string ClassifyOutcome(IReadOnlyList<StageTrace> stages, long nextActionGuid)
+        private static string ClassifyOutcome(IReadOnlyList<StageTrace> stages, long nextActionGuid, int spinComboWindowFrame)
         {
             StageTrace? b2 = null;
             StageTrace? spin = null;
@@ -418,7 +424,7 @@ namespace NRFWJadeStaff
             if (spin == null) return "STOPPED_BEFORE_SPIN";
 
             bool exitedToNonCombo = nextActionGuid != 0L && nextActionGuid != JadeStaffPolicy.ActionJadeB1Guid;
-            if (spin.LastFrame < SpinComboWindowFrame || exitedToNonCombo)
+            if (spin.LastFrame < spinComboWindowFrame || exitedToNonCombo)
                 return "SPIN_INTERRUPTED_OTHER";
 
             if (spin.ComboNextGuid != 0L && spin.ComboNextGuid != JadeStaffPolicy.ActionJadeB2124KicksGuid)
