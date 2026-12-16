@@ -36,6 +36,26 @@ internal static class CombatTests
         sample.Observe(5, shaft, new Vec3(.05f, 0, 0), 1);
         check(sample.Samples == 3 && Math.Abs(sample.PeakCm - 8) < .001 && sample.PeakFrame == 4,
             "displayed gap uses a finite scaled shaft, keeps the peak frame and converts metres to cm");
+        var owner = new JadeBranchOrigin(P.ActionJadeB2Guid, 17, 101);
+        check(owner.Matches(P.ActionJadeB2Guid, 17, 101) &&
+              !owner.Matches(P.ActionJadeB2Guid, 18, 101) &&
+              !owner.Matches(P.ActionJadeB1Guid, 17, 101) &&
+              !owner.Matches(P.ActionJadeB2Guid, 17, 102),
+            "a newer request, hit reaction or second staff invalidates the pending branch");
+        check(JadeBranchOrigin.Started(P.ActionChargeHoldGuid, 18, P.ActionChargeHoldGuid, 18) &&
+              !JadeBranchOrigin.Started(P.ActionChargeHoldGuid, 18, P.ActionChargeHoldGuid, 19) &&
+              !JadeBranchOrigin.Started(P.ActionChargeHoldGuid, 18, 0, 18) &&
+              !JadeBranchOrigin.Started(P.ActionChargeHoldGuid, 0, P.ActionChargeHoldGuid, 0),
+            "weapon writes require a positive execution ID that still owns the desired layer");
+        var armed = JadeFollowUp.ForCharge(18, 101);
+        check(armed.OwnsCharge(18, 101, 101) && !armed.OwnsCharge(18, 101, 102) &&
+              !armed.OwnsCharge(18, 101, 101),
+            "a second item with the same armament cannot inherit the hold, even after swapping back");
+        check(!JadeFollowUp.ForCharge(18, 101).OwnsCharge(19, 101, 101) &&
+              !JadeFollowUp.ForCharge(18, 101).OwnsCharge(18, 0, 101) &&
+              !JadeFollowUp.ForCharge(18, 101).OwnsCharge(18, 101, 0) &&
+              !new JadeFollowUp().OwnsCharge(18, 101, 101),
+            "missing registration, lost context, disarm and a new hold request all prevent stale release");
         var clock = new JadeFollowUp();
         const int tickRaw = 1092;
         check(full == 39322 &&

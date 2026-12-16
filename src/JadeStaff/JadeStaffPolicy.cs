@@ -154,6 +154,15 @@ namespace NRFWJadeStaff
         public long LastTimeRaw;
     }
 
+    internal readonly record struct JadeBranchOrigin(long Action, int Request, ulong Weapon)
+    {
+        internal bool Matches(long action, int request, ulong mainhand) =>
+            action == Action && request == Request && mainhand != 0 && Weapon == mainhand;
+
+        internal static bool Started(long desired, int result, long current, int request) =>
+            result > 0 && desired == current && request == result;
+    }
+
     // Per hero, per execution. Decide before calling Execute so a rejected or
     // re-entrant request can never generate a second strike.
     internal sealed class JadeFollowUp
@@ -161,6 +170,20 @@ namespace NRFWJadeStaff
         private long _action;
         private int _request;
         private bool _issued;
+        private JadeBranchOrigin _owner;
+
+        internal static JadeFollowUp ForCharge(int request, ulong staff) => new()
+        {
+            _owner = new JadeBranchOrigin(JadeStaffPolicy.ActionChargeHoldGuid, request, staff),
+        };
+
+        internal bool OwnsCharge(int request, ulong actionWeapon, ulong mainhand)
+        {
+            if (actionWeapon == mainhand && _owner.Matches(JadeStaffPolicy.ActionChargeHoldGuid, request, mainhand))
+                return true;
+            _owner = default;
+            return false;
+        }
 
         internal long Decide(long action, int request, long timeRaw, bool held, int stateIndex)
         {
@@ -510,6 +533,7 @@ namespace NRFWJadeStaff
         internal const int ActionRuntimeTargetHitOffset = 0x1C;
         internal const int ControllerRadiusOffset = 0x40;
         internal const int ActionRuntimeTargetOffset = 0x30;
+        internal const int ActionRuntimeWeaponOffset = 0x38;
         internal const int ActionRuntimeTimeOffset = 0x68;
         internal const int FocusComponentAmountOffset = 0x08;
         internal const int FocusComponentMaxAmountOffset = 0x18;
