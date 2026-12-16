@@ -29,7 +29,7 @@ The repository doesn't use a GitHub Wiki, so this page works as the wiki's front
 
 The latest download is **[`v0.11.0`](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0)**: Crucible Unlock 0.11.0, Necromancy 0.26.4 and Bowgun Audio Sync 0.3.3. The quick install guide shows how to check your Build ID, install MelonLoader, choose the DLLs and put them in `Mods`. You don't need to edit any settings to get started.
 
-Newer builds on `main` (Crucible Unlock 0.12.1, Necromancy 0.27.2 and so on) and the two new plugins, Echo Combo and Spectre, are **not released yet**. See [Plugin versions](#plugin-versions). The excavation line has no download.
+Newer builds on `main` (Crucible Unlock 0.12.4, Necromancy 0.27.7 and so on) and the newer plugins (Echo Combo, Spectre, Arsenal, Tie Shan Kao and Darak Dual Boss) are **not packaged in the release download yet**. See [Plugin versions](#plugin-versions). The excavation line has no download.
 
 ## Two lines: public and excavation
 
@@ -40,7 +40,7 @@ Newer builds on `main` (Crucible Unlock 0.12.1, Necromancy 0.27.2 and so on) and
 | How to get it | Download from [Releases](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases) | No download; built from source into a separate game copy with the repo's tools |
 | Multiplayer | Yes (same versions) | Forced offline |
 | Save | The game's normal save (Steam Cloud) | A separate save, copied once from the public save, never synced after that |
-| Plugins | 5 | 19 |
+| Plugins | 8 | 22 |
 
 The two lines are **fully independent**. Their trunks never merge, and each line keeps and versions its own copy of the three core plugins (Crucible Unlock, Necromancy, Bowgun Audio Sync), so only compare version numbers within one line. A fix that should reach the other line gets its own "port" ticket. See the [development process](docs/DEVELOPMENT-PROCESS.md) (Chinese).
 
@@ -58,10 +58,12 @@ Full details, status and settings: **[public line details](docs/wiki/public-line
 - **Echo Combo:** unreleased new plugin. Offline, hostile Echo Knights blink behind you into a triple sweep; the combo table is editable.
 - **Spectre:** unreleased new plugin. The invisibility rune that ships in the game but was never released, sold by Eleanor. Offline it gives lasting invisibility that drains Focus and lets you move.
 - **Arsenal & Plague Whip (`NRFWArsenal.dll`):** unreleased new plugin (pending L3 playtest). Ports 82 unreleased items (11 shield-exclusive runes with custom icons & combat HUD icons, 9 plug-and-play runes, 7 shields, 4 gauntlets, 1 greataxe, 6 bows, 4 elemental quivers, 3 offhand lights, 6 armor sets + 2 headpieces, 2 bombs, 7 Lv41 clear gems, and the Bleed system), buckler boomerang ricochet, and the **Plague Whip** (83rd item, 32-bone GPU soft physics, innate plague VFX, tip-distance scaling, 4 plague runes & riposte support). Disabled in online rooms by default (`allow_online_coop = false`).
+- **Tie Shan Kao (`TieShanKao.dll`):** unreleased new emote plugin (**verified**). Drives the hero's real rig and cloth physics natively on `F8` or an empty emote wheel slot with synced stereo ball-bounce audio; purely local visual/audio presentation.
+- **Darak Dual Boss (`NRFWDarakDualBoss.dll`):** unreleased new plugin (pending playtest). Offline-only restoration of Darak Phase 2's severed head 9-move AI, dual Boss HUD and 3D audio across Sewer, Crucible Floor 4 and World Plague Outbreak; bypassed online.
 
 ## What the excavation line changes
 
-Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a snapshot of `excavation` at `978b091`). The line isn't released; this is a list of what it digs out.
+Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a snapshot of `excavation` at `2336fa9`). The line isn't released; this is a list of what it digs out.
 
 - **Excavation mode:** the game copy is forced offline with its own save; if the self-check fails, every overlay plugin turns itself off.
 - **Crucible expansion:** a hidden arena room, 13 hidden echoes plus 5 floor-skip echoes, and a **Fifth Crucible** seven-Boss gauntlet.
@@ -73,7 +75,8 @@ Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a sna
 - **Bonfires and compendium:** whisper bonfire tiers 2–4 and the hidden Items compendium tab.
 - **Farming:** hoe, watering can, 11 seeds, `F9` to place a plot.
 - **Survival mode:** the game's built-in but locked hardcore survival mode, off by default.
-- **Boss rematches and restored moves:** repeatable overworld Bosses (off by default), 12 restored Boss moves and 3 enemy grabs.
+- **Boss rematches, Darak Dual Boss & Winged Mother:** repeatable overworld Bosses (off by default), 12 restored Boss moves and 3 enemy grabs, Darak Phase 2 severed-head dual-boss fight, and the Winged Mother encounter (also default Fourth Trial Floor 1 opener).
+- **Jade Staff:** custom staff weapon (`NRFWJadeStaff.dll` 0.1.1: 3-stage default normal combo, light-to-charge grip handoff, slope-following Razor-Rang throws, and bible-aligned feel/parry polish).
 - **World settings, arena and photo mode:** difficulty, XP, weather and time multipliers; duel settings and the Arena Master armor; `F11` clean photo mode.
 
 > Ally summons, bounties and Willem, class selection, scenic teleports and the enemy spawner still have code but **no way to trigger them** since the panels were removed on 2026-12-05. See [installed but unreachable](docs/wiki/excavation-line.md#已装但目前没有入口的功能).
@@ -82,13 +85,15 @@ Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a sna
 
 | Plugin | DLL | Download `v0.11.0` | Public trunk | Excavation trunk |
 |---|---|---|---|---|
-| Crucible Unlock | `CrucibleUnlock.dll` | 0.11.0 | 0.12.1 | 0.11.0-t050.1 |
-| Necromancy | `NRFWNecromancy.dll` | 0.26.4 | 0.27.2 | 0.26.6 |
-| Bowgun Audio Sync (needs Crucible Unlock) | `NRFWBowgunAudioSync.dll` | 0.3.3 | 0.3.5 | 0.3.3 |
-| Echo Combo | `NRFWEchoCombo.dll` | — | 0.1.0 | — |
-| Spectre | `NRFWSpectre.dll` | — | 0.1.1 | — |
-| Arsenal & Plague Whip | `NRFWArsenal.dll` | — | 0.1.0 (T-163) | `NRFWArsenal` + `NRFWExotics` |
-| Excavation mode and 15 overlays | see [excavation details](docs/wiki/excavation-line.md#插件与版本) | — | — | own versions |
+| Crucible Unlock | `CrucibleUnlock.dll` | 0.11.0 | 0.12.4 | 0.11.6 |
+| Necromancy | `NRFWNecromancy.dll` | 0.26.4 | 0.27.7 | 0.26.8 |
+| Bowgun Audio Sync (needs Crucible Unlock) | `NRFWBowgunAudioSync.dll` | 0.3.3 | 0.3.6 | 0.3.3 |
+| Echo Combo | `NRFWEchoCombo.dll` | — | 0.1.1 | — |
+| Spectre | `NRFWSpectre.dll` | — | 0.1.2 | — |
+| Arsenal & Plague Whip | `NRFWArsenal.dll` | — | 0.1.0 (T-163) | `NRFWArsenal` 0.1.5 + `NRFWExotics` 0.1.3 |
+| Tie Shan Kao | `TieShanKao.dll` | — | 1.2.0 | — |
+| Darak Dual Boss | `NRFWDarakDualBoss.dll` | — | 0.1.0 | 0.1.1 |
+| Excavation mode and remaining overlays | see [excavation details](docs/wiki/excavation-line.md#插件与版本) | — | — | own versions (22 DLLs total) |
 
 ## Multiplayer
 
@@ -118,7 +123,7 @@ Launch once, quit and edit the existing section in `UserData/MelonPreferences.cf
 |---|---|
 | [Quick install](INSTALL-QUICK.md) ([中文](INSTALL-QUICK.zh-CN.md)) | Build ID check, MelonLoader, choosing DLLs, removal and rollback |
 | [Public line details](docs/wiki/public-line.md) (Chinese) | Every public plugin's changes versus the official build, status, settings, multiplayer |
-| [Excavation line details](docs/wiki/excavation-line.md) (Chinese) | What the 19 excavation plugins restore and which have no trigger right now |
+| [Excavation line details](docs/wiki/excavation-line.md) (Chinese) | What the 22 excavation plugins restore and which have no trigger right now |
 | [Necromancy guide](docs/necromancy.md) ([中文](src/Necromancy/README.md)) | How to get the runes and Codex, all settings, safe mode, advanced files |
 | [Version history](CHANGELOG.md) | Every public-line release |
 | [Excavation overview](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/excavation/docs/EXCAVATION-BRANCH.md) · [excavation version history](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/excavation/CHANGELOG.md) | On the `excavation` trunk |
@@ -132,6 +137,8 @@ Launch once, quit and edit the existing section in `UserData/MelonPreferences.cf
 | [AGENTS.md](AGENTS.md) (Chinese) | Summary for AI agents working in this repo |
 | [Tickets](docs/tickets/README.md) · [board](docs/tickets/BOARD.md) | How tickets are written and the live GitHub filters |
 | [Build guide](BUILD.md) | Building, local test installs, the excavation copy, rollback |
+| [Technical knowledge base](docs/kb/README.md) (Chinese) | Cross-line engineering KB: IL2CPP/hooks, Quantum/assets, co-op/saves, Boss/trials, weapons/projectiles and drift checks |
+| [Player action handbook (`excavation`)](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/excavation/docs/actions/README.md) (Chinese) | Native player actions, input queueing, charge/grip feel, verification matrix |
 | [Workflow tools](docs/WORKFLOW-TOOLS.md) (Chinese) | Coordinator tools and the review red-flag checklist |
 
 ## License

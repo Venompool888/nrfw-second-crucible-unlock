@@ -20,7 +20,7 @@ try {
         'NrfwQueue.Tests.ps1','NrfwTree.Tests.ps1','NrfwInstall.Tests.ps1','PlaytestTicketCheckTests/Run.ps1',
         'WorkflowGate.Tests.ps1','NrfwWorkflowTools.Tests.ps1','NrfwPlaytestScan.Tests.ps1','NrfwTicketSnapshot.Tests.ps1'
     } else { Write-Warning 'Eight regression suites require Git fixtures. Running the remaining checks.' }
-    $scripts = @($scripts | Where-Object { $_ }) + @('NrfwReportDir.Tests.ps1','NewTicket.Tests.ps1','TicketStatus.Tests.ps1')
+    $scripts = @($scripts | Where-Object { $_ }) + @('NrfwReportDir.Tests.ps1','NrfwKnowledgeBase.Tests.ps1','NewTicket.Tests.ps1','TicketStatus.Tests.ps1')
     $scripts = @($scripts | ForEach-Object { Join-Path $base "tests/$_" })
     if ($Serial) {
         foreach ($file in $scripts) {
@@ -81,6 +81,6 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tools/TieShanKaoHookAudit/TieShanKaoHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$tieShanKao)
     RunSdk @('run','--project',(Join-Path $base 'tools/DarakDualBossHookAudit/DarakDualBossHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$darakDualBoss,$darakDualBossVersion)
     if (!$Serial) { Invoke-NrfwBatch $steps $Dotnet $scripts }
-    if ($hasGit) { 'PASS: 8 plugin builds, 1 tool build, 16 managed test suites (including build metadata), 11 PowerShell regression suites, and 8 hook/IL metadata audits (no hash enforcement).' }
-    else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 3 PowerShell suites passed. Rerun with Git for the full gate.' }
+    if ($hasGit) { 'PASS: 8 plugin builds, 1 tool build, 16 managed test suites (including build metadata), 12 PowerShell regression suites, and 8 hook/IL metadata audits (no hash enforcement).' }
+    else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 4 PowerShell suites passed. Rerun with Git for the full gate.' }
 } finally { Restore-NrfwEnvironment $saved }

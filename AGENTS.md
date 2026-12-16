@@ -127,8 +127,9 @@
 
 | 文档 | 内容 |
 |---|---|
+| [docs/kb/README.md](docs/kb/README.md) | 跨线技术知识库：IL2CPP/钩子、Quantum/资产、联机存档、多 Boss/试炼、武器投射物与版本漂移 |
 | [docs/DEVELOPMENT-PROCESS.md](docs/DEVELOPMENT-PROCESS.md) | 完整流程：两线规则、工单、分支与版本、测试分层、安装测试、合入、试玩核对、发布 |
 | [docs/tickets/README.md](docs/tickets/README.md)、[BOARD.md](docs/tickets/BOARD.md) | 工单写法与本线 GitHub 实时筛选入口 |
 | [BUILD.md](BUILD.md) | 构建、本机线路配置、挖掘副本、安装与回滚 |
-| `docs/EXCAVATION-BRANCH.md`（仅 `excavation` 主干） | 挖掘线模块、热键、存档安全、本地验证命令 |
+| `docs/EXCAVATION-BRANCH.md`（仅 `excavation` 主干） | 挖掘线模块、热键、存档安全、本地验证命令；玩家动作知识库见 `docs/actions/README.md` |
 | [CHANGELOG.md](CHANGELOG.md) | 本线版本记录 |
