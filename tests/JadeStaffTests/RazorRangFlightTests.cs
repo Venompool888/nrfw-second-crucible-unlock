@@ -139,6 +139,9 @@ internal static class RazorRangFlightTests
             TestUpperLevel(check, dt, 9, 4);
             TestUpperLevel(check, dt, 2, 3.5);
             TestUpperLevel(check, dt, 1.12, 4);
+            TestUpperLevel(check, dt, 1.12, 4, .35);
+            TestUpperLevel(check, dt, 9, 4, .5);
+            TestUpperLevel(check, dt, 16, 4, .35);
             TestLockedOverhead(check, dt);
         }
 
@@ -204,7 +207,7 @@ internal static class RazorRangFlightTests
             "close horizontal commit preserves the upward leg without steering after a dodge");
     }
 
-    private static void TestUpperLevel(Action<bool, string> check, double dt, double range, double rise)
+    private static void TestUpperLevel(Action<bool, string> check, double dt, double range, double rise, double lip = .8)
     {
         var high = new Enemy(92, 0, range, rise);
         var arc = RazorRangAscent.Plan(0, range + 1.12, rise, 0);
@@ -212,23 +215,26 @@ internal static class RazorRangFlightTests
         check(arc.OrbitLift(.175) == 0 && early > 0 && early < lift * .25 && lift < rise,
             $"upper floor starts smoothly after half orbit, range={range} lift={lift:F2}");
         double z = 0, y = Height + lift, last = 0, atTarget = double.NaN;
-        arc.Launch(0, y, 0, high);
+        arc.Launch(0, y, 0, high, lip);
         bool smooth = true;
+        double clearance = double.NaN;
         for (double t = 0; t < .65; t += dt)
         {
-            // Lower floor, a missing projection, then the upper ledge on the last 20%.
-            double floor = z < .45 * range ? 0 : z < .8 * range ? double.NaN : rise;
+            // Lower floor, a missing projection, then the upper ledge.
+            double floor = z < .5 * lip * range ? 0 : z < lip * range ? double.NaN : rise;
             double grade = arc.Grade(dt, 0, y, z, floor == 0 ? -.25 : 0);
             double dz = Speed * dt / Math.Sqrt(1 + grade * grade);
+            if (z < lip * range && z + dz >= lip * range) clearance = y + (lip * range - z) * grade - rise;
             if (z < range && z + dz >= range) atTarget = y + (range - z) * grade;
             smooth &= double.IsFinite(grade) && grade >= -1e-5 && grade <= 4.001;
-            if (z >= .8 * range && z <= range) smooth &= y > rise + .15;
+            if (z >= lip * range && z <= range) smooth &= y > rise + .15;
             y += grade * dz;
             z += dz;
             last = grade;
         }
         check(smooth && Math.Abs(atTarget - rise - Height) < .27 && last == 0,
             $"upper platform at {1 / dt:F0}Hz range={range}, arrival={atTarget:F2} target={rise + Height:F2}");
+        check(clearance > .15, $"clear the lip at {1 / dt:F0}Hz, range={range}, edge={lip} clearance={clearance:F2}");
     }
 
     private static void TestOrbitExit(Action<bool, string> check, double dt)

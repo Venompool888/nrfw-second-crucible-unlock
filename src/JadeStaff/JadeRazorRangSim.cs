@@ -703,7 +703,8 @@ namespace NRFWJadeStaff
                     target = BeginFlight(__0, owner, curX, ownerY, curZ, aimX, aimZ, second, ref guide, out bool manual);
                     if (target.EntityRaw != state.OrbitLock)
                         ascent = PlanAscent(__0, ownerX, ownerY, ownerZ, target);
-                    ascent.Launch(curX, curY, curZ, target);
+                    double lip = ascent.Planned ? FindPlatformStart(__0, curX, curZ, target) : .8;
+                    ascent.Launch(curX, curY, curZ, target, lip);
                     if (advance)
                     {
                         state.StraightEntered = true;
@@ -715,7 +716,7 @@ namespace NRFWJadeStaff
                         state.NextTrace = stateTimeSec + .12;
                         if (state.Trace)
                             JadeStaffMod.Write($"razorRang orbit->straight entity={__1.Raw} throw={(second ? 2 : 1)} manual={manual} target={target.EntityRaw}" +
-                                $" forward=({aimX:F2},{aimZ:F2}) aim=({guide.X:F2},{guide.Z:F2}) climb={ascent.Active}" +
+                                $" forward=({aimX:F2},{aimZ:F2}) aim=({guide.X:F2},{guide.Z:F2}) climb={ascent.Active} lip={lip:F2}" +
                                 (target.EntityRaw == 0 ? "" : $" relative=({target.X - curX:F2},{target.Y - ownerY:F2},{target.Z - curZ:F2}) lift={curY - ownerY - orbitHeight:F2}"));
                     }
                 }
@@ -905,6 +906,23 @@ namespace NRFWJadeStaff
             // a continuous height reference. An open gap below the line does not.
             double mid = SampleFloor(f, x + dx * .5, (target.Y + y) * .5, z + dz * .5, .45, out _);
             return RazorRangAscent.Plan(y, range, target.Y, mid);
+        }
+
+        private static double FindPlatformStart(Frame f, double x, double z, RazorRangSoftLockCandidate target)
+        {
+            // Search back from the target's floor, once at release. If that
+            // floor extends toward the caster, crest before the leading edge.
+            double lo = 0, hi = .8;
+            for (int i = 0; i < 5; i++)
+            {
+                double t = i == 0 ? hi : (lo + hi) * .5;
+                double floor = SampleFloor(f, x + (target.X - x) * t, target.Y,
+                    z + (target.Z - z) * t, .4, out _);
+                if (Math.Abs(floor - target.Y) <= .35) hi = t;
+                else if (i == 0) return .8;
+                else lo = t;
+            }
+            return lo;
         }
 
         private static bool TryReadEnemy(Frame f, EntityRef owner, EntityRef e, out RazorRangSoftLockCandidate candidate)
