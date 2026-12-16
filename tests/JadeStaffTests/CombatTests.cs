@@ -47,6 +47,14 @@ internal static class CombatTests
               !JadeBranchOrigin.Started(P.ActionChargeHoldGuid, 18, 0, 18) &&
               !JadeBranchOrigin.Started(P.ActionChargeHoldGuid, 0, P.ActionChargeHoldGuid, 0),
             "weapon writes require a positive execution ID that still owns the desired layer");
+        var heldSource = new JadeBranchOrigin(P.ActionChargeHoldGuid, 18, 101);
+        check(owner.CanPrepare(P.ActionChargeHoldGuid) &&
+              (owner with { Action = P.ActionJadeB1Guid }).CanPrepare(P.ActionChargeHoldGuid) &&
+              heldSource.CanPrepare(P.ActionChargeEarlyGuid) && heldSource.CanPrepare(P.ActionChargeD2Guid) &&
+              !heldSource.CanPrepare(P.ActionChargeHoldGuid) && !owner.CanPrepare(P.ActionChargeEarlyGuid) &&
+              !owner.CanPrepare(P.ActionRiposteGuid) && !owner.CanPrepare(P.ActionRunFlowerGuid) &&
+              !(owner with { Action = P.ActionJadeB2124Guid }).CanPrepare(P.ActionChargeHoldGuid),
+            "native charge preparation is restricted to the two authored charge cuts on a verified request");
         var armed = JadeFollowUp.ForCharge(18, 101);
         check(armed.OwnsCharge(18, 101, 101) && !armed.OwnsCharge(18, 101, 102) &&
               !armed.OwnsCharge(18, 101, 101),

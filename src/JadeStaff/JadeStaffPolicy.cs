@@ -159,6 +159,14 @@ namespace NRFWJadeStaff
         internal bool Matches(long action, int request, ulong mainhand) =>
             action == Action && request == Request && mainhand != 0 && Weapon == mainhand;
 
+        internal bool CanPrepare(long next) => next switch
+        {
+            JadeStaffPolicy.ActionChargeHoldGuid => JadeStaffPolicy.SupportsChargeHold(Action),
+            JadeStaffPolicy.ActionChargeEarlyGuid or JadeStaffPolicy.ActionChargeD2Guid =>
+                Action == JadeStaffPolicy.ActionChargeHoldGuid,
+            _ => false,
+        };
+
         internal static bool Started(long desired, int result, long current, int request) =>
             result > 0 && desired == current && request == result;
     }

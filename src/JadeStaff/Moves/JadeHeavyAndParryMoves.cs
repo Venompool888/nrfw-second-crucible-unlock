@@ -37,6 +37,7 @@ namespace NRFWJadeStaff
         {
             ChargeStatesByHero.Clear();
             FollowUps.Clear();
+            JadeChargeSetup.Reset();
             _pawnIdx = -1;
             _playerCtrlIdx = -1;
             _staminaIdx = -1;
@@ -672,8 +673,6 @@ namespace NRFWJadeStaff
                 ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer] != request) return false;
             bool parried = next == JadeStaffPolicy.ActionRiposteGuid;
             bool started = TryBranch(f, hero, ac, followUp, next, out int result, source);
-            if (started && !parried)
-                ac->ActionCtx.IsChargeAttack = new QBoolean { Value = 1 };
             string label = parried ? "DB4 parried -> riposte" :
                 next == JadeStaffPolicy.ActionChargeD2Guid ? "charge full" : "charge release";
             JadeStaffMod.Write($"{label} started={started} tick={f.Number} request={request} timeRaw={timeRaw} exec={result}" +
@@ -690,18 +689,43 @@ namespace NRFWJadeStaff
                 ArmamentAPI.TryGetRuntimeArmament(f, mainhand)?.Id.Value != JadeStaffPolicy.ArmamentGuid)
                 return false;
 
-            if (source is { } prior && !prior.Matches(ac->ActionLayerData.Id.Value,
-                ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer], mainhand.Raw)) return false;
+            ActionComponent.BeforeActionExecutedDelegate? prepare = null;
+            if (source is { } prior)
+            {
+                if (!prior.CanPrepare(guid) || !prior.Matches(ac->ActionLayerData.Id.Value,
+                    ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer], mainhand.Raw)) return false;
+                prepare = JadeChargeSetup.Prepare(f, hero, mainhand, prior, guid, next);
+                // The native getters and delegate binding can run game code. Revalidate
+                // after they return, before aborting the action and consuming its cost.
+                var equipped = EquipmentAPI.GetEquippedMainhand(f, hero);
+                if (!prior.Matches(ac->ActionLayerData.Id.Value,
+                    ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer], equipped.Raw)) return false;
+            }
 
-            result = ac->Execute(f, next, null, false, FP._0, ActionComponent.ActionLayer, false, true, default);
-            if (ac->ActionLayerData.Id.Value != guid) return false;
-            if (source.HasValue && (!JadeBranchOrigin.Started(guid, result, ac->ActionLayerData.Id.Value,
-                ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer]) ||
-                EquipmentAPI.GetEquippedMainhand(f, hero).Raw != mainhand.Raw)) return false;
-            // Execute clears the previous ActionRuntime, including its weapon. These
-            // branches bypass the controller's setup callback. Bind the actual staff
-            // before the first collision sample, never a template or an offhand.
-            next.SetWeapon(f, hero, mainhand);
+            // Execute exactly once. A missing callback falls back to the previous post-execute bind.
+            result = ac->Execute(f, next, prepare, false, FP._0, ActionComponent.ActionLayer, false, true, default);
+            if (!source.HasValue)
+            {
+                if (ac->ActionLayerData.Id.Value != guid) return false;
+                next.SetWeapon(f, hero, mainhand);
+                return true;
+            }
+
+            if (EquipmentAPI.GetEquippedMainhand(f, hero).Raw != mainhand.Raw ||
+                !JadeBranchOrigin.Started(guid, result, ac->ActionLayerData.Id.Value,
+                    ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer])) return false;
+            bool ready = ac->ActionCtx.Weapon.Raw == mainhand.Raw;
+            bool charged = ac->ActionCtx.IsChargeAttack.Value != 0;
+            if (!ready)
+            {
+                next.SetWeapon(f, hero, mainhand);
+                if (ac->ActionCtx.Weapon.Raw != mainhand.Raw ||
+                    !JadeBranchOrigin.Started(guid, result, ac->ActionLayerData.Id.Value,
+                        ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer])) return false;
+            }
+            if (!charged && JadeChargeGrip.IsRelease(guid))
+                ac->ActionCtx.IsChargeAttack = new QBoolean { Value = 1 };
+            JadeChargeSetup.Report(guid, result, prepare != null, ready, charged);
             return true;
         }
 
