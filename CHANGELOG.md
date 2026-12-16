@@ -1,5 +1,14 @@
 # Version history
 
+## NRFW Jade Staff 0.1.2 — 2026-12-16 (excavation line)
+
+- **T-207** ([PR #389](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/389), merge `db1b8e0`, pending live playtest [#383](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/383)): Fixed Stage 3 (`B2124_Kicks`: 2nd low sweep + RightFoot + LeftFoot) completely failing to hit enemies via four linked root-cause repairs across `NRFWJadeStaff.dll`:
+  - **Keep-in-pocket mid-combo kickback**: Tightened normal combo kickback prior to `LeftFoot` (`B2` `0.35 / 0.42 / 0.55`, `B2124_Spin` `0.38 / 0.42` with `CrushLight`, `B2124_Kicks` `0.35 / 0.35 / 1.45` preserving the `LeftFoot` knockdown finisher) across `JadeStaffPolicy`, `JadeHeavyAndParryMoves`, and `JadeLiveTuning`.
+  - **Close-range follow-through (`OptDist` & lunge)**: Aligned `B2124_Kicks` Movement defaults with vanilla `Gauntlet` / `Unarmed` (`OptimalDistanceToTarget = 0.30m`, `RootMotionScale = 1.35`, `RotateToTargetAngularVelocity = 1080°/s`, `DefaultExtraForwardMeters = 0.55m`).
+  - **Anti-tunneling low-sweep cadence & mid-kick steering re-lock**: Moderated `Kicks` cadence (`1.45 / 1.30 / 1.35 / 1.25 / tail 1.35` in `JadeStudioCombo` & `JadeStaffPolicy`) to increase low-sweep discrete overlap ticks and added `0.95x` `Curve 3` steering re-lock seams (`F24..29` and `F40..43`) while keeping hit windows locked (`<= 0.22x`).
+  - **Vanilla QDB `gauntletsColliderData.leftLeg` Sphere parity & wider sweep box**: Upgraded `FootColliderIdGuid` (`slots[1]` in `EnsureStaffColliderData`) from narrow `Box(0.105, 0.191, 0.116)` to centered `WeaponColliderType.Sphere(R = 0.45m)`, widened primary staff sweep XZ extents (`0.18m -> 0.26m`), and audited `WeaponColliderData+WeaponColliderType.Sphere == 1` in `JadeStaffHookAudit`.
+  - **Verified**: Independent code review (0 High / 0 Medium) + full 22-plugin Layer 2 `verify-excavation.ps1` with `NRFW_TEST_JADE_STUDIO254=1` (`ELAPSED 27s, exit 0`, `JadeStaffTests: passed=1647 failed=0` incl. 60Hz 3D overlap regression across `0.95–1.55m` × `±0.20m` × `1.00x/1.10x`, `JadeStaffHookAudit: passed=127 failures=0`, `ExcavationIcfAudit: plugins=22 passed=26 failures=0`, privacy scan 0 hits).
+
 ## Excavation action handbook expansion — 2026-12-16 (excavation line)
 
 - **T-205** ([PR #381](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/381), merge `4724ffc`) added [projectiles, orbit steering & terrain clearance](docs/actions/projectiles.md), expanded [the player action handbook](docs/actions/README.md) and [move cases](docs/actions/cases.md) with multi-bone soft-physics / bowgun / projectile references and links to `main`'s cross-line technical KB, and aligned [EXCAVATION-BRANCH.md](docs/EXCAVATION-BRANCH.md) with `NRFW Jade Staff 0.1.1`, `T-135` reachability notes, and CI test counts. Plugin versions are unchanged.
