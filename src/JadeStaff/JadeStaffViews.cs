@@ -36,9 +36,8 @@ namespace NRFWJadeStaff
         private static bool _weaponViewFailed;
         private static bool _weaponArmamentMapped;
 
-        private static ProjectileDataAsset? _projectileWrapper;
-        private static ViewOwnership? _projectileRows;
-        private static bool _projectileViewFailed;
+        private static readonly Dictionary<long, (ProjectileDataAsset Wrapper, ViewOwnership Rows)> ProjectileWrappers = new();
+        private static readonly HashSet<long> ProjectileViewFailures = new();
 
         private static readonly Dictionary<long, RuneWrapperRecord> RuneWrappers = new();
         private static readonly HashSet<long> RuneWrapperFailures = new();
@@ -218,8 +217,11 @@ namespace NRFWJadeStaff
                 TryRegisterActionViews(ctx, regStorage);
                 TryRegisterRuneViews(ctx, regStorage);
 
-                if (_projectileWrapper == null && !_projectileViewFailed)
-                    TryRegisterProjectileView(ctx, regStorage);
+                if (JadeStaffRegistry.RegisteredProjectiles is { } projectiles &&
+                    ProjectileWrappers.Count + ProjectileViewFailures.Count < projectiles.Count)
+                    foreach (var item in projectiles)
+                        if (!ProjectileWrappers.ContainsKey(item.Key) && !ProjectileViewFailures.Contains(item.Key))
+                            TryRegisterProjectileView(ctx, regStorage, item.Key, item.Value);
 
                 EnsureItemSortOrder();
 
@@ -228,7 +230,7 @@ namespace NRFWJadeStaff
                 {
                     JadeStaffRegistry.WeaponViewReady = true;
                     JadeStaffMod.Write("JadeStaff views READY (weapon=true armament=true actions=" + ActionWrappers.Count +
-                        "/" + JadeStaffRegistry.RegisteredActionCount + " runes=" + RuneWrappers.Count + "/3 projectile=" + (_projectileWrapper != null) + ")");
+                        "/" + JadeStaffRegistry.RegisteredActionCount + " runes=" + RuneWrappers.Count + "/3 projectiles=" + ProjectileWrappers.Count + "/2)");
                 }
             }
             catch (Exception e)
@@ -337,11 +339,10 @@ namespace NRFWJadeStaff
                 });
             }
 
-            if (_projectileRows != null || _projectileWrapper != null)
+            foreach (var rec in ProjectileWrappers.Values)
             {
-                var rows = _projectileRows ?? new ViewOwnership();
-                var wrapper = _projectileWrapper;
-                Releases.Retire(rows, () =>
+                var wrapper = rec.Wrapper;
+                Releases.Retire(rec.Rows, () =>
                 {
                     if (wrapper != null) UnityObject.Destroy(wrapper);
                 });
@@ -367,9 +368,8 @@ namespace NRFWJadeStaff
             RuneWrappers.Clear();
             RuneWrapperFailures.Clear();
 
-            _projectileWrapper = null;
-            _projectileRows = null;
-            _projectileViewFailed = false;
+            ProjectileWrappers.Clear();
+            ProjectileViewFailures.Clear();
 
             ActionWrappers.Clear();
             ActionWrapperFailures.Clear();
@@ -765,11 +765,9 @@ namespace NRFWJadeStaff
             }
         }
 
-        private static void TryRegisterProjectileView(RuntimeAssetResolutionContext ctx, IntPtr expectedStorage)
+        private static void TryRegisterProjectileView(RuntimeAssetResolutionContext ctx, IntPtr expectedStorage,
+            long projectileGuid, ProjectileData projData)
         {
-            var projData = JadeStaffRegistry.RegisteredProjectile;
-            if (projData == null) return;
-
             long templateGuidRaw = JadeStaffRegistry.ProjectileTemplateGuid != 0
                 ? JadeStaffRegistry.ProjectileTemplateGuid
                 : JadeStaffPolicy.ThrowAxeProjectileTemplateGuid;
@@ -791,14 +789,15 @@ namespace NRFWJadeStaff
                 if (templateWrapper == null || templateWrapper.AssetGuid.Value != templateGuidRaw)
                     throw new InvalidOperationException("projectile template wrapper type/GUID mismatch");
 
-                var projGuid = MakeGuid(JadeStaffPolicy.RazorRangProjectileGuid);
+                var projGuid = MakeGuid(projectileGuid);
                 if (!Releases.CanInsert(ctx, projGuid)) return;
 
                 cloned = UnityObject.Instantiate(templateWrapper);
                 if (cloned == null) throw new InvalidOperationException("ProjectileDataAsset Instantiate failed");
                 cloned.AssetGuid = projGuid;
                 cloned.hideFlags = HideFlags.DontSave;
-                cloned.name = "NRFW_JadeRazorRangProjectile";
+                cloned.name = projectileGuid == JadeStaffPolicy.RazorRangSecondProjectileGuid
+                    ? "NRFW_JadeRazorRangSecondProjectile" : "NRFW_JadeRazorRangProjectile";
 
                 if (JadeStaffRegistry.SessionStorage != expectedStorage ||
                     Il2CppMoon.Forsaken.Core.AssetCtx?.Pointer != ctx.Pointer)
@@ -810,13 +809,12 @@ namespace NRFWJadeStaff
                 ResolverViews.Insert(rows, ctx, projGuid, projData, cloned);
                 VerifyWrapperReadback(ctx, projGuid, cloned, projData, "projectile");
 
-                _projectileWrapper = cloned;
-                _projectileRows = rows;
-                JadeStaffMod.Write("projectile VIEW READY");
+                ProjectileWrappers.Add(projectileGuid, (cloned, rows));
+                JadeStaffMod.Write("projectile VIEW READY guid=0x" + projectileGuid.ToString("X16"));
             }
             catch (Exception e)
             {
-                _projectileViewFailed = true;
+                ProjectileViewFailures.Add(projectileGuid);
                 JadeStaffMod.Write("WARN projectile VIEW failed: " + e.GetType().Name + ": " + e.Message);
                 Releases.Retire(rows, () =>
                 {

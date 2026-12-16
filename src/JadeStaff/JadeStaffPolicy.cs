@@ -191,7 +191,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.22";
+        internal const string Version = "0.1.0-t197.1";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -237,6 +237,7 @@ namespace NRFWJadeStaff
         internal const long RazorRangProjectileGuid = unchecked((long)((GuidSubspaceBase + 0x0023UL) | 0xC000000000000000UL));
         internal const long ActionRuneSpinningBoGuid = unchecked((long)((GuidSubspaceBase + 0x0024UL) | 0xC000000000000000UL));
         internal const long ActionRuneStaffSlamGuid = unchecked((long)((GuidSubspaceBase + 0x0025UL) | 0xC000000000000000UL));
+        internal const long RazorRangSecondProjectileGuid = unchecked((long)((GuidSubspaceBase + 0x0026UL) | 0xC000000000000000UL));
 
         internal const long RazorRangRuneItemGuid = unchecked((long)((GuidSubspaceBase + 0x0031UL) | 0xC000000000000000UL));
         internal const long RazorRangRuneItemDataGuid = unchecked((long)((GuidSubspaceBase + 0x0032UL) | 0x8000000000000000UL));
@@ -299,6 +300,7 @@ namespace NRFWJadeStaff
             ActionRazorRang1Guid,
             ActionRazorRang2Guid,
             RazorRangProjectileGuid,
+            RazorRangSecondProjectileGuid,
             ActionRuneSpinningBoGuid,
             ActionRuneStaffSlamGuid,
             RazorRangRuneItemGuid,
@@ -522,6 +524,7 @@ namespace NRFWJadeStaff
         internal const int ProjectileDamageIdOffset = 0x0C;
         internal const int ProjectileStateOffset = 0x14;
         internal const int ProjectileDataOffset = 0x20;
+        internal const int ProjectileDisableHomingOffset = 0x18;
         internal const int ProjectileFiringWeaponOffset = 0x28;
         internal const int ProjectileInstigatorOffset = 0x30;
         internal const int ProjectileStateTimeOffset = 0x60;
@@ -990,6 +993,9 @@ namespace NRFWJadeStaff
                 new JadeHitWindowSpec(18, 27, 1, -0.30, 24.0, 1.75, true,  DamageVisualCrushHeavy),
             });
 
+        internal const string RazorRangDescriptionZh = "掷出三刃翡翠飞镖绕身一周，随后沿地势飞出，稍向前方敌人偏转并穿透。按住额外消耗专注，连投第二镖，沿弧线追向目标。敌人仍可闪避。";
+        internal const string RazorRangDescriptionEn = "Throw a piercing glaive that circles you once, follows the terrain and veers slightly toward enemies. Hold to spend more Focus and send a second glaive curving after a target. Both can be dodged.";
+
         internal static readonly JadeRuneDescriptor[] AllRuneDescriptors =
         {
             new(
@@ -1001,8 +1007,8 @@ namespace NRFWJadeStaff
                 IconVfxKey: IconKeyRazorRang,
                 NameZh: "翡翠回旋刃",
                 NameEn: "Razor-Rang",
-                DescZh: "掷出绕身旋转一圈后直线穿透飞出的三刃翡翠飞镖。按住按键可在第一发后自动消耗第二次专注连扔第二发。",
-                DescEn: "Hurl a spinning Edenian glaive that orbits once around you before piercing forward. Hold the input to spend Focus again and chain a second throw.",
+                DescZh: RazorRangDescriptionZh,
+                DescEn: RazorRangDescriptionEn,
                 DefaultFocusCost: DefaultFocusCost),
             new(
                 SlotIndex: 1,
@@ -1534,7 +1540,15 @@ namespace NRFWJadeStaff
 
         internal static bool IsJadeStaffWeaponGuid(long guid) => guid == WeaponItemGuid;
 
-        internal static bool IsJadeRazorRangProjectileGuid(long guid) => guid == RazorRangProjectileGuid;
+        internal static bool IsJadeRazorRangProjectileGuid(long guid) =>
+            guid is RazorRangProjectileGuid or RazorRangSecondProjectileGuid;
+
+        internal static long ProjectileForThrow(long actionGuid) => actionGuid switch
+        {
+            ActionRazorRang1Guid => RazorRangProjectileGuid,
+            ActionRazorRang2Guid => RazorRangSecondProjectileGuid,
+            _ => throw new ArgumentOutOfRangeException(nameof(actionGuid))
+        };
 
         internal static bool IsJadeRazorRangActionGuid(long guid) =>
             guid == ActionRazorRang1Guid || guid == ActionRazorRang2Guid;

@@ -304,12 +304,13 @@ namespace NRFWJadeStaff
             try
             {
                 if (__0 == null || __2 == null ||
-                    __2.OverrideProjectile.Id.Value != JadeStaffPolicy.RazorRangProjectileGuid)
+                    !JadeStaffPolicy.IsJadeRazorRangProjectileGuid(__2.OverrideProjectile.Id.Value))
                     return;
 
                 var session = JadeStaffRegistry.SessionFor(__0);
-                if (session != null && session.ProjectileSimReady && session.Projectile != null &&
-                    __result != null && __result.Pointer == session.Projectile.Pointer)
+                if (session != null && session.ProjectileSimReady &&
+                    session.Projectiles.TryGetValue(__2.OverrideProjectile.Id.Value, out var registered) &&
+                    __result != null && __result.Pointer == registered.Pointer)
                     return;
 
                 var fallback = JadeStaffMod.ResolveAsset<ProjectileData>(__0, JadeStaffPolicy.ThrowAxeProjectileTemplateGuid);
@@ -332,7 +333,7 @@ namespace NRFWJadeStaff
             try
             {
                 if (__instance == null || __0 == null || !__1.IsValid ||
-                    __instance.Guid.Value != JadeStaffPolicy.RazorRangProjectileGuid)
+                    !JadeStaffPolicy.IsJadeRazorRangProjectileGuid(__instance.Guid.Value))
                     return true;
 
                 if (_flightDisabled || Quarantine.ContainsKey(__1.Raw))
@@ -562,7 +563,7 @@ namespace NRFWJadeStaff
             try
             {
                 if (!__result || __instance == null || __0 == null || !__1.IsValid ||
-                    __instance.Guid.Value != JadeStaffPolicy.RazorRangProjectileGuid)
+                    !JadeStaffPolicy.IsJadeRazorRangProjectileGuid(__instance.Guid.Value))
                     return;
 
                 // Never let walls or slopes destroy the glaive during its close-body orbit phase.

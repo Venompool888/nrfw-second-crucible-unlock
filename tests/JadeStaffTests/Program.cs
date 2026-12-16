@@ -243,8 +243,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 
     // GUID uniqueness & disjointness from all external plugins (full Golden Unique 18-action / 3-rune moveset)
     var allGuids = JadeStaffPolicy.AllCustomDynamicGuids;
-    Assert(allGuids.Length == 31, "31 custom dynamic GUIDs declared");
-    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 31 custom GUIDs are unique");
+    Assert(allGuids.Length == 32, "32 custom dynamic GUIDs including a dedicated follow-up projectile");
+    Assert(allGuids.Distinct().Count() == allGuids.Length, "all 32 custom GUIDs are unique");
     Assert(JadeStaffPolicy.AllCustomActionGuids.Length == 18, "18 custom actions declared");
     Assert(JadeStaffPolicy.AllCustomRuneItemGuids.Length == 3, "3 exclusive static runes declared");
     Assert(JadeStaffPolicy.AllRuneDescriptors.Length == 3, "3 rune descriptors declared");
@@ -284,6 +284,13 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(!JadeStaffPolicy.TryGetClipIdForActionGuid(12345L, out _), "unknown action returns false");
     Assert(JadeStaffPolicy.IsJadeStaffWeaponGuid(JadeStaffPolicy.WeaponItemGuid), "weapon GUID query");
     Assert(JadeStaffPolicy.IsJadeRazorRangProjectileGuid(JadeStaffPolicy.RazorRangProjectileGuid), "projectile GUID query");
+    Assert(JadeStaffPolicy.ProjectileForThrow(JadeStaffPolicy.ActionRazorRang1Guid) == JadeStaffPolicy.RazorRangProjectileGuid &&
+           JadeStaffPolicy.ProjectileForThrow(JadeStaffPolicy.ActionRazorRang2Guid) == JadeStaffPolicy.RazorRangSecondProjectileGuid &&
+           JadeStaffPolicy.IsJadeRazorRangProjectileGuid(JadeStaffPolicy.RazorRangSecondProjectileGuid) &&
+           !JadeStaffPolicy.IsJadeRazorRangProjectileGuid(JadeStaffPolicy.ThrowAxeProjectileTemplateGuid),
+        "overlapping throws keep their own projectile identity and leave the template alone");
+    AssertThrows<ArgumentOutOfRangeException>(() => JadeStaffPolicy.ProjectileForThrow(JadeStaffPolicy.ActionJadeB2Guid),
+        "non-throw cannot be mapped to the assisted projectile");
     Assert(JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRazorRang1Guid) &&
            JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRazorRang2Guid) &&
            !JadeStaffPolicy.IsJadeRazorRangActionGuid(JadeStaffPolicy.ActionRuneSpinningBoGuid), "razorRang action GUID query");
