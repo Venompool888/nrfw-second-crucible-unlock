@@ -478,6 +478,46 @@ internal static class LiveTuningTests
             {
                 try { if (Directory.Exists(ioDir)) Directory.Delete(ioDir, recursive: true); } catch { }
             }
+
+            // Fail-closed Studio 254F hot-reload guard when session lacks B1 or B2124_Kicks registration
+            static JadeMotionClip MakeStubClip(string clipId) =>
+                new()
+                {
+                    ClipId = clipId,
+                    FrameRate = 60f,
+                    FrameCount = 11,
+                };
+            var studioClips = new[]
+            {
+                MakeStubClip(JadeStaffPolicy.ClipJadeB1),
+                MakeStubClip(JadeStaffPolicy.ClipJadeB2),
+                MakeStubClip(JadeStaffPolicy.ClipJadeB2124),
+                MakeStubClip(JadeStaffPolicy.ClipJadeB2124Kicks),
+            };
+            var threeStageActions = new HashSet<long>
+            {
+                JadeStaffPolicy.ActionJadeB1Guid,
+                JadeStaffPolicy.ActionJadeB2Guid,
+                JadeStaffPolicy.ActionJadeB2124Guid,
+            };
+            check(!JadeLiveTuning.CanApplyStudioReloadClips(threeStageActions.Contains, studioClips, out string? kicksErr) &&
+                  kicksErr != null && kicksErr.Contains(JadeStaffPolicy.ClipJadeB2124Kicks, StringComparison.Ordinal),
+                "Studio reload rejects 4-stage hot-reload when Kicks action was not registered at startup");
+
+            var twoStageActions = new HashSet<long>
+            {
+                JadeStaffPolicy.ActionJadeB2Guid,
+                JadeStaffPolicy.ActionJadeB2124Guid,
+                JadeStaffPolicy.ActionJadeB2124KicksGuid,
+            };
+            check(!JadeLiveTuning.CanApplyStudioReloadClips(twoStageActions.Contains, studioClips, out string? b1Err) &&
+                  b1Err != null && b1Err.Contains(JadeStaffPolicy.ClipJadeB1, StringComparison.Ordinal),
+                "Studio reload rejects 4-stage hot-reload when B1 action was not registered at startup");
+
+            var fourStageActions = new HashSet<long>(threeStageActions) { JadeStaffPolicy.ActionJadeB2124KicksGuid };
+            check(JadeLiveTuning.CanApplyStudioReloadClips(fourStageActions.Contains, studioClips, out string? okErr) &&
+                  okErr == null,
+                "Studio reload allows 4-stage hot-reload when all four normal combo actions are registered");
         }
     }
 }
