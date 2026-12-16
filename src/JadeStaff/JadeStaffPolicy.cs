@@ -604,7 +604,7 @@ namespace NRFWJadeStaff
             InterruptActionFrame: 30, InterruptMoveFrame: 34, InterruptAllFrame: 40,
             ProjectileSpawnFrame: -1, HoldBranchFrame: -1,
             StaminaCost: 12, FocusCost: 0, FallbackRootDeltaZ: 0.54, FallbackRootPeakY: 0,
-            HitWindows: new[] { new JadeHitWindowSpec(14, 20, 0, -0.12, 15, 0.35, false, DamageVisualCrushLight) },
+            HitWindows: new[] { new JadeHitWindowSpec(14, 20, 0, -0.12, 15, 0.60, false, DamageVisualCrushLight) },
             EarlyDodgeCancelFrame: 21);
 
         internal static bool SupportsChargeHold(long action) => action == ActionJadeB1Guid || action == ActionJadeB2Guid;
@@ -624,26 +624,47 @@ namespace NRFWJadeStaff
             ActionJadeB2Guid => 0.40,
             ActionJadeB2124Guid => 0.45,
             ActionJadeB2124KicksGuid => 0.15,
+            ActionQuickstepStrikeGuid => 1.10,
+            ActionRollTripGuid => 0.55,
             _ => 0.0,
         };
 
-        // Scimitar (0.70m) & Halberd (0.50m) parity: DisableOptimalDistance=false, UseLinearRootMotionStretch=false,
-        // OptimalDistanceToTarget=0.65-0.70m (prevents early 2.25m braking), crisp 0.10s crossfade and tracking.
+        // Bible-aligned Movement defaults: high startup snap turn paired with Curve 3 lock-off during hits,
+        // official OptDist tiers (0.50m mobility, 0.60-0.70m normal combo, 1.00m plunge), and zero linear stretch.
         internal static bool TryGetDefaultMovementSpec(long actionGuid, out JadeDefaultMovementSpec spec)
         {
             switch (actionGuid)
             {
                 case ActionJadeB1Guid:
-                    spec = new(1.45, 0.10, false, 0.70, false, 720.0, 300.0);
+                    spec = new(1.45, 0.10, false, 0.70, false, 960.0, 300.0);
                     return true;
                 case ActionJadeB2Guid:
-                    spec = new(1.40, 0.10, false, 0.70, false, 660.0, 300.0);
+                    spec = new(1.40, 0.10, false, 0.65, false, 1080.0, 300.0);
                     return true;
                 case ActionJadeB2124Guid:
-                    spec = new(1.35, 0.10, false, 0.70, false, 660.0, 300.0);
+                    spec = new(1.35, 0.10, false, 0.65, false, 900.0, 270.0);
                     return true;
                 case ActionJadeB2124KicksGuid:
-                    spec = new(1.30, 0.10, false, 0.65, false, 660.0, 300.0);
+                    spec = new(1.30, 0.10, false, 0.60, false, 900.0, 270.0);
+                    return true;
+                case ActionRollTripGuid:
+                    spec = new(1.30, 0.10, false, 0.50, false, 720.0, 270.0);
+                    return true;
+                case ActionQuickstepStrikeGuid:
+                    spec = new(1.55, 0.08, false, 0.50, false, 900.0, 270.0);
+                    return true;
+                case ActionRunShadowKickGuid:
+                    spec = new(1.35, 0.08, false, 0.50, false, 720.0, 240.0);
+                    return true;
+                case ActionChargeD2Guid:
+                case ActionChargeEarlyGuid:
+                    spec = new(1.15, 0.10, false, 0.70, false, 900.0, 240.0);
+                    return true;
+                case ActionRiposteGuid:
+                    spec = new(1.10, 0.08, false, 0.60, false, 900.0, 240.0);
+                    return true;
+                case ActionPlungeSlamGuid:
+                    spec = new(1.00, 0.10, false, 1.00, false, 360.0, 180.0);
                     return true;
                 default:
                     spec = default;
@@ -697,9 +718,9 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.0,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(12, 16, 0, -0.42, 10.0, 0.32, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(18, 26, 1, -0.40, 13.0, 0.35, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(30, 39, 2, -0.10, 22.0, 0.45, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(12, 16, 0, -0.42, 10.0, 0.40, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(18, 26, 1, -0.40, 13.0, 0.50, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(30, 39, 2, -0.10, 22.0, 0.85, false, DamageVisualCrushHeavy),
             },
             EarlyDodgeCancelFrame: 27);
 
@@ -723,9 +744,9 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 1.01,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(30, 36, 0, -0.45, 14.0, 0.35, false, DamageVisualCrushLight),
-                new JadeHitWindowSpec(46, 53, 1, -0.38, 18.0, 0.38, false, DamageVisualCrushHeavy),
-                new JadeHitWindowSpec(64, 70, 2, -0.32, 20.0, 0.42, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(30, 36, 0, -0.45, 14.0, 0.55, false, DamageVisualCrushLight),
+                new JadeHitWindowSpec(46, 53, 1, -0.38, 18.0, 0.95, false, DamageVisualCrushHeavy),
+                new JadeHitWindowSpec(64, 70, 2, -0.32, 20.0, 0.55, false, DamageVisualCrushLight),
                 new JadeHitWindowSpec(81, 86, 3,  0.15, 38.0, 1.45, true,  DamageVisualCrushHeavy),
             },
             EarlyDodgeCancelFrame: 71);
@@ -751,8 +772,8 @@ namespace NRFWJadeStaff
             FallbackRootPeakY: 0.95,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(9,  23, 0, -0.32, 20.0, 0.42, false, DamageVisualCrushHeavy, JadeHitPart.Staff),
-                new JadeHitWindowSpec(30, 39, 1, -0.55, 20.0, 0.40, false, DamageVisualCrushLight, JadeHitPart.RightFoot),
+                new JadeHitWindowSpec(9,  23, 0, -0.32, 20.0, 0.55, false, DamageVisualCrushHeavy, JadeHitPart.Staff),
+                new JadeHitWindowSpec(30, 39, 1, -0.55, 20.0, 0.50, false, DamageVisualCrushLight, JadeHitPart.RightFoot),
                 new JadeHitWindowSpec(44, 56, 2, -0.30, 38.0, 1.45, true,  DamageVisualCrushHeavy, JadeHitPart.LeftFoot),
             },
             EarlyDodgeCancelFrame: 57);
@@ -805,10 +826,10 @@ namespace NRFWJadeStaff
             ActiveFrames: 15,
             RecoveryFrames: 48,
             QueueStartFrame: 28,
-            NextAttackStartFrame: 34,
-            InterruptActionFrame: 34,
-            InterruptMoveFrame: 40,
-            InterruptAllFrame: 46,
+            NextAttackStartFrame: 32,
+            InterruptActionFrame: 38,
+            InterruptMoveFrame: 46,
+            InterruptAllFrame: 52,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 20,
@@ -828,10 +849,10 @@ namespace NRFWJadeStaff
             ActiveFrames: 17,
             RecoveryFrames: 40,
             QueueStartFrame: 28,
-            NextAttackStartFrame: 34,
-            InterruptActionFrame: 34,
-            InterruptMoveFrame: 40,
-            InterruptAllFrame: 46,
+            NextAttackStartFrame: 32,
+            InterruptActionFrame: 38,
+            InterruptMoveFrame: 46,
+            InterruptAllFrame: 52,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 16,
@@ -853,9 +874,9 @@ namespace NRFWJadeStaff
             RecoveryFrames: 42,
             QueueStartFrame: 16,
             NextAttackStartFrame: 22,
-            InterruptActionFrame: 22,
-            InterruptMoveFrame: 27,
-            InterruptAllFrame: 33,
+            InterruptActionFrame: 28,
+            InterruptMoveFrame: 36,
+            InterruptAllFrame: 42,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 14,
@@ -881,8 +902,8 @@ namespace NRFWJadeStaff
             ActiveFrames: 5,
             RecoveryFrames: 28,
             QueueStartFrame: 18,
-            NextAttackStartFrame: 25,
-            InterruptActionFrame: 25,
+            NextAttackStartFrame: 21,
+            InterruptActionFrame: 27,
             InterruptMoveFrame: 40,
             InterruptAllFrame: 40,
             ProjectileSpawnFrame: -1,
@@ -903,7 +924,7 @@ namespace NRFWJadeStaff
         };
 
         internal static readonly JadeActionTimingSpec RiposteSpec = new(
-            ClipRiposte, ActionRiposteGuid, 54, 8, 6, 40, 16, 21, 21, 25, 30,
+            ClipRiposte, ActionRiposteGuid, 54, 8, 6, 40, 16, 20, 26, 32, 38,
             -1, -1, 0, 0, 0.40, 0, new[] { new JadeHitWindowSpec(8, 14, 0, 0.30, 28, 1.1, false, DamageVisualCrushHeavy) });
 
         internal static readonly JadeActionTimingSpec DefaultPlungeSlamSpec = new(
@@ -914,10 +935,10 @@ namespace NRFWJadeStaff
             ActiveFrames: 10,
             RecoveryFrames: 51,
             QueueStartFrame: 30,
-            NextAttackStartFrame: 39,
-            InterruptActionFrame: 39,
-            InterruptMoveFrame: 45,
-            InterruptAllFrame: 52,
+            NextAttackStartFrame: 34,
+            InterruptActionFrame: 42,
+            InterruptMoveFrame: 50,
+            InterruptAllFrame: 56,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
             StaminaCost: 24,
@@ -934,11 +955,11 @@ namespace NRFWJadeStaff
             ActionGuid: ActionParryGuid,
             TotalFrames: 84,
             StartupFrames: 6,
-            ActiveFrames: 22,
-            RecoveryFrames: 56,
-            QueueStartFrame: 30,
-            NextAttackStartFrame: 35,
-            InterruptActionFrame: 35,
+            ActiveFrames: 12,
+            RecoveryFrames: 66,
+            QueueStartFrame: 22,
+            NextAttackStartFrame: 28,
+            InterruptActionFrame: 34,
             InterruptMoveFrame: 42,
             InterruptAllFrame: 50,
             ProjectileSpawnFrame: -1,
@@ -1258,8 +1279,7 @@ namespace NRFWJadeStaff
                 {
                     new JadeSteeringWindowSpec(0, 5, 1.15),
                     new JadeSteeringWindowSpec(6, 9, 0.35),
-                },
-                SturdyWindow: new JadeSturdyWindowSpec(7, 12, 25.0)),
+                }),
             ActionRunFlowerGuid => new(
                 1.0, 1.15, 3, IsChargedAttack: false, ActionArchetypeCombo,
                 SteeringWindows: new[]
@@ -1281,8 +1301,7 @@ namespace NRFWJadeStaff
                 {
                     new JadeSteeringWindowSpec(0, 7, 1.05),
                     new JadeSteeringWindowSpec(8, 12, 0.35),
-                },
-                SturdyWindow: new JadeSturdyWindowSpec(10, 18, 10.0)),
+                }),
             ActionRollTripGuid => new(
                 1.34, 1.15, 2, IsChargedAttack: false, ActionArchetypeKnockdown,
                 TimeScaleRegions: new[]
@@ -1317,9 +1336,9 @@ namespace NRFWJadeStaff
                 TimeScaleRegions: new[]
                 {
                     new JadeTimeScaleRegionSpec(0, 5, 1.25, FPEasingOutQuad, 2, FPEasingOutQuad, 2),
-                    new JadeTimeScaleRegionSpec(6, 28, 1.00, FPEasingLinear, 0, FPEasingLinear, 0),
-                    new JadeTimeScaleRegionSpec(29, 45, 1.18, FPEasingInOutSine, 4, FPEasingInOutSine, 4),
-                    new JadeTimeScaleRegionSpec(46, 84, 1.38, FPEasingOutQuad, 6, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(6, 18, 1.00, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(19, 40, 1.18, FPEasingInOutSine, 4, FPEasingInOutSine, 4),
+                    new JadeTimeScaleRegionSpec(41, 84, 1.38, FPEasingOutQuad, 6, FPEasingLinear, 0),
                 },
                 SteeringWindows: new[]
                 {
@@ -1371,8 +1390,7 @@ namespace NRFWJadeStaff
                 {
                     new JadeSteeringWindowSpec(0, 8, 0.45),
                     new JadeSteeringWindowSpec(9, 12, 0.20),
-                },
-                SturdyWindow: new JadeSturdyWindowSpec(13, 22, 25.0)),
+                }),
             ActionRazorRang1Guid => new(
                 1.18, 1.00, 2, IsChargedAttack: false, ActionArchetypeRanged,
                 UseWeaponCollider: false,
@@ -1437,7 +1455,7 @@ namespace NRFWJadeStaff
                                             r.EndFrame <= ChargeHoldBranchFrame;
                     bool isLockedOrbitWindow = (spec.ActionGuid == ActionRazorRang1Guid && r.StartFrame == 19 && r.EndFrame == 40) ||
                                                (spec.ActionGuid == ActionRazorRang2Guid && r.StartFrame == 30 && r.EndFrame == 51);
-                    bool isLockedParryWindow = spec.ActionGuid == ActionParryGuid && r.StartFrame == 6 && r.EndFrame == 28;
+                    bool isLockedParryWindow = spec.ActionGuid == ActionParryGuid && r.StartFrame == 6 && r.EndFrame == 18;
 
                     double minScale = isChargeWindup ? ChargeWindupMinTimeScale : MinCombatSpeedScale;
                     double maxScale = isChargeWindup ? ChargeWindupMaxTimeScale : MaxCombatSpeedScale;

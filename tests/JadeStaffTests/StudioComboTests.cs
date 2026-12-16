@@ -82,8 +82,8 @@ internal static class StudioComboTests
         check(specs[2].NextAttackStartFrame == 66 && specs[2].TotalFrames == 94 && specs[3].Studio!.Start == 167,
             "Studio Spin ends at F167 (local 66) with 28F grounded recovery tail (TotalFrames=94)");
         check(specs[3].NextAttackStartFrame == 57 && specs[3].TotalFrames == 87 &&
-            specs[3].InterruptActionFrame == 58 && specs[3].EarlyDodgeCancelFrame == 57,
-            "Studio Kicks still loops or dodges at F224 and accepts other actions at local F58");
+            specs[3].InterruptActionFrame == 63 && specs[3].EarlyDodgeCancelFrame == 61,
+            "Studio Kicks loops at F224 (local F57), delays Dodge cancel (+4F) to F61 and other actions (+6F) to F63");
         check(specs[3].InterruptMoveFrame == 87 && specs[3].InterruptAllFrame == 87,
             "Held movement must not end Kicks at F241 or via the catch-all at F245 before F254");
         check(specs[2].InterruptMoveFrame == 94 && specs[2].InterruptAllFrame == 94,
@@ -95,9 +95,9 @@ internal static class StudioComboTests
             "Studio 4-stage stamina costs are 12 / 14 / 8 / 10 (total 44)");
         check(specs.All(s => s.QueueStartFrame == 2),
             "Studio opens early AllowActionQueueing at F2 (~33ms) on all 4 stages (zero dead zone)");
-        check(specs[0].EarlyDodgeCancelFrame == 36 && specs[1].EarlyDodgeCancelFrame == 34 &&
-            specs[2].EarlyDodgeCancelFrame == 46 && specs[3].EarlyDodgeCancelFrame == 57,
-            "Studio opens early Dodge|QuickDodge cancel at F36 / F34 / F46 / F57");
+        check(specs[0].EarlyDodgeCancelFrame == 43 && specs[1].EarlyDodgeCancelFrame == 54 &&
+            specs[2].EarlyDodgeCancelFrame == 66 && specs[3].EarlyDodgeCancelFrame == 61,
+            "Studio shifts early Dodge|QuickDodge cancel past signature hits (43 / 54 / 66 / 61)");
 
         // Leg-only bindings keep the original fallback. A complete grip chain
         // must affect only the unqueued part of Spin, never the fourth action.
@@ -156,10 +156,13 @@ internal static class StudioComboTests
                 "Studio queue, strike, dodge-cancel and recovery order");
             check(s.HitWindows.Select(h => h.SubDamageId).SequenceEqual(Enumerable.Range(0, s.HitWindows.Length)), "Studio independent contacts");
 
-            // Continuous steering across all active frames (no dead valleys between 0 and NextAttackStartFrame)
+            // Snap-then-lock steering (Bible Rule 3): high startup snap (>=1.20), grounded lock-off during strikes (<=0.25)
             var steerKeys = JadeStaffPolicy.BuildMultiPeakSteeringKeys(s.Studio!.Steering, s.TotalFrames, s.StartupFrames);
-            check(steerKeys.Where(k => k.Frame <= s.NextAttackStartFrame).All(k => k.Value >= 0.80),
-                $"Studio stage {i} keeps continuous steering >= 0.80 across 0..NextAttackStartFrame");
+            var startupSteer = steerKeys.Where(k => k.Frame < s.StartupFrames).ToArray();
+            var strikeSteer = steerKeys.Where(k => s.HitWindows.Any(h => k.Frame == h.StartFrame || k.Frame == h.EndFrame)).ToArray();
+            check(startupSteer.Length >= 2 && startupSteer.All(k => k.Value >= 1.20) &&
+                  strikeSteer.Length >= 2 && strikeSteer.All(k => k.Value <= 0.25),
+                $"Studio stage {i} applies snap-then-lock steering (startup >=1.20, active strikes <=0.25)");
 
             if (i < 3)
             {
@@ -208,7 +211,7 @@ internal static class StudioComboTests
         check(edited.Length == 4 && edited.All(s => !s.Studio!.UseComboCadence),
             "Studio custom timing disables curated cadence across all four actions");
         check(edited[2].InterruptMoveFrame == 73 && edited[2].InterruptAllFrame == 79 &&
-            edited[3].InterruptMoveFrame == 74 && edited[3].InterruptAllFrame == 78,
+            edited[3].InterruptMoveFrame == 79 && edited[3].InterruptAllFrame == 83,
             "Custom timing retains the original movement and general cancel offsets");
         check(edited.All(s => JadePoseBlend.ComputeBlendOutSeconds(s, s.TotalFrames / 60f, 60) > 0),
             "Custom timing keeps its natural blend-out");

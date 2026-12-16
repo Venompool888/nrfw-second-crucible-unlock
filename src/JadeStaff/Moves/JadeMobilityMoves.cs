@@ -119,8 +119,7 @@ namespace NRFWJadeStaff
 
             JadeStaffMod.Write("mobility move registered: run_shadow_kick f" + spec.TotalFrames +
                                " hit=" + FormatHitRanges(spec) +
-                               " cancel=" + FormatCancels(spec) +
-                               " sturdy=f10-18(PA10)");
+                               " cancel=" + FormatCancels(spec));
         }
 
         private static void RebuildShadowKickColliders(ActionData action, JadeActionTimingSpec spec)
@@ -354,8 +353,7 @@ namespace NRFWJadeStaff
                                " hit=" + FormatHitRanges(spec) +
                                " cancel=" + FormatCancels(spec) +
                                " cascade=" + cascadeAttached +
-                               " cascadeDmg=" + cascadeDealsDamage +
-                               " sturdy=f13-22(PA25)");
+                               " cascadeDmg=" + cascadeDealsDamage);
         }
 
         private static bool TryAttachSeismicCrushCascade(

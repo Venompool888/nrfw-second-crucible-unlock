@@ -492,45 +492,58 @@ namespace NRFWJadeStaff
 
                 int first = windows[0].StartFrame, recovery = windows[^1].EndFrame + 1;
                 int next = a == 3 ? recovery : length;
-                int cancel = next + 1;
+                int cancel = a == 3 ? next + 6 : next + 1;
                 int queue = Math.Min(2, next - 1);
                 int earlyDodge = a switch
                 {
-                    0 => windows[0].EndFrame + 1,
-                    1 => windows[1].EndFrame + 1,
-                    2 => windows[0].EndFrame + 1,
-                    _ => windows[^1].EndFrame + 1,
+                    0 => Math.Min(next, windows[0].EndFrame + 8),
+                    1 => next,
+                    2 => next,
+                    _ => next + 4,
                 };
                 int staminaCost = a == 2 ? 8 : a == 3 ? 10 : basis.StaminaCost;
 
-                // Continuous steering windows across all active swings and both kicks (zero dead gaps).
-                JadeSteeringWindowSpec[] steering = a switch
+                // Snap-then-lock steering windows (Bible Rule 3): full snap lock during anticipation, lock off during strike, brief mid-swing re-acquire.
+                var steerList = new System.Collections.Generic.List<JadeSteeringWindowSpec>(6);
+                void AddSteer(int from, int to, double rate)
                 {
-                    0 => new[]
-                    {
-                        new JadeSteeringWindowSpec(0, Math.Max(1, first - 1), 1.25),
-                        new JadeSteeringWindowSpec(first, windows[^1].EndFrame, 0.85),
-                        new JadeSteeringWindowSpec(windows[^1].EndFrame + 1, next, 0.90),
-                    },
-                    1 => new[]
-                    {
-                        new JadeSteeringWindowSpec(0, Math.Max(1, first - 1), 1.25),
-                        new JadeSteeringWindowSpec(first, Math.Min(next - 1, windows[1].EndFrame + 2), 0.90),
-                        new JadeSteeringWindowSpec(Math.Min(next, windows[1].EndFrame + 3), next, 0.85),
-                    },
-                    2 => new[]
-                    {
-                        new JadeSteeringWindowSpec(0, Math.Max(1, first - 1), 1.25),
-                        new JadeSteeringWindowSpec(first, windows[0].EndFrame, 0.95),
-                        new JadeSteeringWindowSpec(windows[0].EndFrame + 1, next, 0.90),
-                    },
-                    _ => new[]
-                    {
-                        new JadeSteeringWindowSpec(0, Math.Max(1, first - 1), 1.25),
-                        new JadeSteeringWindowSpec(first, Math.Min(next - 1, windows[1].EndFrame + 1), 1.05),
-                        new JadeSteeringWindowSpec(Math.Min(next, windows[1].EndFrame + 2), next, 0.85),
-                    },
-                };
+                    if (from <= to && to <= total)
+                        steerList.Add(new JadeSteeringWindowSpec(from, to, rate));
+                }
+                AddSteer(0, Math.Max(1, first - 1), 1.25);
+                switch (a)
+                {
+                    case 0:
+                        AddSteer(first, windows[0].EndFrame, 0.15);
+                        break;
+                    case 1:
+                        AddSteer(first, windows[0].EndFrame, 0.20);
+                        if (windows.Length >= 3)
+                        {
+                            AddSteer(windows[0].EndFrame + 1, windows[1].StartFrame - 1, 0.55);
+                            AddSteer(windows[1].StartFrame, windows[1].EndFrame, 0.20);
+                            AddSteer(windows[1].EndFrame + 1, windows[2].StartFrame - 1, 0.55);
+                            AddSteer(windows[2].StartFrame, windows[2].EndFrame, 0.15);
+                        }
+                        break;
+                    case 2:
+                        AddSteer(first, windows[0].EndFrame, 0.18);
+                        if (windows.Length >= 2)
+                        {
+                            AddSteer(windows[0].EndFrame + 1, windows[1].StartFrame - 1, 0.60);
+                            AddSteer(windows[1].StartFrame, windows[1].EndFrame, 0.15);
+                        }
+                        break;
+                    default:
+                        AddSteer(first, windows[0].EndFrame, 0.18);
+                        if (windows.Length >= 3)
+                        {
+                            AddSteer(windows[0].EndFrame + 1, windows[1].StartFrame - 1, 0.65);
+                            AddSteer(windows[1].StartFrame, windows[2].EndFrame, 0.12);
+                        }
+                        break;
+                }
+                JadeSteeringWindowSpec[] steering = steerList.ToArray();
 
                 int moveOffset = Math.Max(1, basis.InterruptMoveFrame - basis.InterruptActionFrame);
                 int allOffset = Math.Max(moveOffset + 1, basis.InterruptAllFrame - basis.InterruptActionFrame);

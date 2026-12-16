@@ -48,7 +48,7 @@ internal static class CombatTests
               P.DefaultChargeD2Spec.HitWindows.Single().KnockDown && !P.ChargeEarlySpec.HitWindows.Single().KnockDown,
               "full hit is stronger and knocks down");
         check(P.DefaultParrySpec.StaminaCost == 12 && P.DefaultParrySpec.HitWindows.Length == 0 &&
-              P.DefaultParrySpec.StartupFrames == 6 && P.DefaultParrySpec.ActiveFrames == 22 &&
+              P.DefaultParrySpec.StartupFrames == 6 && P.DefaultParrySpec.ActiveFrames == 12 &&
               !P.GetMoveFeelSpec(P.ActionParryGuid).UseWeaponCollider, "native window, no damage on gesture");
         check(P.ParrySuccessState == 1 && P.ParrySuccessBufferFrames >= 4 &&
               branch.Decide(P.ActionParryGuid, 5, P.FrameToRawFP(12), false, 0) == 0 &&
@@ -64,8 +64,9 @@ internal static class CombatTests
               P.RiposteSpec.HitWindows.Single().DamageCompoundingMod > 0 && P.GetMoveFeelSpec(P.ActionRiposteGuid).UseWeaponCollider,
               "one damaging counter at no extra cost");
         check(P.DefaultChargeD2Spec.InterruptMoveFrame == 40 && P.DefaultChargeD2Spec.InterruptAllFrame == 40 &&
-              P.ChargeEarlySpec.InterruptMoveFrame == 40 && P.ChargeEarlySpec.InterruptAllFrame == 40,
-              "ChargeD2 and ChargeEarly shield full 40F recovery from held-stick cutoffs while keeping F25 dodge/action cancel");
+              P.ChargeEarlySpec.InterruptMoveFrame == 40 && P.ChargeEarlySpec.InterruptAllFrame == 40 &&
+              P.DefaultChargeD2Spec.NextAttackStartFrame == 21 && P.DefaultChargeD2Spec.InterruptActionFrame == 27,
+              "ChargeD2 and ChargeEarly shield full 40F recovery and keep NextAttack (F21) 6F before Dodge/Action cancel (F27)");
         check(P.ResolveActionCostType(false, P.ChargeEarlySpec.StaminaCost, P.ChargeEarlySpec.FocusCost) == P.ActionCostTypeUnspecified &&
               P.ResolveActionCostType(false, P.DefaultChargeD2Spec.StaminaCost, P.DefaultChargeD2Spec.FocusCost) == P.ActionCostTypeUnspecified &&
               P.ResolveActionCostType(false, P.RiposteSpec.StaminaCost, P.RiposteSpec.FocusCost) == P.ActionCostTypeUnspecified,

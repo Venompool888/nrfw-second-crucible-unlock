@@ -688,19 +688,19 @@ namespace NRFWJadeStaff
                 new JadeLiveHitConfig
                 {
                     SubDamageId = 0,
-                    KickbackMulti = 0.42,
+                    KickbackMulti = 0.55,
                     BasePoiseOffset = 20.0,
                     BaseStaggerOffset = 12.5,
                     DamageCompoundingMod = -0.32,
                     KnockDown = false,
                     AttackDirection = DirLeft,
-                    VisualType = VisCrushLight,
+                    VisualType = VisCrushHeavy,
                     UseThrustTipCollider = false,
                 },
                 new JadeLiveHitConfig
                 {
                     SubDamageId = 1,
-                    KickbackMulti = 0.40,
+                    KickbackMulti = 0.50,
                     BasePoiseOffset = 20.0,
                     BaseStaggerOffset = 12.5,
                     DamageCompoundingMod = -0.55,
@@ -1326,7 +1326,7 @@ namespace NRFWJadeStaff
                                           r.EndFrame <= JadeStaffPolicy.ChargeHoldBranchFrame;
                     bool isLockedOrbitWindow = (spec.ActionGuid == JadeStaffPolicy.ActionRazorRang1Guid && r.StartFrame == 19 && r.EndFrame == 40) ||
                                                (spec.ActionGuid == JadeStaffPolicy.ActionRazorRang2Guid && r.StartFrame == 30 && r.EndFrame == 51);
-                    bool isLockedParryWindow = spec.ActionGuid == JadeStaffPolicy.ActionParryGuid && r.StartFrame == 6 && r.EndFrame == 28;
+                    bool isLockedParryWindow = spec.ActionGuid == JadeStaffPolicy.ActionParryGuid && r.StartFrame == 6 && r.EndFrame == 18;
 
                     double resolvedBase;
                     if (isLockedOrbitWindow || isLockedParryWindow)
