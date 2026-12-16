@@ -341,17 +341,17 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         "B1 opens early queue (F2) and early Dodge cancel (F21) without cutting the hit short");
     Assert(b2.QueueStartFrame == 2 && b2.EarlyDodgeCancelFrame == 27 &&
         finisher.QueueStartFrame == 2 && finisher.EarlyDodgeCancelFrame == 71 &&
-        kicks.QueueStartFrame == 2 && kicks.EarlyDodgeCancelFrame == 33 &&
-        kicks.NextAttackStartFrame == 33 && kicks.InterruptActionFrame == 34 &&
-        kicks.InterruptMoveFrame == 50 && kicks.InterruptAllFrame == 54 &&
+        kicks.QueueStartFrame == 2 && kicks.EarlyDodgeCancelFrame == 57 &&
+        kicks.NextAttackStartFrame == 57 && kicks.InterruptActionFrame == 58 &&
+        kicks.InterruptMoveFrame == 74 && kicks.InterruptAllFrame == 78 &&
         kicks.InterruptAllFrame < kicks.TotalFrames,
-        "all normal combo specs open early AllowActionQueueing (F2), early Dodge|QuickDodge cancel, and Scimitar-parity Kicks movement-cancel F50/F54");
+        "all normal combo specs open early AllowActionQueueing (F2), early Dodge|QuickDodge cancel, and Scimitar-parity Kicks movement-cancel F74/F78");
     Assert(JadeStaffPolicy.SupportsChargeHold(b1.ActionGuid) && JadeStaffPolicy.SupportsChargeHold(b2.ActionGuid) &&
         !JadeStaffPolicy.SupportsChargeHold(finisher.ActionGuid) && !JadeStaffPolicy.SupportsChargeHold(kicks.ActionGuid) &&
-        b1.StaminaCost == 12 && b2.StaminaCost == 14 && finisher.StaminaCost == 18 && kicks.StaminaCost == 16 &&
+        b1.StaminaCost == 12 && b2.StaminaCost == 14 && finisher.StaminaCost == 18 && kicks.StaminaCost == 10 &&
         b1.StaminaCost + JadeStaffPolicy.ChargeD2IncrementalStaminaCost == 24 &&
         b2.StaminaCost + JadeStaffPolicy.ChargeD2IncrementalStaminaCost == 26,
-        "rebalanced stamina economy (12/14/18 fallback, 16 kicks, +12 charge delta) and charge hold support");
+        "rebalanced stamina economy (12/14/18 fallback, 10 kicks, +12 charge delta) and charge hold support");
     Assert(NearD(JadeStaffPolicy.NormalComboStaminaRecoveryFreezeSeconds, 0.12, 1e-6) &&
         NearD(JadeStaffPolicy.ColliderExtendToOwnerRadiusMultiplier, 0.75, 1e-6),
         "Scimitar-parity StaminaRecoveryFreezeTime (0.12s) and collider ExtendToOwnerRadiusMultiplier (0.75)");
@@ -363,8 +363,9 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         NearD(finisher.HitWindows[1].KickbackMulti, 0.38, 1e-6) &&
         NearD(finisher.HitWindows[2].KickbackMulti, 0.42, 1e-6) &&
         NearD(finisher.HitWindows[3].KickbackMulti, 1.45, 1e-6) && finisher.HitWindows[3].KnockDown &&
-        NearD(kicks.HitWindows[0].KickbackMulti, 0.40, 1e-6) && !kicks.HitWindows[0].KnockDown &&
-        NearD(kicks.HitWindows[1].KickbackMulti, 1.45, 1e-6) && kicks.HitWindows[1].KnockDown,
+        NearD(kicks.HitWindows[0].KickbackMulti, 0.42, 1e-6) && !kicks.HitWindows[0].KnockDown &&
+        NearD(kicks.HitWindows[1].KickbackMulti, 0.40, 1e-6) && !kicks.HitWindows[1].KnockDown &&
+        NearD(kicks.HitWindows[2].KickbackMulti, 1.45, 1e-6) && kicks.HitWindows[2].KnockDown,
         "Scimitar-parity sticky kickback (0.32-0.45) on light/spin hits and heavy 1.45 knockdown on final kick");
     var expectedForwardExtras = new (long Guid, double Scale, double OptDist, double RotVel, double ExtraFwd)[]
     {
@@ -942,7 +943,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     Assert(JadeStaffPolicy.DefaultB1Spec.TotalFrames == 87 &&
            JadeStaffPolicy.DefaultB2Spec.TotalFrames == 96 &&
            JadeStaffPolicy.DefaultB2124Spec.TotalFrames == 136 &&
-           JadeStaffPolicy.DefaultB2124KicksSpec.TotalFrames == 63 &&
+           JadeStaffPolicy.DefaultB2124KicksSpec.TotalFrames == 87 &&
            JadeStaffPolicy.DefaultChargeD2Spec.TotalFrames == 40 &&
            JadeStaffPolicy.ChargeEarlySpec.TotalFrames == 40 &&
            JadeStaffPolicy.ChargeHoldSpec.TotalFrames == 54 &&
@@ -959,13 +960,13 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         "all 17 specs match the playable cuts");
     Assert(NearD(JadeStaffPolicy.DefaultB2Spec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.08, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultB2124Spec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 3.00, 1e-4) &&
-           NearD(JadeStaffPolicy.DefaultB2124Spec.HitWindows.Take(3).Sum(h => 1.0 + h.DamageCompoundingMod), 1.85, 1e-4) &&
-           NearD(JadeStaffPolicy.DefaultB2124KicksSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 1.15, 1e-4) &&
+           NearD(JadeStaffPolicy.DefaultB2124Spec.HitWindows.Take(2).Sum(h => 1.0 + h.DamageCompoundingMod), 1.17, 1e-4) &&
+           NearD(JadeStaffPolicy.DefaultB2124KicksSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 1.83, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultSpinningBoSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.45, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultStaffSlamSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 2.00, 1e-4) &&
            NearD(JadeStaffPolicy.DefaultPlungeSlamSpec.HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod), 1.50, 1e-4) &&
            NearD(1.0 + JadeStaffPolicy.RazorRangDamageCompoundingMod, 0.78, 1e-4),
-        "re-calibrated total damage multipliers match Halberd-parity budget (Spin 1.85 + Kicks 1.15 = 3.00)");
+        "re-calibrated total damage multipliers match Halberd-parity budget (Spin 1.17 + Kicks 1.83 = 3.00)");
     Assert(JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionChargeD2Guid).SturdyWindow == new JadeSturdyWindowSpec(7, 12, 25.0) &&
            JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRunShadowKickGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 18, 10.0) &&
            JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionRuneSpinningBoGuid).SturdyWindow == new JadeSturdyWindowSpec(10, 43, 15.0) &&
@@ -1159,7 +1160,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         "idle release (0.22s) stays smooth past 75ms while dodge/action cancel (0.075s) completes snappily");
 
     // Playable actions finish at full weight before grip return; ChargeHold and fallback specs keep bounded pre-fade
-    float kicksBlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultB2124KicksSpec, 63f / 60f, 60f);
+    float kicksBlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultB2124KicksSpec, 87f / 60f, 60f);
     float d2BlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultChargeD2Spec, 40f / 60f, 60f);
     float runKickBlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultRunShadowKickSpec, 59f / 60f, 60f);
     float b1BlendOut = JadePoseBlend.ComputeBlendOutSeconds(JadeStaffPolicy.DefaultB1Spec, 87f / 60f, 60f);
@@ -1258,5 +1259,6 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 StudioComboTests.Run(Assert, AssertThrows<InvalidDataException>);
 RazorRangFlightTests.Run(Assert);
 LiveTuningTests.Run(Assert);
+ComboChainTraceTests.Run(Assert);
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;

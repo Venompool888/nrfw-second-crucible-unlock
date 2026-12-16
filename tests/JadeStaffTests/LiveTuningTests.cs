@@ -52,8 +52,8 @@ internal static class LiveTuningTests
                 double expectedDefaultOffsetY = name == "baseline" ? 0.0 : -1.42;
                 check(cfg.Collider != null && Near(cfg.Collider.DefaultOffsetY, expectedDefaultOffsetY),
                     $"{name} defaultOffsetY == {expectedDefaultOffsetY}");
-                check(cfg.Actions!["jade_b2124"].Hits?.Length == 3, $"{name} jade_b2124 has 3 Studio-254F Spin hits");
-                check(cfg.Actions!["jade_b2124_kicks"].Hits?.Length == 2, $"{name} jade_b2124_kicks has 2 Studio-254F foot hits");
+                check(cfg.Actions!["jade_b2124"].Hits?.Length == 2, $"{name} jade_b2124 has 2 Studio-254F Spin hits");
+                check(cfg.Actions!["jade_b2124_kicks"].Hits?.Length == 3, $"{name} jade_b2124_kicks has 3 Studio-254F sweep+foot hits");
                 check(cfg.Actions!["jade_b1"].ClampBackwardRm && cfg.Actions!["jade_b2"].ClampBackwardRm &&
                       cfg.Actions!["jade_b2124"].ClampBackwardRm && cfg.Actions!["jade_b2124_kicks"].ClampBackwardRm,
                     $"{name} enables ClampBackwardRm on all 4 normal combo stages by default");
@@ -478,6 +478,54 @@ internal static class LiveTuningTests
             {
                 try { if (Directory.Exists(ioDir)) Directory.Delete(ioDir, recursive: true); } catch { }
             }
+
+            // Fail-closed Studio 254F hot-reload guard when session lacks B1 or B2124_Kicks registration
+            static JadeMotionClip MakeStubClip(string clipId) =>
+                new()
+                {
+                    ClipId = clipId,
+                    FrameRate = 60f,
+                    FrameCount = 11,
+                };
+            var studioClips = new[]
+            {
+                MakeStubClip(JadeStaffPolicy.ClipJadeB1),
+                MakeStubClip(JadeStaffPolicy.ClipJadeB2),
+                MakeStubClip(JadeStaffPolicy.ClipJadeB2124),
+                MakeStubClip(JadeStaffPolicy.ClipJadeB2124Kicks),
+            };
+            var threeStageActions = new HashSet<long>
+            {
+                JadeStaffPolicy.ActionJadeB1Guid,
+                JadeStaffPolicy.ActionJadeB2Guid,
+                JadeStaffPolicy.ActionJadeB2124Guid,
+            };
+            check(!JadeLiveTuning.CanApplyStudioReloadClips(threeStageActions.Contains, studioClips, out string? kicksErr) &&
+                  kicksErr != null && kicksErr.Contains(JadeStaffPolicy.ClipJadeB2124Kicks, StringComparison.Ordinal),
+                "Studio reload rejects 4-stage hot-reload when Kicks action was not registered at startup");
+
+            var twoStageActions = new HashSet<long>
+            {
+                JadeStaffPolicy.ActionJadeB2Guid,
+                JadeStaffPolicy.ActionJadeB2124Guid,
+                JadeStaffPolicy.ActionJadeB2124KicksGuid,
+            };
+            check(!JadeLiveTuning.CanApplyStudioReloadClips(twoStageActions.Contains, studioClips, out string? b1Err) &&
+                  b1Err != null && b1Err.Contains(JadeStaffPolicy.ClipJadeB1, StringComparison.Ordinal),
+                "Studio reload rejects 4-stage hot-reload when B1 action was not registered at startup");
+
+            var fourStageActions = new HashSet<long>(threeStageActions) { JadeStaffPolicy.ActionJadeB2124KicksGuid };
+            check(JadeLiveTuning.CanApplyStudioReloadClips(fourStageActions.Contains, studioClips, out string? okErr) &&
+                  okErr == null,
+                "Studio reload allows 4-stage hot-reload when all four normal combo actions are registered");
+
+            // Baseline kicksHits match ResolveHitImpactTuning directions (Left/Thrust/Overhead) and stagger (12.5/12.5/26.0)
+            var kh = baseline.Actions!["jade_b2124_kicks"].Hits!;
+            check(kh.Length == 3 &&
+                  kh[0].AttackDirection == "Left" && Near(kh[0].BaseStaggerOffset, 12.5) && !kh[0].KnockDown &&
+                  kh[1].AttackDirection == "Thrust" && Near(kh[1].BaseStaggerOffset, 12.5) && !kh[1].KnockDown &&
+                  kh[2].AttackDirection == "Overhead" && Near(kh[2].BaseStaggerOffset, 26.0) && kh[2].KnockDown,
+                "baseline jade_b2124_kicks matches ResolveHitImpactTuning directions and stagger");
         }
     }
 }

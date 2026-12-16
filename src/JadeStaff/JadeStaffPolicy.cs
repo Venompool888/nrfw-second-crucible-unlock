@@ -520,6 +520,14 @@ namespace NRFWJadeStaff
         internal const int PlayerControllerLockedTargetOffset = 0x40;
         internal const int PlayerControllerSoftLockTargetOffset = 0x48;
         internal const int PlayerControllerCurrentActionInfoOffset = 0x80;
+        internal const int PlayerControllerQueuedPluginIndexOffset = 0x0C;
+        internal const int PlayerControllerPluginInstanceDataOffset = 0xA0;
+        internal const int PluginInstanceDataMainhandOffset = 0xD0;
+        internal const int MainhandHeroAttackTypeOffset = 0x00;
+        internal const int MainhandAttackTypeOffset = 0x08;
+        internal const int MainhandShouldUpdateComboOffset = 0x10;
+        internal const int MainhandWasAttackReleasedOffset = 0x14;
+        internal const int ComboComponentCurrentLengthOffset = 0x00;
         internal const int ProjectileDamageFlagsOffset = 0x00;
         internal const int ProjectileDamageIdOffset = 0x0C;
         internal const int ProjectileStateOffset = 0x14;
@@ -725,31 +733,32 @@ namespace NRFWJadeStaff
             },
             EarlyDodgeCancelFrame: 71);
 
-        // Stage 4 of the 254F Studio normal combo (pole-vault rightFoot + leftFoot knockdown finisher, F191..254).
+        // Stage 4 of the 254F Studio normal combo (2nd sweep + pole-vault rightFoot + leftFoot knockdown finisher, F167..254).
         internal static readonly JadeActionTimingSpec DefaultB2124KicksSpec = new(
             ClipId: ClipJadeB2124Kicks,
             ActionGuid: ActionJadeB2124KicksGuid,
-            TotalFrames: 63,
-            StartupFrames: 6,
-            ActiveFrames: 27,
+            TotalFrames: 87,
+            StartupFrames: 9,
+            ActiveFrames: 48,
             RecoveryFrames: 30,
             QueueStartFrame: 2,
-            NextAttackStartFrame: 33,
-            InterruptActionFrame: 34,
-            InterruptMoveFrame: 50,
-            InterruptAllFrame: 54,
+            NextAttackStartFrame: 57,
+            InterruptActionFrame: 58,
+            InterruptMoveFrame: 74,
+            InterruptAllFrame: 78,
             ProjectileSpawnFrame: -1,
             HoldBranchFrame: -1,
-            StaminaCost: 16,
+            StaminaCost: 10,
             FocusCost: 0,
             FallbackRootDeltaZ: 1.50,
             FallbackRootPeakY: 0.95,
             HitWindows: new[]
             {
-                new JadeHitWindowSpec(6,  15, 0, -0.55, 20.0, 0.40, false, DamageVisualCrushLight, JadeHitPart.RightFoot),
-                new JadeHitWindowSpec(20, 32, 1, -0.30, 38.0, 1.45, true,  DamageVisualCrushHeavy, JadeHitPart.LeftFoot),
+                new JadeHitWindowSpec(9,  23, 0, -0.32, 20.0, 0.42, false, DamageVisualCrushHeavy, JadeHitPart.Staff),
+                new JadeHitWindowSpec(30, 39, 1, -0.55, 20.0, 0.40, false, DamageVisualCrushLight, JadeHitPart.RightFoot),
+                new JadeHitWindowSpec(44, 56, 2, -0.30, 38.0, 1.45, true,  DamageVisualCrushHeavy, JadeHitPart.LeftFoot),
             },
-            EarlyDodgeCancelFrame: 33);
+            EarlyDodgeCancelFrame: 57);
 
         internal static readonly JadeActionTimingSpec DefaultRazorRang1Spec = new(
             ClipId: ClipRazorRang1,
@@ -1036,7 +1045,7 @@ namespace NRFWJadeStaff
                 DefaultFocusCost: DefaultStaffSlamFocusCost),
         };
 
-        // All 21 audited Harmony hook targets (100% UNIQUE RVAs in MethodAddressToToken.db, zero ICF collisions).
+        // All 22 audited Harmony hook targets (100% UNIQUE RVAs in MethodAddressToToken.db, zero ICF collisions).
         private const string Q = "Il2CppQuantum.";
         private const string F = "Il2CppMoon.Forsaken.";
         private const string D = "Il2CppPhoton.Deterministic.";
@@ -1222,15 +1231,17 @@ namespace NRFWJadeStaff
                 1.30, 1.35, 3, IsChargedAttack: false, ActionArchetypeCombo,
                 TimeScaleRegions: new[]
                 {
-                    new JadeTimeScaleRegionSpec(0, 6, 1.25, FPEasingLinear, 0, FPEasingLinear, 0),
-                    new JadeTimeScaleRegionSpec(6, 20, 1.30, FPEasingLinear, 0, FPEasingLinear, 0),
-                    new JadeTimeScaleRegionSpec(20, 33, 1.20, FPEasingLinear, 0, FPEasingLinear, 0),
-                    new JadeTimeScaleRegionSpec(33, 63, 1.35, FPEasingLinear, 0, FPEasingInOutSine, 6),
+                    new JadeTimeScaleRegionSpec(0, 24, 1.70, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(24, 30, 1.25, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(30, 44, 1.30, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(44, 57, 1.20, FPEasingLinear, 0, FPEasingLinear, 0),
+                    new JadeTimeScaleRegionSpec(57, 87, 1.35, FPEasingLinear, 0, FPEasingInOutSine, 6),
                 },
                 SteeringWindows: new[]
                 {
-                    new JadeSteeringWindowSpec(0, 16, 1.10),
-                    new JadeSteeringWindowSpec(17, 33, 0.85),
+                    new JadeSteeringWindowSpec(0, 8, 1.25),
+                    new JadeSteeringWindowSpec(9, 40, 1.05),
+                    new JadeSteeringWindowSpec(41, 57, 0.85),
                 }),
             ActionChargeHoldGuid => new(1, 0, 0, false, ActionArchetypeUtility, UseWeaponCollider: false),
             ActionRiposteGuid => new(1.30, 1.0, 3, false, ActionArchetypeCombo,

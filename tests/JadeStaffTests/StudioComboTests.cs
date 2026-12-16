@@ -76,38 +76,38 @@ internal static class StudioComboTests
         check(clips.Length == 4, "Studio 254F splits into 4 controllable combo clips (B1, B2, Spin, Kicks)");
         var specs = clips.Select((c,i) => JadeStaffPolicy.ResolveTimingFromClip(c, bases[i])).ToArray();
 
-        // 1. Cut boundaries & pose/root continuity across all 3 handoffs (F47, F101, F191) + recovery tails
+        // 1. Cut boundaries & pose/root continuity across all 3 handoffs (F47, F101, F167) + recovery tails
         check(JadeStaffPolicy.TryResolveB1(clips[0], clips[1], out var b1) && b1.NextAttackStartFrame == 47, "Studio B1 joins on F47");
         check(specs[1].NextAttackStartFrame == 54 && specs[2].Studio!.Start == 101, "Studio B2 owns entire cross-boundary hit (F101)");
-        check(specs[2].NextAttackStartFrame == 90 && specs[2].TotalFrames == 118 && specs[3].Studio!.Start == 191,
-            "Studio Spin ends at F191 (local 90) with 28F grounded recovery tail (TotalFrames=118)");
-        check(specs[3].NextAttackStartFrame == 33 && specs[3].TotalFrames == 63 &&
-            specs[3].InterruptActionFrame == 34 && specs[3].EarlyDodgeCancelFrame == 33,
-            "Studio Kicks still loops or dodges at F224 and accepts other actions at local F34");
-        check(specs[3].InterruptMoveFrame == 63 && specs[3].InterruptAllFrame == 63,
+        check(specs[2].NextAttackStartFrame == 66 && specs[2].TotalFrames == 94 && specs[3].Studio!.Start == 167,
+            "Studio Spin ends at F167 (local 66) with 28F grounded recovery tail (TotalFrames=94)");
+        check(specs[3].NextAttackStartFrame == 57 && specs[3].TotalFrames == 87 &&
+            specs[3].InterruptActionFrame == 58 && specs[3].EarlyDodgeCancelFrame == 57,
+            "Studio Kicks still loops or dodges at F224 and accepts other actions at local F58");
+        check(specs[3].InterruptMoveFrame == 87 && specs[3].InterruptAllFrame == 87,
             "Held movement must not end Kicks at F241 or via the catch-all at F245 before F254");
-        check(specs[2].InterruptMoveFrame == 118 && specs[2].InterruptAllFrame == 118,
+        check(specs[2].InterruptMoveFrame == 94 && specs[2].InterruptAllFrame == 94,
             "Unqueued Spin keeps all 28 recovery frames if the fourth attack cannot start");
         foreach (var spec in specs)
             check(JadePoseBlend.ComputeBlendOutSeconds(spec, spec.TotalFrames / 60f, 60) == 0,
                 $"{spec.ClipId} must not fade its final 11 frames into the native pose before playback ends");
-        check(specs[0].StaminaCost == 12 && specs[1].StaminaCost == 14 && specs[2].StaminaCost == 14 && specs[3].StaminaCost == 16,
-            "Studio 4-stage stamina costs are 12 / 14 / 14 / 16");
+        check(specs[0].StaminaCost == 12 && specs[1].StaminaCost == 14 && specs[2].StaminaCost == 8 && specs[3].StaminaCost == 10,
+            "Studio 4-stage stamina costs are 12 / 14 / 8 / 10 (total 44)");
         check(specs.All(s => s.QueueStartFrame == 2),
             "Studio opens early AllowActionQueueing at F2 (~33ms) on all 4 stages (zero dead zone)");
         check(specs[0].EarlyDodgeCancelFrame == 36 && specs[1].EarlyDodgeCancelFrame == 34 &&
-            specs[2].EarlyDodgeCancelFrame == 66 && specs[3].EarlyDodgeCancelFrame == 33,
-            "Studio opens early Dodge|QuickDodge cancel at F36 / F34 / F66 / F33");
+            specs[2].EarlyDodgeCancelFrame == 46 && specs[3].EarlyDodgeCancelFrame == 57,
+            "Studio opens early Dodge|QuickDodge cancel at F36 / F34 / F46 / F57");
 
         // Leg-only bindings keep the original fallback. A complete grip chain
         // must affect only the unqueued part of Spin, never the fourth action.
         var spinClip = clips[2];
-        check(spinClip.FrameCount == 119 &&
-            spinClip.RootPosition.Skip(90).All(r => r == spinClip.RootPosition[90]) &&
+        check(spinClip.FrameCount == 95 &&
+            spinClip.RootPosition.Skip(66).All(r => r == spinClip.RootPosition[66]) &&
             spinClip.WeaponTrack.All(w => w.Visible) &&
             spinClip.HipsLocalPosition[^1] == clips[3].HipsLocalPosition[^1] &&
             spinClip.WeaponTrack[^1] == clips[3].WeaponTrack[^1],
-            "Without hand bindings the original planted tail remains playable");
+            "Without hand bindings the original F167 tail remains playable");
         var legRig = rig;
         Bind("armL1_hand_weapon_socket", "armL1_mainJoint3_JNT", x: .12f);
         Bind("armR1_mainJoint3_JNT", "holder", x: .12f);
@@ -118,10 +118,10 @@ internal static class StudioComboTests
         check(guard[2].TwoHandedRecovery && guard.Count(c => c.TwoHandedRecovery) == 1 &&
             guard[2].WeaponTrack[^1].LocalPosition.Z == JadeSpinRecovery.RestGrip &&
             guard[2].RootPosition.SequenceEqual(spinClip.RootPosition) &&
-            guard[2].WeaponTrack.Take(91).SequenceEqual(spinClip.WeaponTrack.Take(91)) &&
+            guard[2].WeaponTrack.Take(67).SequenceEqual(spinClip.WeaponTrack.Take(67)) &&
             guard[3].WeaponTrack.SequenceEqual(clips[3].WeaponTrack) &&
             guard[3].BoneLocalRotations.SequenceEqual(clips[3].BoneLocalRotations),
-            "Spin stop preserves the complete motor curve, all hits, the shared plant and the full kick take");
+            "Spin stop preserves the complete motor curve, all hits, the F167 handoff and the full Stage 4 take");
         foreach (var broken in new object[] {
             new { name = "holder", position = new float[3] },
             new { name = "holder", parent = hip, position = new float[1] },
@@ -139,7 +139,7 @@ internal static class StudioComboTests
 
         var absolute = specs.SelectMany(s => s.HitWindows.Select(h => (s.Studio!.Start + h.StartFrame, s.Studio.Start + h.EndFrame)));
         check(absolute.SequenceEqual(new[] { (22,35),(63,69),(71,80),(83,100),(130,146),(157,166),(176,190),(197,206),(211,223) }),
-            "Studio nine inclusive windows stay in output time across 4 stages (1+3+3+2)");
+            "Studio nine inclusive windows stay in output time across 4 stages (1+3+2+3)");
 
         for (int i = 0; i < 4; i++)
         {
@@ -174,26 +174,27 @@ internal static class StudioComboTests
                 check(clips[i].HipsLocalPosition[^1] == src[i].HipsLocalPosition[^1], "Studio tap recovery ends on standalone idle");
         }
 
-        // Total damage conservation: Spin (1.85x) + Kicks (1.15x) == 3.00x (exact match to DefaultB2124Spec)
+        // Total damage conservation: Spin (1.17x) + Kicks (1.83x) == 3.00x (exact match to DefaultB2124Spec)
         double spinDmg = specs[2].HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod);
         double kicksDmg = specs[3].HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod);
-        check(Math.Abs(spinDmg - 1.85) < 1e-6 && Math.Abs(kicksDmg - 1.15) < 1e-6 &&
+        check(Math.Abs(spinDmg - 1.17) < 1e-6 && Math.Abs(kicksDmg - 1.83) < 1e-6 &&
             Math.Abs(spinDmg + kicksDmg - bases[2].HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod)) < 1e-6,
-            "Studio Spin (1.85x) + Kicks (1.15x) preserves exact 3.00x total damage multiplier");
+            "Studio Spin (1.17x) + Kicks (1.83x) preserves exact 3.00x total damage multiplier");
 
-        // Stage 3 has 3 staff hits (no foot tracks); Stage 4 has RightFoot + LeftFoot (only left knocks down)
-        check(specs[2].HitWindows.Length == 3 && specs[2].HitWindows.All(h => h.Part == JadeHitPart.Staff && !h.KnockDown) &&
+        // Stage 3 has 2 staff hits (no foot tracks); Stage 4 has 2nd sweep + RightFoot + LeftFoot (only left knocks down)
+        check(specs[2].HitWindows.Length == 2 && specs[2].HitWindows.All(h => h.Part == JadeHitPart.Staff && !h.KnockDown) &&
             specs[2].Studio!.RightFoot.Length == 0 && specs[2].Studio!.LeftFoot.Length == 0,
-            "Stage 3 Spin owns 3 staff spins and zero foot tracks");
+            "Stage 3 Spin owns 2 staff spins and zero foot tracks");
         var kickHits = specs[3].HitWindows;
-        check(kickHits.Length == 2 &&
-            kickHits[0].Part == JadeHitPart.RightFoot && !kickHits[0].KnockDown &&
-            kickHits[1].Part == JadeHitPart.LeftFoot && kickHits[1].KnockDown,
-            "Stage 4 Kicks owns right then left foot, only left knocks down");
+        check(kickHits.Length == 3 &&
+            kickHits[0].Part == JadeHitPart.Staff && !kickHits[0].KnockDown &&
+            kickHits[1].Part == JadeHitPart.RightFoot && !kickHits[1].KnockDown &&
+            kickHits[2].Part == JadeHitPart.LeftFoot && kickHits[2].KnockDown,
+            "Stage 4 Kicks owns 2nd sweep + right then left foot, only left knocks down");
         var feet = specs[3].Studio!;
-        check(Math.Abs(feet.RightFoot[6].LocalPosition.X + 1.72f) < 1e-5 &&
-            Math.Abs(feet.LeftFoot[20].LocalPosition.X + 2.36f) < 1e-5,
-            "Studio Stage 4 root-relative mirrored feet at local F6 (abs 197) and F20 (abs 211)");
+        check(Math.Abs(feet.RightFoot[30].LocalPosition.X + 1.72f) < 1e-5 &&
+            Math.Abs(feet.LeftFoot[44].LocalPosition.X + 2.36f) < 1e-5,
+            "Studio Stage 4 root-relative mirrored feet at local F30 (abs 197) and F44 (abs 211)");
         check(!src.Any(c => c.StudioTiming != null) && src[0].HipsLocalPosition[0] == Vec3.Zero, "Studio keeps base clips intact");
 
         CheckCadence(specs, check);
@@ -206,8 +207,8 @@ internal static class StudioComboTests
         var edited = Import().Select(c => c.StudioTiming!).ToArray();
         check(edited.Length == 4 && edited.All(s => !s.Studio!.UseComboCadence),
             "Studio custom timing disables curated cadence across all four actions");
-        check(edited[2].InterruptMoveFrame == 97 && edited[2].InterruptAllFrame == 103 &&
-            edited[3].InterruptMoveFrame == 50 && edited[3].InterruptAllFrame == 54,
+        check(edited[2].InterruptMoveFrame == 73 && edited[2].InterruptAllFrame == 79 &&
+            edited[3].InterruptMoveFrame == 74 && edited[3].InterruptAllFrame == 78,
             "Custom timing retains the original movement and general cancel offsets");
         check(edited.All(s => JadePoseBlend.ComputeBlendOutSeconds(s, s.TotalFrames / 60f, 60) > 0),
             "Custom timing keeps its natural blend-out");
@@ -279,7 +280,7 @@ internal static class StudioComboTests
             MathF.Abs(a.Y - b.Y) < 1e-4f && MathF.Abs(a.Z - b.Z) < 1e-4f;
         static bool SameRotation(Quat a, Quat b) =>
             MathF.Abs(a.X*b.X + a.Y*b.Y + a.Z*b.Z + a.W*b.W) > 0.9999f;
-        foreach (var (index, lastDisplayed) in new[] { (2, 117), (2, 97), (3, 50), (3, 62) })
+        foreach (var (index, lastDisplayed) in new[] { (2, 93), (2, 73), (3, 74), (3, 86) })
         {
             var clip = clips[index];
             var bones = new Quat[clip.BoneNames.Length];
@@ -307,11 +308,11 @@ internal static class StudioComboTests
         }
 
         var interrupted = new JadePoseBlend();
-        check(!JadePoseBlend.InGripRecovery(clips[2], 60f/60) &&
-            JadePoseBlend.InGripRecovery(clips[2], 117f/60) && JadePoseBlend.InGripRecovery(clips[3], 61f/60) &&
+        check(!JadePoseBlend.InGripRecovery(clips[2], 40f/60) &&
+            JadePoseBlend.InGripRecovery(clips[2], 93f/60) && JadePoseBlend.InGripRecovery(clips[3], 85f/60) &&
             !JadePoseBlend.InGripRecovery(clips[1], 61f/60) && JadePoseBlend.InGripRecovery(clips[1], clips[1].DurationSeconds),
             "Protected recoveries wait for their final frame; walk-cancellable B2 uses grip handoff only when naturally completed");
-        float spinTime = 97f / 60;
+        float spinTime = 73f / 60;
         interrupted.BeginRelease(WeaponPose6DoF.Hidden, 1, JadePoseBlend.IdleRelease);
         interrupted.AdvanceRelease(1f / 60, clips[2], ref spinTime);
         float atDodge = spinTime;
@@ -319,8 +320,8 @@ internal static class StudioComboTests
         check(interrupted.AdvanceRelease(JadePoseBlend.ActionCancelRelease, null, ref spinTime) == 0 &&
             spinTime == atDodge, "A real native action stops visual follow-through immediately");
 
-        // A fade that started before recovery must not revive when it crosses F88.
-        spinTime = 85f / 60;
+        // A fade that started before recovery must not revive when it crosses F64.
+        spinTime = 61f / 60;
         interrupted.BeginRelease(WeaponPose6DoF.Hidden, 1, JadePoseBlend.IdleRelease);
         float previousWeight = 1;
         bool monotone = true;
@@ -356,8 +357,8 @@ internal static class StudioComboTests
         double kicksMs = DurationMs(regions[3], specs[3].NextAttackStartFrame);
         check(b1Ms is > 500 and < 600, $"Studio B1 responsive cadence (~554ms, actual={b1Ms:F1}ms)");
         check(b2Ms is > 600 and < 700, $"Studio B2 responsive cadence (~649ms, actual={b2Ms:F1}ms)");
-        check(spinMs is > 820 and < 940, $"Studio Spin responsive cadence (~890ms, actual={spinMs:F1}ms)");
-        check(kicksMs is > 400 and < 500, $"Studio Kicks responsive cadence (~440ms, actual={kicksMs:F1}ms)");
+        check(spinMs is > 610 and < 710, $"Studio Spin responsive cadence (~658ms, actual={spinMs:F1}ms)");
+        check(kicksMs is > 625 and < 725, $"Studio Kicks responsive cadence (~675ms, actual={kicksMs:F1}ms)");
 
         // No sawtooth spikes (>= 2.0x) or hard dips (<= 1.0x) at 1.0x neutral speed; smooth InOutSine easing
         for (int i = 0; i < specs.Length; i++)
@@ -423,9 +424,9 @@ internal static class StudioComboTests
         Observe(one, 0);
         Observe(two, 33);
         Observe(three, 72);
-        Observe(three, 125, 89);
+        Observe(three, 125, 65);
         Observe(four, 126, 0);
-        Observe(four, 151, 32);
+        Observe(four, 151, 56);
         var loop = Observe(one, 152);
         check(loop != null && loop.Contains("B2=550 Spin=1200 Kicks=2100 F224=-1") &&
             loop.Contains("next=B1 lastPose=223 simTicks=152"),
@@ -433,23 +434,23 @@ internal static class StudioComboTests
         Observe(two, 185);
         Observe(three, 224);
         trace.Observe(four, 0, 278, 7633, -65536);
-        Observe(four, 304, 33);
-        trace.Observe(four, JadeStaffPolicy.FrameToRawFP(62), 330, 8500, 0);
+        Observe(four, 304, 57);
+        trace.Observe(four, JadeStaffPolicy.FrameToRawFP(86), 330, 8500, 0);
         var release = trace.Observe(0, 0, 331, 8517, 65536);
         check(release != null && release.Contains("F224=") && release.Contains("next=idle lastPose=253"),
             "Studio 4-stage trace captures release through F254 after loop");
-        check(release != null && release.Contains("localFrame=62 staminaRaw=-65536->0"),
+        check(release != null && release.Contains("localFrame=86 staminaRaw=-65536->0"),
             "Trace records overdraft and zero on the kick itself, never the recovered idle sample");
         Observe(one, 400);
         Observe(two, 433);
         Observe(three, 472);
-        Observe(three, 520, 80);
-        Observe(three, 545, 117);
+        Observe(three, 520, 60);
+        Observe(three, 545, 93);
         var stoppedSpin = Observe(0, 546);
         check(stoppedSpin != null && stoppedSpin.Contains("Kicks=-1") && stoppedSpin.Contains("next=idle"),
             "Studio 4-stage trace reports stopping cleanly after Stage 3 Spin");
-        check(stoppedSpin != null && stoppedSpin.Contains("lastPose=191") && stoppedSpin.Contains("localFrame=117"),
-            "Spin trace distinguishes the last recovery sample from the F191 cut");
+        check(stoppedSpin != null && stoppedSpin.Contains("lastPose=167") && stoppedSpin.Contains("localFrame=93"),
+            "Spin trace distinguishes the last recovery sample from the F167 cut");
         check(stoppedSpin != null && stoppedSpin.Contains("staminaRaw=?->?"),
             "Unknown stamina stays distinct from exhaustion and does not carry over from the last kick");
 
@@ -465,7 +466,7 @@ internal static class StudioComboTests
         WeaponPose6DoF At(int action, float frame) => reach[action].Apply(pose, frame - specs[action].Studio!.Start);
         bool Near(float x, float y) => MathF.Abs(x - y) < 0.0001f;
 
-        check(reach[3].Action == JadeStaffPolicy.ActionJadeB2124KicksGuid, "Stage 4 Kicks builds active JadeStaffReach despite 0 staff hits");
+        check(reach[3].Action == JadeStaffPolicy.ActionJadeB2124KicksGuid, "Stage 4 Kicks builds active JadeStaffReach across Sweep #2 and vault");
         check(Near(At(0, 13).LocalScale.Z, 0.36f) && At(0, 13) == At(0, 15) && At(0, 20) == pose,
             "Studio opener holds short until five frames before full extension");
         check(Near(At(0, 43).LocalScale.Z, 0.41f) && At(0, 43) == At(0, 47) &&
@@ -473,8 +474,8 @@ internal static class StudioComboTests
             "Studio maintains the short two-hand grip across the B2 handoff");
         check(At(1, 47).LocalPosition.Z < 0 && At(1, 51).LocalPosition.Z > 0,
             "Centre follows the sliding hands before the second swing");
-        check(At(0, 47) == At(1, 47) && At(1, 101) == At(2, 101) && At(2, 191) == At(3, 191),
-            "Studio staff length and centre match exactly at ALL THREE cuts (F47, F101, F191)");
+        check(At(0, 47) == At(1, 47) && At(1, 101) == At(2, 101) && At(2, 167) == At(3, 167),
+            "Studio staff length and centre match exactly at ALL THREE cuts (F47, F101, F167)");
 
         var raised = At(2, 113);
         check(Near(raised.LocalScale.Z, 0.14f) && Near(raised.LocalPosition.Z - 0.67f * raised.LocalScale.Z, -0.67f),
@@ -485,15 +486,16 @@ internal static class StudioComboTests
         check(Near(side.LocalPosition.X, -0.67f * 0.86f) && Near(side.LocalPosition.Z, 0), "Grip follows the rotated shaft");
 
         // Stage 3 Spin unqueued recovery tail keeps staff full 1.0x length (never mid-air folds)
-        check(reach[2].Apply(pose, 90) == pose && reach[2].Apply(pose, 105) == pose && reach[2].Apply(pose, 118) == pose,
-            "Stage 3 Spin unqueued recovery keeps planted staff full length through F118");
+        check(reach[2].Apply(pose, 66) == pose && reach[2].Apply(pose, 80) == pose && reach[2].Apply(pose, 94) == pose,
+            "Stage 3 Spin unqueued recovery keeps planted staff full length through F94");
 
-        // Stage 4 Kicks keeps pole planted F0..7 (abs 191..198), folds F7..14 -> 0.115x (abs 205),
-        // stays folded through B1 loop F33 (abs 224) and F38 (abs 229), then finishes unfolding by F52 (abs 243, prior to BlendOut)
-        check(At(3, 191) == pose && At(3, 198) == pose && Near(At(3, 205).LocalScale.Z, 0.115f) &&
+        // Stage 4 Kicks keeps shaft full 1.0x across Sweep #2 (abs 167..190) and pole plant F191..198, folds to 0.115x at abs 205,
+        // stays folded through B1 loop F57 (abs 224) and F62 (abs 229), then finishes unfolding by F76 (abs 243, prior to BlendOut)
+        check(At(3, 167) == pose && At(3, 176) == pose && At(3, 190) == pose &&
+            At(3, 191) == pose && At(3, 198) == pose && Near(At(3, 205).LocalScale.Z, 0.115f) &&
             At(3, 205) == At(3, 224) && At(3, 224) == At(3, 229) &&
             At(3, 241).LocalScale.Z > 0.90f && At(3, 243) == pose && At(3, 254) == pose,
-            "Studio Stage 4 vault keeps support F191..198, folds through B1 loop F224, and restores full 1.0x length by F52 (abs 243)");
+            "Studio Stage 4 keeps full shaft across Sweep #2 + support F167..198, folds through B1 loop F224, and restores 1.0x by abs 243");
 
         var blend = new JadePoseBlend();
         blend.Begin(At(3, 224));
@@ -530,6 +532,7 @@ internal static class StudioComboTests
             check(smooth && Near(prev, 1), $"Smooth shaft length, unchanged diameter and full-length recovery on stage {a}");
         }
         check(reach[2].Include(8, 102).Apply(pose, 12) == pose, "Earlier live hit takes priority over retraction");
+        check(reach[3].Include(8, 35).Apply(pose, 36) == pose, "Live Stage 4 End extension delays post-sweep pole fold");
         check(JadeStaffReach.From(JadeStaffPolicy.DefaultB1Spec).Apply(pose, 10) == pose &&
             reach[0].Apply(WeaponPose6DoF.Hidden, 10) == WeaponPose6DoF.Hidden, "Preserve legacy and hidden tracks");
     }
