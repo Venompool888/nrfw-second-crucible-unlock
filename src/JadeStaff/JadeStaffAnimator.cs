@@ -37,6 +37,7 @@ namespace NRFWJadeStaff
             internal Transform? RootJnt;
             internal Transform? LeftGrip;
             internal Transform? RightWrist;
+            internal Transform[]? Feet;
             internal Transform?[] Joints = Array.Empty<Transform?>();
             internal int MappedCount;
         }
@@ -530,6 +531,25 @@ namespace NRFWJadeStaff
             var grip = state.Blend.Charge;
             if (!pose.Visible || !grip.NeedsPalm(state.Cues.Action, seconds, state.StaffReach) ||
                 rig.RootJnt == null) return pose;
+            if (state.LastWeight >= .999f && rig.Feet != null && rig.Joints[0] is { } hips &&
+                JadeChargeGrip.Standing(seconds, state.StaffReach))
+            {
+                float lowest = float.PositiveInfinity;
+                foreach (var foot in rig.Feet)
+                {
+                    if (foot == null) { lowest = float.NaN; break; }
+                    lowest = System.Math.Min(lowest, rig.RootJnt.InverseTransformPoint(foot.position).y);
+                }
+                float rise = JadeChargeGrip.StandLift(seconds, state.StaffReach, lowest);
+                if (rise > 0)
+                {
+                    var p = state.LastAppliedHips;
+                    hips.localPosition = new Vector3(p.X, p.Y + rise, p.Z);
+                    state.LastAppliedHips = p with { Y = p.Y + rise };
+                    pose = pose with { LocalPosition = pose.LocalPosition with { Y = pose.LocalPosition.Y + rise } };
+                }
+            }
+
             // Measure the actual displayed joints, not the graph pose before
             // WriteBody or the unblended clip sampled for this render.
             var palm = JadeStaffWeaponVisual.ChargePalm(state.LastWeaponViewPtr, rig.RootJnt,
@@ -866,8 +886,19 @@ namespace NRFWJadeStaff
 
             byName.TryGetValue("armL1_hand_weapon_socket", out var leftGrip);
             byName.TryGetValue("armR1_mainJoint3_JNT", out var rightWrist);
+            // The pelvis offset above is in skeleton root coordinates.
+            // On another hierarchy or an incomplete rig, keep the raw pose.
+            Transform[]? feet = null;
+            if (joints[0]?.parent?.Pointer == primaryRootJnt.Pointer &&
+                byName.TryGetValue("footL1_heelJoint_JNT", out var heelL) &&
+                byName.TryGetValue("footL1_tipJoint_JNT", out var toeL) &&
+                byName.TryGetValue("footR1_heelJoint_JNT", out var heelR) &&
+                byName.TryGetValue("footR1_tipJoint_JNT", out var toeR))
+                feet = new[] { heelL, toeL, heelR, toeR };
+
             var rig = new RigBinding
             {
+                Feet = feet,
                 AvatarPtr = avatarPtr,
                 LeftGrip = leftGrip,
                 RightWrist = rightWrist,

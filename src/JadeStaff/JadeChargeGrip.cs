@@ -10,7 +10,7 @@ namespace NRFWJadeStaff
     // original track still owns the entire (possibly live-edited) contact.
     internal readonly struct JadeChargeGrip
     {
-        private const float Lift = 12f;
+        private const float Lift = 12f, Catch = 2f, FirstContact = 7f;
         // Include both rounded boundaries. FrameToRawFP quantizes to seconds
         // in units of 1/65536, which need not map to an integer render key.
         private const float FrameEpsilon = P.TargetFramerate / (float)P.RawFpOne;
@@ -63,8 +63,8 @@ namespace NRFWJadeStaff
             // An immediate release goes directly towards the first downswing
             // contact. A raised hand needs only a short blend to the apex.
             // A skipped hold has no displayed lift, even on a coarse tick.
-            float raised = light ? 0 : JadePoseBlend.Smooth(shownSeconds * 60 / Lift);
-            float first = Math.Min(7, contact.First);
+            float raised = light ? 0 : JadePoseBlend.Smooth((shownSeconds * 60 - Catch) / (Lift - Catch));
+            float first = Math.Min(FirstContact, contact.First);
             return new JadeChargeGrip(first + (Math.Min(first, 3) - first) * raised,
                 first * (1 - raised), source, palm, clip.WeaponTrack[0].LocalRotation);
         }
@@ -85,9 +85,29 @@ namespace NRFWJadeStaff
             joints[_frontKnee] = Quat.Slerp(source[_frontKnee], joints[_frontKnee], w);
         }
 
+        // Low releases turn while short, then extend monotonically into
+        // contact. Do not ask the tips to cover the entire arc at full reach.
+        internal float TurnWeight(float w) =>
+            Apex.HasValue ? w + (_lead / FirstContact) * w * (1 - w) / 3 : w;
+
         private bool InHandoff(float frame) => Active && frame < _frames - FrameEpsilon;
         private static bool InRecovery(float frame, JadeStaffReach contact) =>
             IsRelease(contact.Action) && frame > contact.End + FrameEpsilon;
+
+        internal static bool Standing(float seconds, JadeStaffReach contact) =>
+            InRecovery(seconds * 60, contact) && seconds * 60 > 19 && seconds * 60 < contact.Total - 1;
+
+        // During the crouch-to-stand blend a straight hip path can put the
+        // feet through local ground. Only lift the rendered pose, never the
+        // simulation root. Reject a missing or implausible bind and rejoin
+        // the exact end stance before returning the hand to locomotion.
+        internal static float StandLift(float seconds, JadeStaffReach contact, float lowest)
+        {
+            if (!Standing(seconds, contact) || !float.IsFinite(lowest) || lowest < -.1f) return 0;
+            float f = seconds * 60;
+            float edge = Math.Min(f - Math.Max(19, contact.End), contact.Total - 1 - f);
+            return Math.Clamp(.006f - lowest, 0, .08f) * JadePoseBlend.Smooth(edge / 3);
+        }
 
         internal float TargetTime(float seconds) => InHandoff(seconds * 60)
             ? seconds + _lead / 60 * Math.Clamp(1 - seconds * 60 / _frames, 0, 1)
@@ -120,7 +140,7 @@ namespace NRFWJadeStaff
             var palm = Position(hand);
             var offset = Position(pose.LocalPosition) - palm;
             if (offset.LengthSquared() > 4) return pose;
-            float half = 1.44f * pose.LocalScale.Z * modelScale;
+            float half = JadeCombatClips.StaffHalfLength * pose.LocalScale.Z * modelScale;
             if (!float.IsFinite(half) || half <= 0) return pose;
 
             // The D2 prop turns 78 degrees in a single key after contact.
@@ -149,7 +169,19 @@ namespace NRFWJadeStaff
             if (blending)
             {
                 // Also release any initial overhang gradually on short models.
-                center = V.Lerp(palm + lever * axis + _radial, center, JadePoseBlend.Smooth(f / 2));
+                center = V.Lerp(palm + lever * axis + _radial, center, JadePoseBlend.Smooth(f / Catch));
+
+                // A low B2 can rotate the tip into the floor. Slide along the
+                // shaft within the grip before ClearFloor has to telescope it.
+                // Bound travel on late cuts and fade it out before contact.
+                float depth = JadeCombatClips.Floor + half * MathF.Abs(axis.Y) - center.Y;
+                if (Apex.HasValue && depth > 0 && MathF.Abs(axis.Y) > .001f)
+                {
+                    float direction = MathF.CopySign(1, axis.Y);
+                    float room = Math.Max(0, half - direction * V.Dot(center - palm, axis));
+                    float limit = .35f * JadePoseBlend.Smooth(Math.Min(f, _frames - f) / 1.5f);
+                    center += axis * (direction * Math.Min(room, Math.Min(limit, depth / MathF.Abs(axis.Y))));
+                }
             }
             else
                 center = V.Lerp(Position(pose.LocalPosition), center, JadePoseBlend.Smooth(f - contact.End));

@@ -105,6 +105,11 @@ internal static class ChargeGripTests
                 release.Fit(changed, hand, 1, seconds, clip, window) == changed;
         }
         check(exact, "the real fixed-point first and last collider samples stay unmodified");
+        check(JadeChargeGrip.StandLift(.5f, normal, float.NaN) == 0 &&
+            JadeChargeGrip.StandLift(.5f, normal, -.3f) == 0 &&
+            JadeChargeGrip.StandLift(.4f, normal.Include(7, 24), -.05f) == 0 &&
+            JadeChargeGrip.StandLift(.5f, default, -.05f) == 0,
+            "recovery floor check ignores missing markers, bad binds, contact extensions and other moves");
         keys[16] = changed;
         check(early.Fit(changed, hand, 1, 16f / 60, clip, normal).LocalRotation == changed.LocalRotation,
             "a take without the abrupt post-contact turn keeps its existing arc");
@@ -243,6 +248,14 @@ internal static class ChargeGripTests
                     pose = new Pose(hip, joints, blend.BlendStaff(pose.Staff, w, previous.Staff.LocalRotation),
                         palm(hip, joints));
                 }
+                if (JadeChargeGrip.Standing(seconds, reach))
+                {
+                    float rise = JadeChargeGrip.StandLift(seconds, reach, feet.Min(point => point(pose).Y));
+                    var hip = pose.Hips with { Y = pose.Hips.Y + rise };
+                    var pos = pose.Staff.LocalPosition;
+                    pose = new Pose(hip, pose.Bones, pose.Staff with { LocalPosition = pos with { Y = pos.Y + rise } },
+                        palm(hip, pose.Bones));
+                }
                 var staff = blend.Charge.NeedsPalm(action, seconds, reach)
                     ? blend.Charge.Fit(pose.Staff, Point(pose.Palm), 1, seconds, clip, reach) : pose.Staff;
                 previous = result[i] = pose with { Staff = JadeCombatClips.ClearFloor(staff) };
@@ -262,7 +275,8 @@ internal static class ChargeGripTests
             float gap = lift.Max(p => p.Error), palmStep = PalmStep(lift), tipStep = TipStep(lift);
             check(gap < .03f && palmStep < .45f && tipStep < .65f,
                 $"{light.ClipId} lift keeps hand and both ends continuous");
-            float releaseGap = 0, releaseTip = 0, releasePalm = 0;
+            float releaseGap = 0, releaseTip = 0, releasePalm = 0, lowTip = 0;
+            bool monotone = true;
             float lowest = Lowest(lift), footStep = feet.Max(foot => Step(lift, foot));
             float headStep = Step(lift, head), leftStep = Step(lift, left);
             check(footStep < .055f && headStep < .09f && leftStep < .4f, "no secondary jump in stance, head or free hand");
@@ -278,6 +292,12 @@ internal static class ChargeGripTests
                 lowest = Math.Min(lowest, Lowest(swing));
                 releaseGap = Math.Max(releaseGap, swing.Max(p => p.Error));
                 releaseTip = Math.Max(releaseTip, TipStep(swing));
+                if (h is >= 4 and <= 8)
+                {
+                    lowTip = Math.Max(lowTip, TipStep(swing));
+                    for (int j = 1; j <= 14; ++j)
+                        monotone &= swing[j].Staff.LocalScale.Z >= swing[j-1].Staff.LocalScale.Z - .0001f;
+                }
                 releasePalm = Math.Max(releasePalm, PalmStep(swing));
                 int first = action == P.ActionChargeD2Guid ? 0 : 2 * P.DefaultChargeD2Spec.StartupFrames;
                 for (int i = first; i < swing.Length; ++i)
@@ -293,6 +313,8 @@ internal static class ChargeGripTests
             check(releaseGap < .03f && releaseTip < 1 && releasePalm < .50f,
                 $"{light.ClipId} early release at every half frame keeps the grip without a tip snap");
             check(low, "an immediate release avoids chasing the full-height apex");
+            check(monotone && lowTip < .72f,
+                $"H2 through H4 release turns before extending, peak {lowTip:F3}m per key");
             check(exact, "full startup and every early and full contact preserve the authored trajectory");
             Console.WriteLine($"Charge grip replay {light.ClipId} lift cm gap={100*gap:F2} palm={100*palmStep:F2} " +
                 $"tip={100*tipStep:F2} release cm gap={100*releaseGap:F2} palm={100*releasePalm:F2} tip={100*releaseTip:F2}");
@@ -342,6 +364,9 @@ internal static class ChargeGripTests
         var recovery = Render(peak, P.ActionChargeHoldGuid, P.ChargeFullFrame, d2, P.ActionChargeD2Guid, 39)[24..];
         float tailGap = recovery.Max(p => p.Error), tailTip = TipStep(recovery);
         check(tailGap < .03f && tailTip < 1, "charge recovery avoids a post-contact flip and returns in hand");
-        Console.WriteLine($"Charge grip replay recovery cm gap={100*tailGap:F2} tip={100*tailTip:F2}");
+        check(Lowest(recovery) >= 0 && Step(recovery, head) < .085f &&
+            recovery[^1].Hips == d2.HipsLocalPosition[^1],
+            $"standing recovery clears ground without a head jump and preserves the final stance ({Lowest(recovery):F3}m)");
+        Console.WriteLine($"Charge grip replay recovery cm gap={100*tailGap:F2} tip={100*tailTip:F2} minY={100*Lowest(recovery):F2}");
     }
 }

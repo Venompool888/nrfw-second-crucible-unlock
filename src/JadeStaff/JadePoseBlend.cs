@@ -473,11 +473,15 @@ namespace NRFWJadeStaff
             // B2 to a low release straddles a half turn. Resolve quaternion
             // signs against the same authored apex on both sides of the tie.
             // The apex selects the arc only. The body need not visit it.
+            float turn = Charge.TurnWeight(weight);
             var rotation = Charge.Apex is { } apex && MathF.Abs(Dot(from, to)) < .5f
-                ? BlendArc(from, to, weight, Dot(from, apex) * Dot(to, apex) < 0 ? -1 : 1)
-                : BlendRotation(from, to, previous, weight);
+                ? BlendArc(from, to, turn, Dot(from, apex) * Dot(to, apex) < 0 ? -1 : 1)
+                : BlendRotation(from, to, previous, turn);
+            var scale = Vec3.Lerp(Source.LocalScale, pose.LocalScale, weight);
+            if (Charge.Apex.HasValue && Source.LocalScale.Z < pose.LocalScale.Z)
+                scale = scale with { Z = Source.LocalScale.Z + weight * weight * (scale.Z - Source.LocalScale.Z) };
             return new WeaponPose6DoF(Vec3.Lerp(Source.LocalPosition, pose.LocalPosition, weight),
-                rotation, Vec3.Lerp(Source.LocalScale, pose.LocalScale, weight), true);
+                rotation, scale, true);
         }
 
         // Only the displayed skeleton and prop use interpolation. Keep the
