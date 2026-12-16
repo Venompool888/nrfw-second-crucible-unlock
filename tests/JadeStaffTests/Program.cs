@@ -765,12 +765,12 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     double fallbackAngle = JadeStaffPolicy.ComputeInitialOrbitAngleRad(10.0, 5.0, 10.0, 5.0, 0.0, 1.0);
     Assert(NearD(fallbackAngle, Math.PI * 0.5, 1e-6), "zero-offset fallback places orbit start at chest-front (+Z)");
 
-    // Verify one-shot forward cone soft-lock micro-aim (+-30 deg / 9.5m / max 18 deg correction)
+    // Verify the initial reference direction. The guide approaches it over time.
     var candsNear = new[]
     {
         new RazorRangSoftLockCandidate(1UL, 6.0 * Math.Sin(12.0 * Math.PI / 180.0), 6.0 * Math.Cos(12.0 * Math.PI / 180.0)),
     };
-    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsNear, 9.5, 0.866, 18.0, out double ax1, out double az1),
+    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsNear, 9.5, 0.866, 18.0, out double ax1, out double az1, out var picked) && picked.EntityRaw == 1,
         "soft-lock engages target at +12 deg / 6m inside +-30 deg cone");
     double deg1 = Math.Atan2(ax1, az1) * (180.0 / Math.PI);
     Assert(NearD(deg1, 12.0, 0.1), "soft-lock aligns cleanly to +12 deg target");
@@ -779,7 +779,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     {
         new RazorRangSoftLockCandidate(2UL, 7.0 * Math.Sin(26.0 * Math.PI / 180.0), 7.0 * Math.Cos(26.0 * Math.PI / 180.0)),
     };
-    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsEdge, 9.5, 0.866, 18.0, out double ax2, out double az2),
+    Assert(JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsEdge, 9.5, 0.866, 18.0, out double ax2, out double az2, out _),
         "soft-lock engages target at +26 deg / 7m inside +-30 deg cone");
     double deg2 = Math.Atan2(ax2, az2) * (180.0 / Math.PI);
     Assert(NearD(deg2, 18.0, 0.1), "soft-lock caps max correction strictly to 18 deg");
@@ -789,7 +789,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
         new RazorRangSoftLockCandidate(3UL, 5.0 * Math.Sin(45.0 * Math.PI / 180.0), 5.0 * Math.Cos(45.0 * Math.PI / 180.0)),
         new RazorRangSoftLockCandidate(4UL, 0.0, 12.0),
     };
-    Assert(!JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsOut, 9.5, 0.866, 18.0, out double ax3, out double az3) &&
+    Assert(!JadeStaffPolicy.ComputeRazorRangSoftLockAim(0, 0, 0, 1, candsOut, 9.5, 0.866, 18.0, out double ax3, out double az3, out _) &&
            NearD(ax3, 0.0, 1e-6) && NearD(az3, 1.0, 1e-6),
         "soft-lock ignores targets outside +-30 deg cone or > 9.5m range");
 }
@@ -1256,6 +1256,7 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 }
 
 StudioComboTests.Run(Assert, AssertThrows<InvalidDataException>);
+RazorRangFlightTests.Run(Assert);
 LiveTuningTests.Run(Assert);
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;

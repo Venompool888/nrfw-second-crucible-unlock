@@ -1881,8 +1881,10 @@ namespace NRFWJadeStaff
             double minDot,
             double maxCorrectionDeg,
             out double outAimX,
-            out double outAimZ)
+            out double outAimZ,
+            out RazorRangSoftLockCandidate chosen)
         {
+            chosen = default;
             double baseLen = Math.Sqrt(baseAimX * baseAimX + baseAimZ * baseAimZ);
             double bx = baseLen > 1e-5 ? baseAimX / baseLen : 0.0;
             double bz = baseLen > 1e-5 ? baseAimZ / baseLen : 1.0;
@@ -1904,7 +1906,7 @@ namespace NRFWJadeStaff
                 double dx = c.X - originX;
                 double dz = c.Z - originZ;
                 double distSq = dx * dx + dz * dz;
-                if (distSq < 0.04 || distSq > maxRangeSq)
+                if (c.EntityRaw == 0 || !double.IsFinite(distSq) || distSq < 0.04 || distSq > maxRangeSq)
                     continue;
                 double dist = Math.Sqrt(distSq);
                 double nx = dx / dist;
@@ -1915,8 +1917,9 @@ namespace NRFWJadeStaff
 
                 // Favor centered targets first, breaking ties toward closer enemies.
                 double score = dot * 2.0 - (dist / maxRangeMeters) * 0.35;
-                if (score > bestScore)
+                if (score > bestScore || (score == bestScore && c.EntityRaw < chosen.EntityRaw))
                 {
+                    chosen = c;
                     bestScore = score;
                     bestDirX = nx;
                     bestDirZ = nz;
