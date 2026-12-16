@@ -17,9 +17,12 @@ namespace NRFWJadeStaff
             internal RazorRangGuide Guide;
             internal RazorRangGround Ground;
             internal RazorRangAscent Ascent;
+            internal RazorRangIntent Intent;
             internal ulong OrbitLock;
             internal FPVector3 OutboundVelocity;
             internal bool Trace;
+            internal ulong CastLock, CastPreferred, TraceTarget;
+            internal RazorRangApproach Approach;
             internal double LaunchY;
             internal double NextTrace;
             internal bool LoggedSlope;
@@ -36,6 +39,7 @@ namespace NRFWJadeStaff
         private const int QuarantineFrames = 600;
 
         private static readonly Dictionary<ulong, RazorRangHoldState> HoldStatesByHero = new();
+        private static readonly Dictionary<ulong, RazorRangCast> CastsByHero = new();
         private static readonly Dictionary<ulong, RazorRangFlightState> FlightStatesByProjectile = new();
         private static readonly ConcurrentDictionary<ulong, bool> StraightPhaseFlags = new();
         private static readonly Dictionary<ulong, long> Quarantine = new();
@@ -98,6 +102,7 @@ namespace NRFWJadeStaff
         internal static void ResetRuntime()
         {
             HoldStatesByHero.Clear();
+            CastsByHero.Clear();
             FlightStatesByProjectile.Clear();
             StraightPhaseFlags.Clear();
             Quarantine.Clear();
@@ -197,6 +202,17 @@ namespace NRFWJadeStaff
 
             long activeActionGuid = ac->ActionLayerData.Id.Value;
 
+            if (JadeStaffPolicy.IsJadeRazorRangActionGuid(activeActionGuid))
+            {
+                if (!CastsByHero.TryGetValue(hero.Raw, out var cast))
+                    CastsByHero[hero.Raw] = cast = new RazorRangCast();
+                var manual = ReadLock(f, hero, out var soft);
+                cast.Observe(f.Number, activeActionGuid == JadeStaffPolicy.ActionRazorRang2Guid,
+                    ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer], ac->ActionCtx.Time.RawValue,
+                    manual.EntityRaw, soft.IsValid ? soft.Raw : ac->ActionCtx.Target.Raw);
+            }
+            else CastsByHero.Remove(hero.Raw);
+
             // Only verified, offline samples from the matching Studio take. Reuse the existing
             // action observation hook and leave all simulation state untouched.
             if (session.B2124Spec.Studio is { UseComboCadence: true })
@@ -278,6 +294,7 @@ namespace NRFWJadeStaff
                 // ActionData.Execute -> Hero.TryConsumeCost atomically drains Focus once (and respects
                 // Focus cost reduction modifiers + FocusSpent events). Do not drain manually here.
                 int execResult = ac->Execute(f, secondAction, null, false, FP._0, ActionComponent.ActionLayer, false, true, default);
+                if (CastsByHero.TryGetValue(hero.Raw, out var firstCast)) firstCast.FollowUpQueued = true;
                 if (!_loggedFirstSecondThrow)
                 {
                     _loggedFirstSecondThrow = true;
@@ -534,11 +551,15 @@ namespace NRFWJadeStaff
                     return true;
 
                 bool verified = __0.IsVerified;
+                bool second = __instance.Guid.Value == JadeStaffPolicy.RazorRangSecondProjectileGuid;
                 if (!FlightStatesByProjectile.TryGetValue(__1.Raw, out state))
                 {
                     if (!verified)
                         return true;
                     FlightStatesByProjectile[__1.Raw] = state = new RazorRangFlightState();
+                    state.Intent = CaptureCast(__0, proj->InstigatorRef, second);
+                    state.CastLock = state.Intent.Manual;
+                    state.CastPreferred = state.Intent.Preferred;
                     StraightPhaseFlags[__1.Raw] = false;
                     if (!_loggedFirstProjSpawn)
                     {
@@ -556,7 +577,6 @@ namespace NRFWJadeStaff
                 }
 
                 long curTimeRaw = proj->StateTime.RawValue;
-                bool second = __instance.Guid.Value == JadeStaffPolicy.RazorRangSecondProjectileGuid;
                 bool advance = verified && curTimeRaw != state.LastStateTimeRaw;
                 if (verified)
                 {
@@ -569,6 +589,10 @@ namespace NRFWJadeStaff
                         state.Ground = default;
                         state.Guide = default;
                         state.Ascent = default;
+                        state.Intent = default;
+                        state.CastLock = state.CastPreferred = state.TraceTarget = 0;
+                        state.Approach = default;
+                        state.Trace = state.LoggedGap = state.LoggedSlope = false;
                         state.OrbitLock = 0;
                         state.StraightEntered = curTimeRaw >= JadeStaffPolicy.SecondsToRawFP(JadeStaffPolicy.RazorRangOrbitDurationSeconds);
                         if (state.StraightEntered)
@@ -628,13 +652,23 @@ namespace NRFWJadeStaff
 
                 var owner = proj->InstigatorRef;
                 var ascent = state.Ascent;
+                var intent = state.Intent;
+                RazorRangSoftLockCandidate locked = default;
+                bool remembered = false;
+                if (!state.StraightEntered)
+                {
+                    locked = ReadLock(__0, owner, out var soft);
+                    intent.Observe(locked.EntityRaw, soft.Raw);
+                    if (verified) state.Intent = intent;
+                    if (locked.EntityRaw == 0 && intent.Manual != 0)
+                        remembered = TryReadEnemy(__0, owner, new EntityRef { Raw = intent.Manual }, out locked);
+                }
                 // An explicit upper target can start lifting the second half of
                 // the orbit. Keep this inside the existing 3D orbit speed clamp.
                 double orbitHeight = JadeStaffPolicy.RazorRangChestHeightOffsetMeters;
                 if (!state.StraightEntered && stateTimeSec < JadeStaffPolicy.RazorRangOrbitDurationSeconds &&
                     stateTimeSec + dtSec > RazorRangAscent.HalfOrbit)
                 {
-                    var locked = ReadLock(__0, owner, out _);
                     if (locked.EntityRaw != state.OrbitLock)
                     {
                         ascent = PlanAscent(__0, ownerX, ownerY, ownerZ, locked);
@@ -674,6 +708,7 @@ namespace NRFWJadeStaff
                     if (!verified)
                         return false;
                     state.Expired = true;
+                    FinishApproach(__1.Raw, state, "expired");
                     stopAttempted = true;
                     __instance.StopProjectile(__0, __1, (ProjectileStopReason)JadeStaffPolicy.ProjectileStopReasonExpired, projTf->RawPosition, default);
                     FlightStatesByProjectile.Remove(__1.Raw);
@@ -700,7 +735,10 @@ namespace NRFWJadeStaff
                 RazorRangSoftLockCandidate target = default;
                 if (step.EnteredStraightThisTick)
                 {
-                    target = BeginFlight(__0, owner, curX, ownerY, curZ, aimX, aimZ, second, ref guide, out bool manual);
+                    double? castHeading = state.HasOrbitOrigin && state.CastPreferred != 0 &&
+                        state.CastPreferred == intent.Preferred ? state.OrbitStartAngleRad : null;
+                    target = BeginFlight(__0, owner, curX, ownerY, curZ, aimX, aimZ, second, locked,
+                        intent.Preferred, castHeading, ref guide, out string source);
                     if (target.EntityRaw != state.OrbitLock)
                         ascent = PlanAscent(__0, ownerX, ownerY, ownerZ, target);
                     double lip = ascent.Planned ? FindPlatformStart(__0, curX, curZ, target) : .8;
@@ -712,11 +750,13 @@ namespace NRFWJadeStaff
                         // Only this transition permits an orbit and outbound hit on the same foe.
                         proj->DamageId += 1;
                         state.Trace = _loggedFlights++ < 160;
+                        if (state.Trace) state.TraceTarget = target.EntityRaw;
                         state.LaunchY = curY;
                         state.NextTrace = stateTimeSec + .12;
                         if (state.Trace)
-                            JadeStaffMod.Write($"razorRang orbit->straight entity={__1.Raw} throw={(second ? 2 : 1)} manual={manual} target={target.EntityRaw}" +
+                            JadeStaffMod.Write($"razorRang orbit->straight entity={__1.Raw} throw={(second ? 2 : 1)} manual={locked.EntityRaw != 0} target={target.EntityRaw}" +
                                 $" forward=({aimX:F2},{aimZ:F2}) aim=({guide.X:F2},{guide.Z:F2}) climb={ascent.Active} lip={lip:F2}" +
+                                $" source={(remembered ? "retained" : source)} castLock={state.CastLock} orbitLock={state.OrbitLock} preferred={intent.Preferred}" +
                                 (target.EntityRaw == 0 ? "" : $" relative=({target.X - curX:F2},{target.Y - ownerY:F2},{target.Z - curZ:F2}) lift={curY - ownerY - orbitHeight:F2}"));
                     }
                 }
@@ -742,7 +782,7 @@ namespace NRFWJadeStaff
                         ahead = SampleFloor(__0, curX + 2 * dx, next, curZ + 2 * dz, band, out _);
                 }
                 double terrainGrade = ground.Follow(dtSec, curY, distance, here, next, ahead);
-                double grade = ascent.Grade(dtSec, curX, curY, curZ, terrainGrade);
+                double grade = ascent.Grade(dtSec, curX, curY, curZ, terrainGrade, ground.HasSurface);
                 double horizontal = speed / Math.Sqrt(1 + grade * grade);
                 proj->Velocity = Vector(dirX * horizontal, grade * horizontal, dirZ * horizontal);
                 if (!advance) return true;
@@ -752,18 +792,31 @@ namespace NRFWJadeStaff
                 state.Ground = ground;
                 if (state.Trace)
                 {
+                    // Read the original enemy even during coasting. These samples
+                    // must never be passed back to the guide after commitment.
+                    if (state.TraceTarget != 0)
+                    {
+                        var observed = target;
+                        if (!tracking && !step.EnteredStraightThisTick)
+                            TryReadEnemy(__0, owner, new EntityRef { Raw = state.TraceTarget }, out observed);
+                        if (observed.EntityRaw != state.TraceTarget)
+                            FinishApproach(__1.Raw, state, "target-unavailable");
+                        else if (state.Approach.Observe(stateTimeSec, curX - observed.X,
+                            curY - observed.Y - JadeStaffPolicy.RazorRangChestHeightOffsetMeters, curZ - observed.Z))
+                            FinishApproach(__1.Raw, state, "passed");
+                    }
                     if (stateTimeSec >= state.NextTrace)
                     {
                         state.NextTrace += .20;
                         JadeStaffMod.Write($"razorRang path entity={__1.Raw} time={stateTimeSec:F3} dir=({dirX:F2},{dirZ:F2})" +
-                            $" dy={curY - state.LaunchY:F2} grade={grade:F2} clearance={curY - here:F2} floor={centreSource}/{nextSource} climb={ascent.Active}");
+                            $" dy={curY - state.LaunchY:F2} grade={grade:F2} clearance={curY - here:F2} floor={centreSource}/{nextSource} climb={ascent.Active} bridge={ascent.Bridging}");
                     }
                     if (tracking && state.Guide.Target == 0)
                         JadeStaffMod.Write($"razorRang coast entity={__1.Raw} time={stateTimeSec:F3} dir=({dirX:F2},{dirZ:F2})");
                     if (!ground.HasSurface && !ascent.Active && !state.LoggedGap)
                     {
                         state.LoggedGap = true;
-                        JadeStaffMod.Write($"razorRang level fallback entity={__1.Raw} time={stateTimeSec:F3} floor={centreSource}/{nextSource} clearance={curY - here:F2} rise={next - here:F2}");
+                        JadeStaffMod.Write($"razorRang gap entity={__1.Raw} time={stateTimeSec:F3} floor={centreSource}/{nextSource} clearance={curY - here:F2} rise={next - here:F2} bridge={ascent.Bridging} grade={grade:F2}");
                     }
                     if (!state.LoggedSlope && Math.Abs(grade) > 0.05)
                     {
@@ -955,20 +1008,32 @@ namespace NRFWJadeStaff
         }
 
         // Once per throw. Subsequent ticks look up only the captured entity.
-        private static RazorRangSoftLockCandidate BeginFlight(Frame f, EntityRef owner, double x, double y, double z,
-            double forwardX, double forwardZ, bool second, ref RazorRangGuide guide, out bool manual)
+        private static RazorRangIntent CaptureCast(Frame f, EntityRef owner, bool second)
         {
-            manual = false;
+            if (!owner.IsValid || !f.Exists(owner) || _actionIdx <= 0 || !f.Has(owner, _actionIdx) ||
+                !CastsByHero.TryGetValue(owner.Raw, out var cast)) return default;
+            var ac = (ActionComponent*)f.GetPointer(owner, _actionIdx);
+            if (ac == null || ac->ActionLayerData.Id.Value != (second ?
+                JadeStaffPolicy.ActionRazorRang2Guid : JadeStaffPolicy.ActionRazorRang1Guid)) return default;
+            return cast.Capture(f.Number, second, ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer],
+                ac->ActionCtx.Time.RawValue);
+        }
+
+        private static RazorRangSoftLockCandidate BeginFlight(Frame f, EntityRef owner, double x, double y, double z,
+            double forwardX, double forwardZ, bool second, RazorRangSoftLockCandidate locked, ulong preferredRaw,
+            double? castHeading, ref RazorRangGuide guide, out string source)
+        {
+            source = "none";
             SoftLockCandidateBuffer.Clear();
             if (!owner.IsValid || !f.Exists(owner) || _npcIdx <= 0)
                 return guide.Begin(second, x, z, forwardX, forwardZ, SoftLockCandidateBuffer);
-            var locked = ReadLock(f, owner, out var preferred);
             if (locked.EntityRaw != 0)
             {
                 SoftLockCandidateBuffer.Add(locked);
-                manual = true;
+                source = "manual";
                 return guide.Begin(second, x, z, forwardX, forwardZ, SoftLockCandidateBuffer, true);
             }
+            var preferred = new EntityRef { Raw = preferredRaw };
             if (!preferred.IsValid && _actionIdx > 0 && f.Has(owner, _actionIdx))
             {
                 var ac = (ActionComponent*)f.GetPointer(owner, _actionIdx);
@@ -977,8 +1042,13 @@ namespace NRFWJadeStaff
             if (TryReadEnemy(f, owner, preferred, out var native) && native.WithinAutoHeight(x, y, z))
             {
                 SoftLockCandidateBuffer.Add(native);
-                var chosen = guide.Begin(second, x, z, forwardX, forwardZ, SoftLockCandidateBuffer);
-                if (chosen.EntityRaw != 0) return chosen;
+                var chosen = guide.Begin(second, x, z, forwardX, forwardZ, SoftLockCandidateBuffer,
+                    preferredHeading: castHeading);
+                if (chosen.EntityRaw != 0)
+                {
+                    source = "native";
+                    return chosen;
+                }
                 SoftLockCandidateBuffer.Clear();
             }
 
@@ -992,7 +1062,18 @@ namespace NRFWJadeStaff
                     TryReadEnemy(f, owner, entity, out var candidate) && candidate.WithinAutoHeight(x, y, z))
                     SoftLockCandidateBuffer.Add(candidate);
             }
-            return guide.Begin(second, x, z, forwardX, forwardZ, SoftLockCandidateBuffer);
+            var scanned = guide.Begin(second, x, z, forwardX, forwardZ, SoftLockCandidateBuffer);
+            if (scanned.EntityRaw != 0) source = "scan";
+            return scanned;
+        }
+
+        private static void FinishApproach(ulong entity, RazorRangFlightState state, string reason)
+        {
+            if (state.TraceTarget == 0) return;
+            var a = state.Approach;
+            JadeStaffMod.Write($"razorRang approach entity={entity} target={state.TraceTarget} end={reason}" +
+                $" time={a.Time:F3} horizontal={a.Horizontal:F2} vertical={a.Vertical:F2}");
+            state.TraceTarget = 0;
         }
 
         private static void PruneDeadProjectiles(Frame f)
@@ -1003,6 +1084,7 @@ namespace NRFWJadeStaff
                 var e = new EntityRef { Raw = raw };
                 if (!EntityRefExtensions.ExistsAndNotPendingDestruction(e, f))
                 {
+                    FinishApproach(raw, FlightStatesByProjectile[raw], "removed");
                     FlightStatesByProjectile.Remove(raw);
                     StraightPhaseFlags.TryRemove(raw, out _);
                 }

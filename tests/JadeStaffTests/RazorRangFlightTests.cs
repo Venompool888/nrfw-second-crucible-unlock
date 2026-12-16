@@ -11,6 +11,15 @@ internal static class RazorRangFlightTests
 
     internal static void Run(Action<bool, string> check)
     {
+        TestCastLock(check);
+        var pass = new RazorRangApproach();
+        check(!pass.Observe(.4, .3, -.3, -.75) && pass.Observe(.44, .3, .1, .25) &&
+            Math.Abs(pass.Time - .43) < 1e-7 && Math.Abs(pass.Horizontal - .3) < 1e-7 && Math.Abs(pass.Vertical) < 1e-7,
+            "measure the lateral and vertical offsets at the crossing between simulation ticks");
+        var diagonal = new RazorRangApproach();
+        check(!diagonal.Observe(.4, 2, 1, 2) && !diagonal.Observe(.45, .5, 1, .5) &&
+            diagonal.Observe(.5, -.5, 2, -.5) && diagonal.Horizontal < 1e-7 &&
+            Math.Abs(diagonal.Vertical - 1.5) < 1e-7, "distinguish flying high from missing to the side");
         var guide = new RazorRangGuide();
         var near = new Enemy(17, 1.7, 8.5);
         var far = new Enemy(11, 4, 14);
@@ -25,6 +34,16 @@ internal static class RazorRangFlightTests
             "follow-up does not turn backwards or acquire outside its reach");
         guide.Steer(.016, 0, 0, near);
         check(guide.X == 0 && guide.Z == 1 && guide.Target == 0, "empty cast cannot latch on mid-flight");
+        var preferred = new Enemy(9, 0, 7, 0);
+        foreach (bool second in new[] { false, true })
+        {
+            check(guide.Begin(second, 0, 0, 1, -.1, new[] { preferred }, preferredHeading: Math.PI / 2) == preferred &&
+                guide.Z > .99, "keep native cast target through a right-angle turn during the orbit");
+            check(guide.Begin(second, 0, 0, 1, 0, new[] { behind }, preferredHeading: Math.PI / 2).EntityRaw == 0 &&
+                guide.X == 1, "no alternate direction when outside both cones");
+            check(guide.Begin(second, 0, 0, 1, 0, new[] { preferred with { Z = 25 } },
+                preferredHeading: Math.PI / 2).EntityRaw == 0, "cast direction cannot extend soft range");
+        }
         check(guide.Begin(false, 0, 0, 0, 1, new[] { far }, true).EntityRaw == far.EntityRaw &&
               Math.Abs(guide.X / guide.Z - far.X / far.Z) < 1e-6, "manual aim takes priority over assist");
         foreach (bool second in new[] { false, true })
@@ -143,6 +162,22 @@ internal static class RazorRangFlightTests
             TestUpperLevel(check, dt, 9, 4, .5);
             TestUpperLevel(check, dt, 16, 4, .35);
             TestLockedOverhead(check, dt);
+            TestOffAxis(check, dt, true, new Enemy(51, 1.5, 2), .10);
+            TestOffAxis(check, dt, true, new Enemy(52, -3, 3.1), .32);
+            TestOffAxis(check, dt, true, new Enemy(53, 6.5, 7), .40);
+            TestOffAxis(check, dt, false, new Enemy(54, 1.3, 2.7), .48);
+            TestOffAxis(check, dt, false, new Enemy(55, 3.08, 8.46), .38);
+            TestOffAxis(check, dt, false, new Enemy(56, -2.78, 8.56), .38);
+            TestLightSteering(check, dt);
+            TestGap(check, dt, 12.22, -1.92, 0);
+            TestGap(check, dt, 11.02, -1.93, -.82);
+            TestGap(check, dt, 8, 1.14, 0);
+            TestLowerPlatform(check, dt);
+            foreach (bool second in new[] { false, true })
+            {
+                TestMovingLock(check, dt, second, 12.22, 2.5);
+                TestMovingLock(check, dt, second, 16, -2.5);
+            }
         }
 
         foreach (var level in new[] {
@@ -153,6 +188,17 @@ internal static class RazorRangFlightTests
             check(level.OrbitLift(.35) == 0, "a ramp, small bump, gap or lower floor does not initiate a high arc");
 
         var ground = new RazorRangGround();
+        var route = new RazorRangAscent();
+        route.Launch(0, Height, 0, new Enemy(81, 0, 12, -2));
+        check(route.Grade(.016, 0, Height, 1, .28, true) == .28 && !route.Bridging,
+            "a valid surface wins over a lower target under the bridge");
+        check(route.Grade(.016, 0, Height, 2, 0, false) < 0 && route.Bridging &&
+              route.Grade(.016, 0, Height, 3, -.22, true) == -.22 && !route.Bridging,
+            "recover the real slope immediately after missing terrain");
+        check(route.Grade(.016, 0, Height, 11, 0, false) == 0 && !route.Bridging,
+            "do not dive into a lower level if a solid floor ends too late");
+        route.Launch(0, Height, 0, default);
+        check(route.Grade(.016, 0, Height, 0, 0, false) == 0 && !route.Bridging, "no height plan on an empty cast");
         check(ground.Follow(.016, Height, .6, 0, .2, .4) > 0, "anticipates rising ground ahead");
         check(ground.Follow(.016, Height, .6, 0, double.NaN, .4) == 0, "no floor holds height");
         check(ground.Follow(.016, Height, .6, 0, -3, -3) == 0, "no diving at a cliff");
@@ -176,6 +222,157 @@ internal static class RazorRangFlightTests
         check(RazorRangGround.OrbitLift(.35, double.NaN) == 0 &&
               RazorRangGround.OrbitLift(.35, 2) == 0 &&
               RazorRangGround.OrbitLift(.10, .3) == 0, "orbit ignores cliffs, missing data and early samples");
+    }
+
+    private static void TestLightSteering(Action<bool, string> check, double dt)
+    {
+        var guide = new RazorRangGuide();
+        var offset = new Enemy(57, 3.08, 8.46);
+        guide.Begin(false, 0, 0, 0, 1, new[] { offset });
+        double yaw = Math.Atan2(guide.X, guide.Z), spent = 0;
+        for (double t = 0; t < .24; t += dt)
+        {
+            guide.Steer(dt, 0, 0, offset with { X = offset.X + .12 * Math.Sin(30 * t) });
+            double next = Math.Atan2(guide.X, guide.Z);
+            spent += Math.Abs(next - yaw);
+            yaw = next;
+        }
+        check(spent > .05 && spent <= Math.PI / 18 + 1e-6 && guide.Target == 0,
+            "initial correction leaves a limited light arc under continuous movement");
+        guide.Begin(false, 0, 0, 0, 1, new[] { offset }, true);
+        guide.Steer(dt, 0, 0, offset);
+        double heading = guide.X;
+        guide.Steer(dt, 0, 0, offset with { X = offset.X + dt * 12 });
+        check(guide.Target == 0 && guide.X == heading, "a sharp lateral dash breaks the light arc");
+    }
+
+    private static void TestMovingLock(Action<bool, string> check, double dt, bool second, double range, double strafe)
+    {
+        var guide = new RazorRangGuide();
+        var enemy = new Enemy(31, 0, range, 0);
+        guide.Begin(second, 0, 0, 1, 0, new[] { enemy }, true);
+        double x = 0, z = 0, error = double.NaN;
+        for (double t = 0; t < .65; t += dt)
+        {
+            guide.Steer(dt, x, z, enemy with { X = t * strafe });
+            if (z < range && z + guide.Z * Speed * dt >= range)
+            {
+                double until = (range - z) / (guide.Z * Speed);
+                error = Math.Abs(x + guide.X * Speed * until - (t + until) * strafe);
+            }
+            x += guide.X * Speed * dt;
+            z += guide.Z * Speed * dt;
+        }
+        check(error < (second ? .22 : .35) && guide.Target == 0,
+            $"manual strafe {1 / dt:F0}Hz second={second} range={range} miss={error:F3}");
+    }
+
+    private static void TestCastLock(Action<bool, string> check)
+    {
+        var cast = new RazorRangCast();
+        cast.Observe(10, false, 5, 100, 17, 45);
+        cast.Observe(11, false, 5, 110, 0, 45);
+        var first = cast.Capture(12, false, 5, 120);
+        first.Observe(0, 22);
+        check(first.Manual == 17, "missing controller lock at spawn or exit must not redirect a manual cast");
+        check(cast.Capture(12, true, 5, 120).Manual == 0 &&
+              cast.Capture(12, false, 6, 120).Manual == 0 &&
+              cast.Capture(12, false, 5, 90).Manual == 0 &&
+              cast.Capture(20, false, 5, 120).Manual == 0, "ignore stale or mismatched action when copying into flight");
+        cast.FollowUpQueued = true;
+        cast.Observe(12, true, 6, 0, 0, 0);
+        var second = cast.Capture(13, true, 6, 10);
+        check(second.Manual == 17, "held follow-up keeps the first lock across action replacement");
+        second.Observe(32, 0);
+        second.Observe(0, 45);
+        check(second.Manual == 32 && first.Manual == 17, "explicit retarget is local to each orbit");
+        cast.Observe(13, false, 7, 0, 0, 0);
+        check(cast.Capture(14, false, 7, 10).Manual == 0, "new first cast must start empty");
+        cast.Observe(14, false, 7, 10, 28, 0);
+        cast.Observe(15, true, 8, 0, 0, 0);
+        check(cast.Capture(16, true, 8, 20).Manual == 0, "unrelated follow-up cannot borrow a previous cast");
+        cast.Observe(16, false, 9, 0, 0, 43);
+        cast.Observe(17, false, 9, 10, 0, 0);
+        var soft = cast.Capture(18, false, 9, 20);
+        check(soft.Preferred == 43 && soft.Manual == 0, "native assist survives an empty read without becoming a hard lock");
+        cast.Observe(18, false, 9, 2, 0, 0);
+        check(cast.Capture(19, false, 9, 10).Preferred == 0, "action rewind forgets future choices");
+    }
+
+    private static void TestOffAxis(Action<bool, string> check, double dt, bool second, Enemy enemy, double tolerance)
+    {
+        var guide = new RazorRangGuide();
+        var picked = guide.Begin(second, 0, 0, 0, 1, new[] { enemy });
+        double x = 0, z = 0, closest = double.PositiveInfinity;
+        for (double t = 0; t < .65; t += dt)
+        {
+            guide.Steer(dt, x, z, enemy);
+            double step = Speed * dt;
+            double along = Math.Clamp((enemy.X - x) * guide.X + (enemy.Z - z) * guide.Z, 0, step);
+            double dx = enemy.X - x - along * guide.X, dz = enemy.Z - z - along * guide.Z;
+            closest = Math.Min(closest, Math.Sqrt(dx * dx + dz * dz));
+            x += step * guide.X;
+            z += step * guide.Z;
+        }
+        check(picked == enemy && closest < tolerance,
+            $"side target in cone at {1 / dt:F0}Hz second={second} id={enemy.EntityRaw}, lateral miss={closest:F3}");
+    }
+
+    private static void TestLowerPlatform(Action<bool, string> check, double dt)
+    {
+        // A locked enemy across an open gap. The controller goes blank,
+        // guidance commits, and a real lower platform returns near the enemy.
+        var intent = new RazorRangIntent();
+        intent.Observe(74, 0);
+        intent.Observe(0, 0);
+        var enemy = new Enemy(74, -4.73, 11.27, -1.92);
+        var guide = new RazorRangGuide();
+        var picked = guide.Begin(false, 0, 0, 1, 0, new[] { enemy }, intent.Manual == enemy.EntityRaw);
+        var ground = new RazorRangGround();
+        var arc = new RazorRangAscent();
+        var pass = new RazorRangApproach();
+        arc.Launch(0, Height, 0, picked);
+        double x = 0, z = 0, y = Height, probe = RazorRangGround.ProbeSpacing(dt);
+        bool bridged = false, recovered = false, passed = false;
+        for (double t = 0; t < .65; t += dt)
+        {
+            if (pass.Observe(t, x - enemy.X, y - enemy.Y - Height, z - enemy.Z)) { passed = true; break; }
+            guide.Steer(dt, x, z, guide.Target == 0 ? default : enemy);
+            double floor = z < 2 ? -7.18 : z < 8 ? double.NaN : -1.92;
+            double slope = ground.Follow(dt, y, probe, floor, floor, floor);
+            double grade = arc.Grade(dt, x, y, z, slope, ground.HasSurface);
+            bridged |= arc.Bridging;
+            recovered |= ground.HasSurface && !arc.Bridging && z >= 8;
+            double step = Speed * dt / Math.Sqrt(1 + grade * grade);
+            x += step * guide.X;
+            z += step * guide.Z;
+            y += step * grade;
+        }
+        check(bridged && recovered && passed && guide.Target == 0 && pass.Horizontal < .02 && Math.Abs(pass.Vertical) < .12,
+            $"locked lower platform at {1 / dt:F0}Hz lateral={pass.Horizontal:F3} height={pass.Vertical:F3}");
+    }
+
+    private static void TestGap(Action<bool, string> check, double dt, double range, double rise, double lift)
+    {
+        // A lower ledge with no reliable collision samples between caster and enemy.
+        // Measure the actual swept segment, including the part after steering commits.
+        var enemy = new Enemy(92, 0, range, rise);
+        var arc = RazorRangAscent.Plan(0, range, rise, double.NaN);
+        double z = 0, y = Height + lift, atTarget = double.NaN;
+        arc.Launch(0, y, 0, enemy);
+        double last = 0, biggestTurn = 0;
+        for (double t = 0; t < .65; t += dt)
+        {
+            double grade = arc.Grade(dt, 0, y, z, 0);
+            double step = Speed * dt / Math.Sqrt(1 + grade * grade);
+            if (z < range && z + step >= range) atTarget = y + (range - z) * grade;
+            biggestTurn = Math.Max(biggestTurn, Math.Abs(grade - last));
+            y += step * grade;
+            z += step;
+            last = grade;
+        }
+        check(Math.Abs(atTarget - (rise + Height)) < .12 && biggestTurn < .21 && last == 0,
+            $"bridge gap at {1 / dt:F0}Hz range={range:F2} vertical miss={atTarget - rise - Height:F3} peak={biggestTurn:F3}");
     }
 
     private static void TestLockedOverhead(Action<bool, string> check, double dt)
