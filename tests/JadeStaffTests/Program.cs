@@ -322,12 +322,15 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
     var b2 = JadeStaffPolicy.DefaultB2Spec;
     var finisher = JadeStaffPolicy.DefaultB2124Spec;
     var kicks = JadeStaffPolicy.DefaultB2124KicksSpec;
+    Assert(!JadeStaffPolicy.DefaultIncludeB1Opener, "B1 opener is excluded by default for 3-stage B2->Spin->Kicks combo");
+    Assert(JadeStaffPolicy.NormalComboActions(false, true).SequenceEqual(new[] { b2.ActionGuid, finisher.ActionGuid, kicks.ActionGuid }),
+        "default three-stage combo selects B2, B2124_Spin and B2124_Kicks in order when Studio is active");
     Assert(JadeStaffPolicy.NormalComboActions(true, true).SequenceEqual(new[] { b1.ActionGuid, b2.ActionGuid, finisher.ActionGuid, kicks.ActionGuid }),
-        "four taps select B1, B2, B2124_Spin and B2124_Kicks in order when Studio is active");
+        "opt-in four-stage combo selects B1, B2, B2124_Spin and B2124_Kicks in order when Studio is active");
     Assert(JadeStaffPolicy.NormalComboActions(true).SequenceEqual(new[] { b1.ActionGuid, b2.ActionGuid, finisher.ActionGuid }),
-        "three-stage fallback selects B1, B2 and B2124 when Studio is absent");
+        "three-stage B1 fallback selects B1, B2 and B2124 when Studio is absent");
     Assert(JadeStaffPolicy.NormalComboActions(false).SequenceEqual(new[] { b2.ActionGuid, finisher.ActionGuid }),
-        "legacy package has no invisible B1 slot");
+        "legacy package without Kicks or B1 selects B2 and B2124");
     Assert(b1.HitWindows.Length == 1 && b1.HitWindows[0].StartFrame == 14 && b1.HitWindows[0].EndFrame == 20 &&
         b1.QueueStartFrame == 2 && b1.EarlyDodgeCancelFrame == 21 &&
         b1.NextAttackStartFrame == 29 && b1.InterruptActionFrame >= b1.NextAttackStartFrame,
