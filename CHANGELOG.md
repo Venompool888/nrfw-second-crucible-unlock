@@ -1,5 +1,9 @@
 # Version history
 
+## Knowledge base and wiki sync — 2026-12-16
+
+- **T-204** ([PR #380](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/380), merge `cc87ca9`) added the cross-line engineering knowledge base (`docs/kb/`, 7 topics), refreshed `docs/wiki/` and `README*` against `main @ 1fe3dd0` and `excavation @ 2336fa9` (`NRFW Jade Staff 0.1.1`), and integrated `tests/NrfwKnowledgeBase.Tests.ps1` into `verify-local.ps1`. Plugin versions are unchanged.
+
 ## Verification tools — 2026-12-16
 
 - **T-206** ([PR #382](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/382), merge `830a58b`) batches full builds, prefetches PE metadata and runs independent verification suites in parallel. Plugin versions are unchanged.
