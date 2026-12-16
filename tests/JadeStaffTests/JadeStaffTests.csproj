@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net6.0</TargetFramework>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/JadeStaff/AssetFormat.cs" Link="AssetFormat.cs" />
+    <Compile Include="../../src/JadeStaff/JadeCombatClips.cs" Link="JadeCombatClips.cs" />
+    <Compile Include="../../src/JadeStaff/JadeStaffPolicy.cs" Link="JadeStaffPolicy.cs" />
+    <Compile Include="../../src/JadeStaff/JadeStudioCombo.cs" Link="JadeStudioCombo.cs" />
+    <Compile Include="../../src/JadeStaff/JadeSpinRecovery.cs" Link="JadeSpinRecovery.cs" />
+    <Compile Include="../../src/JadeStaff/JadeRun187.cs" Link="JadeRun187.cs" />
+    <Compile Include="../../src/JadeStaff/JadeStaffBuildGuard.cs" Link="JadeStaffBuildGuard.cs" />
+    <Compile Include="../../src/JadeStaff/JadePoseBlend.cs" Link="JadePoseBlend.cs" />
+    <Compile Include="../../src/JadeStaff/JadeRuneArt.cs" Link="JadeRuneArt.cs" />
+    <Compile Include="../../src/JadeStaff/JadeLiveTuning.cs" Link="JadeLiveTuning.cs" />
+  </ItemGroup>
+</Project>
