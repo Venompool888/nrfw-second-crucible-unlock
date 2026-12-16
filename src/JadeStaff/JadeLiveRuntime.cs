@@ -819,6 +819,7 @@ namespace NRFWJadeStaff
 
             var liveHits = actCfg?.Hits;
             DamageBalanceData? strongestStrike = null;
+            JadeChargeContact contact = default;
 
             int count = Math.Min(colliders.Count, baselines.Length);
             for (int i = 0; i < count; ++i)
@@ -846,17 +847,22 @@ namespace NRFWJadeStaff
                     if (!b.IsFootCollider && liveHit.UseThrustTipCollider)
                         colliderIdGuid = JadeStaffPolicy.ThrustTipColliderIdGuid;
 
-                    strike.KickbackMulti = JadeStaffRegistry.MakeFp(liveHit.KickbackMulti);
-                    strike.BasePoiseOffset = JadeStaffRegistry.MakeFp(liveHit.BasePoiseOffset);
-                    strike.BaseStaggerOffset = JadeStaffRegistry.MakeFp(liveHit.BaseStaggerOffset);
-                    if (!JadeLiveTuning.ShouldPreserveCascadeDamageCap(actionKey, liveHit))
-                        strike.DamageCompoundingPercentageModifier = JadeStaffRegistry.MakeFp(liveHit.DamageCompoundingMod);
-                    strike.KnockDown = liveHit.KnockDown;
-                    if (liveHit.KnockDown) strike.DestroyDestructible = true;
-                    strike.AttackDirection = MapAttackDirection(liveHit.AttackDirection);
-                    strike.VisualType = (DamageVisualType)JadeLiveTuning.MapVisualTypeToInt(liveHit.VisualType);
+                    if (!JadeLiveTuning.PreserveChargeStrike(actionKey, liveHit))
+                    {
+                        strike.KickbackMulti = JadeStaffRegistry.MakeFp(liveHit.KickbackMulti);
+                        strike.BasePoiseOffset = JadeStaffRegistry.MakeFp(liveHit.BasePoiseOffset);
+                        strike.BaseStaggerOffset = JadeStaffRegistry.MakeFp(liveHit.BaseStaggerOffset);
+                        if (!JadeLiveTuning.ShouldPreserveCascadeDamageCap(actionKey, liveHit))
+                            strike.DamageCompoundingPercentageModifier = JadeStaffRegistry.MakeFp(liveHit.DamageCompoundingMod);
+                        strike.KnockDown = liveHit.KnockDown;
+                        if (liveHit.KnockDown) strike.DestroyDestructible = true;
+                        strike.AttackDirection = MapAttackDirection(liveHit.AttackDirection);
+                        strike.VisualType = (DamageVisualType)JadeLiveTuning.MapVisualTypeToInt(liveHit.VisualType);
+                    }
                 }
 
+                if (JadeChargeGrip.IsRelease(actionGuid) && !b.IsFootCollider)
+                    contact.Include(startF, endF);
                 FP startFp = JadeStaffRegistry.FrameFP(startF);
                 FP endFp = b.IsStudioInclusive
                     ? FP.FromRaw(JadeStaffPolicy.FrameToRawFP(endF + 1) - 1)
@@ -873,6 +879,9 @@ namespace NRFWJadeStaff
                 if (!strongestStrike.HasValue || strike.BasePoiseOffset.RawValue >= strongestStrike.Value.BasePoiseOffset.RawValue)
                     strongestStrike = strike;
             }
+
+            if (contact.Valid)
+                JadeHeavyAndParryMoves.SyncChargeSections(action, contact);
 
             var dmgCfg = action.DamageConfig;
             if (dmgCfg != null && strongestStrike.HasValue)

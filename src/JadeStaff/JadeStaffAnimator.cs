@@ -69,6 +69,7 @@ namespace NRFWJadeStaff
             internal Vec3? LastChargePalm;
             internal readonly JadePoseBlend Blend = new();
             internal JadeStaffReach StaffReach;
+            internal JadeChargeContact ChargeContact;
             internal bool HasCrossfadeSource;
             internal bool AlignedStart;
             internal float LastWeight;
@@ -418,7 +419,8 @@ namespace NRFWJadeStaff
             }
             if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
             {
-                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default : ReadStaffReach(activeSpec);
+                state.ChargeContact = default;
+                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default : ReadStaffReach(activeSpec, out state.ChargeContact);
                 state.HasCrossfadeSource = !resume && state.ActiveLastFrame && state.HasLastAppliedPose;
                 bool joined = studio != null && !state.Blend.Releasing && state.LastClip?.StudioTiming is { Studio: { } prior } previous &&
                     prior.Start + previous.NextAttackStartFrame == studio.Start &&
@@ -459,7 +461,7 @@ namespace NRFWJadeStaff
             }
             if (clipFrame > previousFrame)
                 JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame,
-                    holdingInput, clip.StudioTiming);
+                    holdingInput, clip.StudioTiming, state.ChargeContact);
 
             float renderTime = state.Blend.SampleTime(tick, actionTimeSec, alpha, clip);
             float poseTime = state.Blend.TargetPoseTime(renderTime);
@@ -576,8 +578,9 @@ namespace NRFWJadeStaff
         }
 
         // Snapshot contact bounds once per execution. Live edits are published between actions.
-        private static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec)
+        private static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec, out JadeChargeContact contact)
         {
+            contact = default;
             var reach = JadeStaffReach.From(spec);
             if (reach.Action == 0 || !JadeStaffRegistry.TryGetRegisteredAction(reach.Action, out var action))
                 return reach;
@@ -588,8 +591,10 @@ namespace NRFWJadeStaff
             {
                 var col = colliders[i];
                 if (col == null || col.ColliderIdRef.Id.Value == JadeStaffPolicy.FootColliderIdGuid) continue;
-                reach = reach.Include(MathF.Round(col.StartTime.RawValue * framesPerRaw),
-                    MathF.Round(col.EndTime.RawValue * framesPerRaw));
+                int start = (int)MathF.Round(col.StartTime.RawValue * framesPerRaw);
+                int end = (int)MathF.Round(col.EndTime.RawValue * framesPerRaw);
+                reach = reach.Include(start, end);
+                if (JadeChargeGrip.IsRelease(reach.Action)) contact.Include(start, end);
             }
             return reach;
         }

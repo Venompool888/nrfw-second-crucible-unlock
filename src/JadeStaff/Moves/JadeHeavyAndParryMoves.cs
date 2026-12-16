@@ -486,11 +486,19 @@ namespace NRFWJadeStaff
                 RebuildChargeD2FallbackCollider(td, spec);
 
             var hit = spec.HitWindows[0];
-            var start = JadeStaffRegistry.FrameFP(hit.StartFrame);
-            td.Sections?.Add(JadeStaffRegistry.MakeSection(
-                (QuantumActionSectionId)JadeStaffPolicy.SectionWindup, FP._0, start));
-            td.Sections?.Add(JadeStaffRegistry.MakeSection(
-                (QuantumActionSectionId)JadeStaffPolicy.SectionImpact, start, JadeStaffRegistry.FrameFP(hit.EndFrame)));
+            JadeChargeContact contact = default;
+            contact.Include(hit.StartFrame, hit.EndFrame);
+            SyncChargeSections(action, contact);
+        }
+
+        internal static void SyncChargeSections(ActionData action, JadeChargeContact contact)
+        {
+            var sections = action.TimelineData?.Sections;
+            if (sections == null || !contact.Valid) return;
+            var start = JadeStaffRegistry.FrameFP(contact.Start);
+            UpdateSectionStart(sections, (QuantumActionSectionId)JadeStaffPolicy.SectionWindup, FP._0, start);
+            UpdateSectionStart(sections, (QuantumActionSectionId)JadeStaffPolicy.SectionImpact, start,
+                JadeStaffRegistry.FrameFP(contact.End));
         }
 
         private static void RebuildChargeD2FallbackCollider(TimelineActionData td, JadeActionTimingSpec spec)

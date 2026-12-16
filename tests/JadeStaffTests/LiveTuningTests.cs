@@ -448,6 +448,44 @@ internal static class LiveTuningTests
                     thrust.Actions["jade_plunge_slam"].Hits![0], isStudioInclusive: false),
                 "untouched plunge slam preserves built-in Overhead & cascade damage cap");
 
+            // The generic preset serializes Right/26 for D2. The registered strike is Overhead/36.
+            const string d2 = JadeLiveTuning.KeyChargeD2;
+            var fasterRelease = baseline.Actions![d2] with { SpeedScale = 1.25 };
+            var baseReleaseHit = fasterRelease.Hits![0];
+            check(!JadeLiveTuning.ShouldApplyLiveHitOverrides(d2, fasterRelease, baseReleaseHit, false),
+                "D2 speed alone never overwrites the registered overhead strike with editor defaults");
+            var shiftedHit = baseReleaseHit with { StartFrameOffset = 4, EndFrameOffset = 5 };
+            var shiftedRelease = fasterRelease with { Hits = new[] { shiftedHit } };
+            check(JadeLiveTuning.ShouldApplyLiveHitOverrides(d2, shiftedRelease, shiftedHit, false),
+                "D2 window edits are still applied without changing impact balance");
+            check(JadeLiveTuning.PreserveChargeStrike(d2, shiftedHit) &&
+                  JadeLiveTuning.PreserveChargeStrike(d2, shiftedHit with { UseThrustTipCollider = true }) &&
+                  !JadeLiveTuning.PreserveChargeStrike(d2, shiftedHit with { KnockDown = false }) &&
+                  !JadeLiveTuning.PreserveChargeStrike(d2, shiftedHit with { AttackDirection = "Thrust" }) &&
+                  !JadeLiveTuning.PreserveChargeStrike("jade_b2", shiftedHit),
+                "only timing or collider changes preserve the built-in D2 strike, explicit strike edits win");
+            var contact = new JadeChargeContact();
+            check(!contact.Valid && contact.Cue(6) == 6, "no live contact falls back to authored cues");
+            contact.Include(11, 17);
+            check(contact.Valid && contact.Start == 11 && contact.End == 17 &&
+                  contact.Cue(2) == 2 && contact.Cue(5) == 9 && contact.Cue(6) == 10,
+                "delayed contact shifts D2 voice and swipe while completion still marks full charge");
+            contact.Include(7, 12);
+            contact.Include(4, 3);
+            check(contact.Start == 7 && contact.End == 17 && contact.Cue(5) == 5 && contact.Cue(6) == 6,
+                "all valid segments contribute to the contact span, excluding inverted ranges");
+            bool cueOrder = true;
+            for (int firstOffset = -12; firstOffset <= 12; firstOffset++)
+            for (int lastOffset = -12; lastOffset <= 12; lastOffset++)
+            {
+                var (start, end) = JadeLiveTuning.ResolveHitWindowFrames(7, 12, firstOffset, lastOffset, 40, false);
+                var c = new JadeChargeContact();
+                c.Include(start, end);
+                cueOrder &= c.Valid && c.Start == start && c.End == end &&
+                    c.Cue(2) >= 0 && c.Cue(2) <= c.Cue(5) && c.Cue(5) <= c.Cue(6) && c.Cue(6) == start - 1;
+            }
+            check(cueOrder, "D2 cues stay ordered before contact for all 625 live offsets");
+
             // Modified jade_b2 switching a hit back to "Right" MUST still apply live override -> AttackDirection.Right (3)
             var b2WithRightHit0 = thrust.Actions!["jade_b2"] with
             {

@@ -438,7 +438,8 @@ namespace NRFWJadeStaff
             int prevFrame,
             int curFrame,
             bool holdingInput,
-            JadeActionTimingSpec? studioTiming)
+            JadeActionTimingSpec? studioTiming,
+            JadeChargeContact chargeContact)
         {
             if (!_enabled || hero == null || hero.Pointer == IntPtr.Zero)
                 return;
@@ -453,6 +454,7 @@ namespace NRFWJadeStaff
             bool Crossed(int frame) => frame >= 0 && prevFrame < frame && frame <= curFrame;
             int Cue(int source)
             {
+                if (JadeChargeGrip.IsRelease(actionGuid)) return chargeContact.Cue(source);
                 var frames = studioTiming?.Studio?.CueFrames;
                 if (frames == null || frames.Length == 0) return source;
                 return source >= 0 && source < frames.Length ? frames[source] : -1;
