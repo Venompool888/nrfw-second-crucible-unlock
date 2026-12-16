@@ -1,5 +1,9 @@
 # Version history
 
+## Verification tools — 2026-12-16
+
+- **T-203** ([PR #378](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/378), merge `0173170`) selects daily tests and hook audits for isolated plugin changes. Shared or ambiguous changes run the full gate.
+
 ## NRFW Darak Dual Boss 0.1.0 — 2026-12-15
 
 - **T-192** ([PR #356](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/356), merge `fa238ac`): Initial public-line release of standalone plugin `NRFWDarakDualBoss.dll` (`0.1.0`), ported from `excavation` `T-183`/`T-194` to restore the Darak Phase 2 severed-head (`npcDarakMutantHead`) dual-boss encounter across the Sewer, Crucible Floor 4, and World Plague Outbreak:
