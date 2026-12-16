@@ -49,13 +49,20 @@ internal static class EmeraldTests
         JadeMeshData Read(string skin, string model) => JadeMeshFormat.ReadFile(Path.Combine(root, skin, model + ".jmesh"));
         var model = Read("classic", "staff");
         var active = JadeEmerald.Split(model);
-        check(active != null && active.Glass.Positions.Length == 280 * 3 && active.Grip.Submeshes.Sum(s => s.Indices.Length) == 1472 * 3,
-            "Original classic staff includes 280 jade and 1472 opaque triangles");
+        check(active != null && active.Glass.Positions.Length == 400 * 3 &&
+            active.Glass.Positions.Count(v => MathF.Abs(v.Z) <= active.Middle) == 120 * 3 &&
+            active.Grip.Submeshes.Sum(s => s.Indices.Length) == 1352 * 3,
+            "Classic staff includes 280 end, 120 bridge and 1352 opaque triangles");
         if (active != null)
         {
             AssertLayout(model, active, check);
+            check(active.Middle is > .133f and < .135f && active.Sections == 3 &&
+                active.Section(2) == (-active.Middle, active.Middle) &&
+                active.Grip.Submeshes.SelectMany(s => s.Indices)
+                    .All(i => MathF.Abs(model.Positions[i].Z) is > .13f and < .46f),
+                "The small third glow stays between wrapped grips and preserves both ferrules");
             Console.WriteLine($"Studio emerald original: {model.Name}, glass={active.Glass.Positions.Length/3}, " +
-                $"grip={active.Grip.Submeshes.Sum(s => s.Indices.Length)/3}, ends=±{active.Start:F4}..{active.End:F4}");
+                $"grip={active.Grip.Submeshes.Sum(s => s.Indices.Length)/3}, ends=±{active.Start:F4}..{active.End:F4}, bridge=±{active.Middle:F4}");
         }
         check(JadeEmerald.Split(Read("emissive", "staff")) == null && JadeEmerald.Split(Read("classic", "glaive")) == null,
             "Alternate staff and glaive keep their authored materials");
@@ -65,9 +72,25 @@ internal static class EmeraldTests
     {
         var shell = layout.Glass;
         var grip = layout.Grip;
+        var original = model.Submeshes.Single(s => s.MaterialSlot == "JAD_GEAR_C_005_Staff");
+        int inner = 0, outer = 0;
+        bool unchanged = true;
+        var preserved = grip.Submeshes.Single(s => s.MaterialSlot == original.MaterialSlot);
+        // Check every oriented face in its original order, including the two caps.
+        for (int i = 0; i < original.Indices.Length; i += 3)
+        {
+            bool opaque = inner + 2 < preserved.Indices.Length &&
+                original.Indices.AsSpan(i, 3).SequenceEqual(preserved.Indices.AsSpan(inner, 3));
+            if (opaque) inner += 3;
+            else for (int j = 0; j < 3; ++j)
+                unchanged &= outer < shell.Positions.Length && shell.Positions[outer++] == model.Positions[original.Indices[i+j]];
+        }
+        check(unchanged && inner == preserved.Indices.Length && outer == shell.Positions.Length &&
+            shell.Submeshes.Single().Indices.SequenceEqual(Enumerable.Range(0, outer)), "No transformed, reordered or duplicated triangles");
         check(shell.Positions.Length + grip.Submeshes.Sum(s => s.Indices.Length) == model.Submeshes.Sum(s => s.Indices.Length)
-            && shell.Positions.All(v => MathF.Abs(v.Z) >= layout.Start && MathF.Abs(v.Z) <= layout.End)
-            && shell.Positions.Count(v => v.Z > 0) == shell.Positions.Length / 2
+            && shell.Positions.All(v => MathF.Abs(v.Z) <= layout.Middle ||
+                MathF.Abs(v.Z) >= layout.Start && MathF.Abs(v.Z) <= layout.End)
+            && shell.Positions.Count(v => v.Z >= layout.Start) == shell.Positions.Count(v => v.Z <= -layout.Start)
             && ReferenceEquals(model.Positions, grip.Positions) && ReferenceEquals(model.Uv0, grip.Uv0),
             "Original silhouette, grip UVs and both long ends survive the material split");
         bool seam = true;
@@ -81,23 +104,26 @@ internal static class EmeraldTests
         check(seam && layout.Start > .43f && layout.Start < .46f && layout.End > 1.43f && layout.End < 1.45f,
             "Glass wrap does not streak at the cylindrical seam");
         bool inside = true, moves = false;
-        int first = 0, last = 0;
+        int first = 0, last = 0, bridge = 0;
         for (int frame = 0; frame < 300; ++frame)
-        for (int i = 0; i < JadeEmerald.Count; ++i)
+        for (int i = 0; i < layout.Count; ++i)
         {
             var m = JadeEmerald.Mote(i, frame / 60f, layout);
             var p = m.Position;
-            float u = (MathF.Abs(p.Z) - layout.Start) / (layout.End - layout.Start);
-            inside &= p.IsFinite && u > 0 && u < 1 && (p.Z > 0) == ((i & 1) == 0) && m.Size > 0;
+            bool center = MathF.Abs(p.Z) < layout.Middle;
+            if (center && m.Core && m.Alpha > 25) bridge++;
+            float u = center ? 0 : (MathF.Abs(p.Z) - layout.Start) / (layout.End - layout.Start);
+            inside &= p.IsFinite && (center || u > 0 && u < 1 && (p.Z > 0) == ((i & 1) == 0)) && m.Size > 0;
             if (m.Core)
             {
                 float r = MathF.Sqrt(p.X * p.X + p.Y * p.Y);
                 inside &= r + m.Size * .5f <= .021f + .018f * u;
-                if (m.Alpha > 25 && u < .15f) first++;
+                if (!center && m.Alpha > 25 && u < .15f) first++;
                 if (m.Alpha > 25 && u > .85f) last++;
                 moves |= p != JadeEmerald.Mote(i, 0, layout).Position;
             }
         }
         check(inside && moves && first > 0 && last > 0, "Moving core lights stay inside both tapered rods from ferrule to tip");
+        check((bridge > 0) == (layout.Middle > 0), "Only illuminate the bridge when it exists");
     }
 }

@@ -10,9 +10,22 @@ namespace NRFWJadeStaff
     // Partition complete triangles at the existing seam. Never cut or stretch a face.
     internal static class JadeEmerald
     {
-        internal sealed record Layout(JadeMeshData Grip, JadeMeshData Glass, float Start, float End);
+        internal sealed record Layout(JadeMeshData Grip, JadeMeshData Glass, float Start, float End, float Middle)
+        {
+            internal int Count => EndLights + (Middle > 0 ? BridgeCore + BridgeHaze : 0);
+            internal int Sections => Middle > 0 ? 3 : 2;
+            internal (float From, float To) Section(int index) => index switch
+            {
+                0 => (Start, End),
+                1 => (-Start, -End),
+                2 when Middle > 0 => (-Middle, Middle),
+                _ => throw new ArgumentOutOfRangeException(nameof(index))
+            };
+        }
         internal readonly record struct Light(Vec3 Position, float Size, byte Alpha, bool Core);
-        internal const int Width = 256, Height = 128, Count = 96;
+        internal const int Width = 512, Height = 128;
+        private const int EndCore = 40, EndHaze = 32, BridgeCore = 12, BridgeHaze = 8;
+        private const int EndLights = 2 * (EndCore + EndHaze);
 
         internal static Layout? Split(JadeMeshData data)
         {
@@ -23,7 +36,7 @@ namespace NRFWJadeStaff
             var metal = new List<int>();
             var crystal = new List<Vec3>();
             var source = original.Indices;
-            float start = float.MaxValue, end = 0;
+            float start = float.MaxValue, end = 0, middle = 0;
             int positive = 0, negative = 0;
             for (int i = 0; i < source.Length; i += 3)
             {
@@ -33,24 +46,33 @@ namespace NRFWJadeStaff
                 float sign = a.Z < 0 ? -1 : 1;
                 float min = MathF.Min(a.Z * sign, MathF.Min(b.Z * sign, c.Z * sign));
                 float max = MathF.Max(a.Z * sign, MathF.Max(b.Z * sign, c.Z * sign));
-                // _Staff contains central grip faces too. Both bevels and end caps
-                // belong to the glass. The metal ferrules use a different slot.
-                if (min < .43f || max < 1.43f)
+                // The short bridge between the two wrapped grips uses the same
+                // green emission island as the ends. Ferrules start beyond it.
+                float extent = MathF.Max(max, -min);
+                if (extent <= .135f)
+                {
+                    middle = MathF.Max(middle, extent);
+                }
+                else if (min < .43f || max < 1.43f)
                 {
                     metal.Add(source[i]);
                     metal.Add(source[i + 1]);
                     metal.Add(source[i + 2]);
                     continue;
                 }
-                if (sign > 0) positive++; else negative++;
-                start = MathF.Min(min, start);
-                end = MathF.Max(max, end);
+                else
+                {
+                    if (sign > 0) positive++; else negative++;
+                    start = MathF.Min(min, start);
+                    end = MathF.Max(max, end);
+                }
                 crystal.Add(a);
                 crystal.Add(b);
                 crystal.Add(c);
             }
             if (positive == 0 || positive != negative || metal.Count == 0 ||
-                !float.IsFinite(start + end) || start > .46f || end > 1.45f) return null;
+                !float.IsFinite(start + end + middle) || start > .46f || end > 1.45f ||
+                middle is > 0 and < .13f) return null;
 
             // Unwrap only the crystal, one triangle at a time. The original end
             // atlases wind in opposite directions and the caps use separate islands.
@@ -61,7 +83,9 @@ namespace NRFWJadeStaff
                 var p = crystal[i];
                 float angle = MathF.Atan2(p.Y, p.X) / MathF.Tau;
                 if (i % 3 != 0) angle -= MathF.Round(angle - uv[i - i % 3].Y);
-                uv[i] = new Vec2((MathF.Abs(p.Z) - start) / (end - start), angle);
+                float longitudinal = MathF.Abs(p.Z) >= start ? (MathF.Abs(p.Z) - start) / (end - start)
+                    : middle > 0 ? .5f + p.Z / (2 * middle) : .5f;
+                uv[i] = new Vec2(longitudinal, angle);
                 triangles[i] = i;
             }
             var slots = (JadeSubmeshData[])data.Submeshes.Clone();
@@ -77,7 +101,7 @@ namespace NRFWJadeStaff
                 Name = data.Name + "_Jade", Positions = crystal.ToArray(), Bounds = data.Bounds, Uv0 = uv,
                 Submeshes = new[] { new JadeSubmeshData { MaterialSlot = original.MaterialSlot, Indices = triangles } }
             };
-            return new Layout(grip, shell, start, end);
+            return new Layout(grip, shell, start, end, middle);
         }
 
         internal static JadeFlow Flow(in JadeStaffBeats beats, float frame)
@@ -98,41 +122,49 @@ namespace NRFWJadeStaff
             {
                 float u = (x + .5f) / Width;
                 float a = (y + .5f) * MathF.Tau / Height;
-                float edge = 1 - MathF.Abs(MathF.Cos(a));
-                float rim = edge * edge;
-                float veins = .5f + .5f * MathF.Sin(29*u + 4*a + 2*MathF.Sin(10*u - 3*a) + .7f*MathF.Sin(67*u + 5*a));
-                float light = MathF.Pow(MathF.Max(0, MathF.Cos(a - .72f + .05f * MathF.Sin(6*u))), 90);
-                float glint = MathF.Pow(MathF.Max(0, MathF.Cos(a + 1.03f)), 170);
-                float ends = MathF.Max(0, 1 - 45 * MathF.Min(u, 1-u));
-                float gleam = MathF.Min(1, light + .48f * glint + .48f * ends);
+                float facing = MathF.Cos(a);
+                float rim = MathF.Pow(1 - MathF.Abs(facing), 1.4f);
+                float fold = 2.3f * MathF.Sin(10*u - 3*a) + .7f * MathF.Sin(67*u + 5*a);
+                float veins = .5f + .5f * MathF.Sin(29*u + 4*a + fold);
+                float strand = MathF.Pow(.5f + .5f * MathF.Sin(39*u - 7*a + fold + 1.5f*veins), 18);
+                float light = MathF.Pow(MathF.Max(0, MathF.Cos(a - .75f + .032f * MathF.Sin(6*u))), 340);
+                float glint = MathF.Pow(MathF.Max(0, MathF.Cos(a + 1.12f)), 560);
+                float ends = MathF.Max(0, 1 - 65 * MathF.Min(u, 1-u));
+                float gleam = MathF.Min(1, light + .68f * glint + .56f * ends + .12f * strand);
+                float green = 109 + 41*veins + 25*strand + 31*facing + 72*rim;
                 int i = (y * Width + x) * 4;
-                rgba[i] = Channel(5 + 22*rim + 108*gleam + 6*veins);
-                rgba[i+1] = Channel(164 + 45*veins + 42*rim + 78*gleam);
-                rgba[i+2] = Channel(83 + 25*veins + 41*rim + 88*gleam);
-                rgba[i+3] = Channel(73 + 85*rim + 88*gleam + 22*veins);
+                rgba[i] = Channel(3 + 20*rim + 139*gleam + 6*veins);
+                rgba[i+1] = Channel(green + 116*gleam);
+                rgba[i+2] = Channel(.54f*green + 110*gleam + 6*strand);
+                rgba[i+3] = Channel(MathF.Min(219, 53 + 120*rim + 109*gleam + 27*veins));
             }
             return rgba;
         }
 
-        // 32 tumbling lights inside each rod plus a soft, low-alpha outer haze.
+        // 40 tumbling lights inside each rod plus a continuous, low-alpha haze.
         // Phases depend only on index and scaled time. Idle, pause and pose
         // resampling cannot spawn extra particles or leave them behind in space.
         internal static Light Mote(int i, float time, Layout layout)
         {
-            bool core = i < 64;
+            bool center = i >= EndLights;
+            int local = center ? i - EndLights : i / 2;
+            int firstHaze = center ? BridgeCore : EndCore;
+            bool core = local < firstHaze;
             float seed = i * 2.399963f;
             float phase = i * .309017f + time * (.16f + .046f * MathF.Sin(seed));
             float t = phase - MathF.Floor(phase);
-            float u = .025f + .95f * t;
-            float taper = .020f + .0175f * u;
+            float u = core ? .025f + .95f * t : (local - firstHaze + .5f) / (center ? BridgeHaze : EndHaze);
+            float taper = center ? .021f : .020f + .0175f * u;
             float a = seed + time * (1.2f + .70f * MathF.Sin(i)) + 4*t;
-            float radius = core ? taper * (.36f + .13f * MathF.Sin(seed + 3*time)) : taper * 1.17f;
+            float radius = core ? taper * (.44f + .24f * MathF.Sin(seed + 3*time)) : taper * .18f;
             float flicker = .72f + .28f * MathF.Sin(3.1f*time - seed);
-            float fade = MathF.Min(1, 12 * MathF.Min(t, 1-t));
-            float size = core ? taper * (.54f + .4f * flicker) : .125f + .042f * flicker;
-            float z = layout.Start + u * (layout.End - layout.Start);
-            return new Light(new Vec3(MathF.Cos(a)*radius, MathF.Sin(a)*radius, (i & 1) == 0 ? z : -z),
-                size, Channel((core ? 254 : 53) * flicker * fade), core);
+            float fade = core ? MathF.Min(1, 12 * MathF.Min(t, 1-t)) : 1;
+            float size = core ? taper * (.18f + (.24f + .17f * MathF.Sin(seed * 3.8f)) * flicker)
+                : .108f + .041f * u + .018f * flicker;
+            var span = layout.Section(center ? 2 : i & 1);
+            float z = span.From + u * (span.To - span.From);
+            return new Light(new Vec3(MathF.Cos(a)*radius, MathF.Sin(a)*radius, z),
+                size, Channel((core ? 254 : center ? 13 : 24) * flicker * fade), core);
         }
 
         private static byte Channel(float value) => (byte)Math.Clamp((int)MathF.Round(value), 0, 255);
