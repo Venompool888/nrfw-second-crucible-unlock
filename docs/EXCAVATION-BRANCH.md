@@ -40,7 +40,7 @@
 | [T-061](tickets/T-061.md) | 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem | `NRFWBountiesWillem.dll` | `0.1.0-t061.1` | 仅保留后台钩子与数据读取，当前无可见效果或交互入口（T-135 已移除面板） | `BountiesWillemTests` / `BountiesWillemHookAudit` |
 | [T-183](tickets/T-183.md) | 达拉克二阶段残肢双 Boss 战还原（残肢 AI / 毒洼 / 双血条 / 狂暴） | `NRFWDarakDualBoss.dll` | `0.1.1` | 配置文件 | `DarakDualBossTests` / `DarakDualBossHookAudit` |
 | [T-175](tickets/T-175.md) | 飞翼母虫（The Winged Mother）Boss 战复原（产卵、尖啸召援、寄生蝠与落石） | `NRFWWingedMother.dll` | `0.1.0` | `F7` / `Shift+F7`（焦点/安全区门控）与配置文件 | `WingedMotherTests` / `WingedMotherHookAudit` |
-| [T-190](tickets/T-190.md) | 捷德长棍基础框架与 254F 四连普攻（阶段性收口；其余动作与符文留待后续工单） | `NRFWJadeStaff.dll` | `0.1.0` | 菲尔莫尔商店、默认首次入包与 `%LOCALAPPDATA%/NRFW/JadeStaffAssets/` | `JadeStaffTests` / `JadeStaffHookAudit` |
+| [T-190](tickets/T-190.md) / [T-202](tickets/T-202.md) | 捷德长棍与动作手感（三段默认普攻、`T-197` 回旋刃、`T-199` 蓄力交接、`T-202` 手感与 `DB4` 招架；`T-207` 跟进第三段命中） | `NRFWJadeStaff.dll` | `0.1.1` | 菲尔莫尔商店、默认首次入包与 `%LOCALAPPDATA%/NRFW/JadeStaffAssets/` | `JadeStaffTests` / `JadeStaffHookAudit` |
 
 ---
 
