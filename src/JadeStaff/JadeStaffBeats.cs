@@ -1,0 +1,76 @@
+#nullable enable
+using System;
+
+namespace NRFWJadeStaff
+{
+    internal enum JadeTone { Jab1, Jab2, Jab3, Sweep, Spin, LowSweep, Kick }
+
+    internal struct JadeBeatPlayback
+    {
+        private long _action;
+        private int _request, _mask;
+
+        internal bool TryPlay(long action, int request, int index)
+        {
+            if (_action != action || _request != request)
+            {
+                _action = action;
+                _request = request;
+                _mask = 0;
+            }
+            int bit = 1 << index;
+            if ((_mask & bit) != 0) return false;
+            _mask |= bit;
+            return true;
+        }
+    }
+
+    // Inclusive start, exclusive stop, both on the local action clock.
+    internal readonly record struct JadeBeat(JadeTone Tone, int Start, int Stop)
+    {
+        internal bool Jab => Tone is JadeTone.Jab1 or JadeTone.Jab2 or JadeTone.Jab3;
+        internal int Cue => Tone == JadeTone.Kick ? Math.Min(Stop - 1, Start + 2)
+            : Math.Max(Jab ? JadeStaffPolicy.ChargeHoldBranchFrame + 1 : 0, Start - (Jab ? 2 : 3));
+        internal bool Crossed(int previous, int current) => previous < Cue && Cue <= current;
+        internal bool DrawsTrail(float frame) => Tone != JadeTone.Kick && frame >= Cue &&
+            frame < (Jab ? Math.Min(Stop, Start + (Tone == JadeTone.Jab3 ? 8 : 5)) : Stop);
+    }
+
+    // Snapshot together with the reach on action entry. No native collider reads per render.
+    internal struct JadeStaffBeats
+    {
+        private JadeBeat _a, _b, _c;
+        internal int Count { get; private set; }
+        internal readonly JadeBeat this[int i] => i == 0 ? _a : i == 1 ? _b : _c;
+
+        internal static JadeStaffBeats From(JadeActionTimingSpec? spec)
+        {
+            if (spec == null || !JadeStudioCombo.IsStaffChain(spec)) return default;
+            var beats = new JadeStaffBeats { Count = spec.HitWindows.Length };
+            foreach (var hit in spec.HitWindows)
+            {
+                JadeTone tone = spec.ActionGuid switch
+                {
+                    JadeStaffPolicy.ActionJadeB2Guid => (JadeTone)hit.SubDamageId,
+                    JadeStaffPolicy.ActionJadeB2124Guid => hit.SubDamageId == 0 ? JadeTone.Sweep : JadeTone.Spin,
+                    _ => hit.Part == JadeHitPart.Staff ? JadeTone.LowSweep : JadeTone.Kick
+                };
+                beats.Set(hit.SubDamageId, new JadeBeat(tone, hit.StartFrame, hit.EndFrame + 1));
+            }
+            return beats;
+        }
+
+        internal void SetWindow(int index, int start, int stop)
+        {
+            if ((uint)index < Count && start >= 0 && stop > start)
+                Set(index, this[index] with { Start = start, Stop = stop });
+        }
+
+        private void Set(int index, JadeBeat beat)
+        {
+            if (index == 0) _a = beat;
+            else if (index == 1) _b = beat;
+            else if (index == 2) _c = beat;
+        }
+    }
+}

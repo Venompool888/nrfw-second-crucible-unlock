@@ -47,6 +47,7 @@ namespace NRFWJadeStaff
             internal IntPtr HeroPtr;
             internal IntPtr LastWeaponViewPtr;
             internal JadeCueCursor Cues;
+            internal JadeStaffBeats Beats;
             internal bool DrivingWeapon;
             internal int LastAppliedFrame = -1;
             internal bool ActiveLastFrame;
@@ -429,7 +430,8 @@ namespace NRFWJadeStaff
             if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
             {
                 state.ChargeContact = default;
-                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default : ReadStaffReach(activeSpec, out state.ChargeContact);
+                state.Beats = JadeStaffBeats.From(activeSpec);
+                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default : ReadStaffReach(activeSpec, ref state.Beats, out state.ChargeContact);
                 state.HasCrossfadeSource = !resume && state.ActiveLastFrame && state.HasLastAppliedPose;
                 bool joined = studio != null && !state.Blend.Releasing && state.LastClip?.StudioTiming is { Studio: { } prior } previous &&
                     prior.Start + previous.NextAttackStartFrame == studio.Start &&
@@ -477,7 +479,7 @@ namespace NRFWJadeStaff
             }
             if (clipFrame > previousFrame)
                 JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame,
-                    holdingInput, clip.StudioTiming, state.ChargeContact);
+                    holdingInput, clip.StudioTiming, state.ChargeContact, state.Beats);
 
             float renderTime = state.Blend.SampleTime(tick, actionTimeSec, alpha, clip);
             float poseTime = state.Blend.TargetPoseTime(renderTime);
@@ -602,7 +604,7 @@ namespace NRFWJadeStaff
         }
 
         // Snapshot contact bounds once per execution. Live edits are published between actions.
-        private static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec, out JadeChargeContact contact)
+        private static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec, ref JadeStaffBeats beats, out JadeChargeContact contact)
         {
             contact = default;
             var reach = JadeStaffReach.From(spec);
@@ -614,9 +616,11 @@ namespace NRFWJadeStaff
             for (int i = 0; i < colliders.Count; i++)
             {
                 var col = colliders[i];
-                if (col == null || JadeStaffPolicy.IsFootCollider(col.ColliderIdRef.Id.Value)) continue;
+                if (col == null) continue;
                 int start = (int)MathF.Round(col.StartTime.RawValue * framesPerRaw);
                 int end = (int)MathF.Round(col.EndTime.RawValue * framesPerRaw);
+                beats.SetWindow(col.SubDamageId, start, end);
+                if (JadeStaffPolicy.IsFootCollider(col.ColliderIdRef.Id.Value)) continue;
                 reach = reach.Include(start, end);
                 if (JadeChargeGrip.IsRelease(reach.Action)) contact.Include(start, end);
             }

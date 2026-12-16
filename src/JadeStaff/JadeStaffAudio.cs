@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace NRFWJadeStaff
 {
-    // Native Wwise soundscape for NRFW Jade Staff (zero winmm.dll, zero external WAV, zero Harmony hooks):
+    // Wwise spatial sound with optional short, locally synthesized motion accents.
     // - Gender-adaptive Cerim voice efforts via WwiseGlobalDefinitions.Instance.Voices.TimelineVoiceEvent
     //   using exact 4-arg Main.pck order: [VoiceGender, VocalizationType, VoiceCharacter, ArmorAccessoryMaterial]
     //   (automatically routes Male/Female voice, custom voice switch, and equipped HelmetFutz).
@@ -102,6 +102,7 @@ namespace NRFWJadeStaff
             internal long CurrentActionGuid;
             internal int CurrentReqId;
             internal int VoiceCountInAction;
+            internal JadeBeatPlayback Played;
             internal bool DeferredB2VoicePending;
             internal bool DeferredB2SwipePending;
             internal JadeChargeSound WindUp;
@@ -322,6 +323,7 @@ namespace NRFWJadeStaff
             _enabled = enabled;
             if (!enabled)
             {
+                JadeStaffAccent.Stop();
                 StopAllWindUps(fadeMs: 25);
                 StopAllProjectileSounds(fadeMs: 25);
             }
@@ -329,6 +331,7 @@ namespace NRFWJadeStaff
 
         internal static void ResetForWorldChange()
         {
+            JadeStaffAccent.Stop();
             StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
@@ -337,6 +340,7 @@ namespace NRFWJadeStaff
 
         internal static void Shutdown()
         {
+            JadeStaffAccent.Stop();
             StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
@@ -370,6 +374,8 @@ namespace NRFWJadeStaff
 
             StopWindUp(state.WindUp.Change(newActionGuid, newReqId, out bool play));
             if (!_enabled) return;
+            if (newActionGuid == JadeStaffPolicy.ActionJadeB2Guid && hero.EntityRef.Raw == JadeStaffMod.BoundHeroRaw)
+                JadeStaffAccent.WarmUp();
 
             // A brief hold can fall entirely between two graph evaluations.
             if (cancelVoice)
@@ -439,7 +445,8 @@ namespace NRFWJadeStaff
             int curFrame,
             bool holdingInput,
             JadeActionTimingSpec? studioTiming,
-            JadeChargeContact chargeContact)
+            JadeChargeContact chargeContact,
+            in JadeStaffBeats beats)
         {
             if (!_enabled || hero == null || hero.Pointer == IntPtr.Zero)
                 return;
@@ -492,6 +499,27 @@ namespace NRFWJadeStaff
             }
 
             // 2. Weapon / spatial cues.
+            if (beats.Count > 0)
+            {
+                if (actionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid && Crossed(WeaponB2124Kicks[1].Frame))
+                    TryTriggerWeaponCue(hero, weaponView, state, WeaponB2124Kicks[1], now);
+                for (int i = 0; i < beats.Count; ++i)
+                {
+                    var beat = beats[i];
+                    if (!beat.Crossed(prevFrame, curFrame) || !state.Played.TryPlay(actionGuid, reqId, i)) continue;
+                    var cue = beat.Tone switch
+                    {
+                        JadeTone.Kick => WeaponB2124Kicks[2],
+                        JadeTone.Spin => new WeaponCue(beat.Cue, WeaponChannel.MeleeAction, ActPolearmSpin),
+                        JadeTone.Sweep or JadeTone.LowSweep => new WeaponCue(beat.Cue, WeaponChannel.MeleeAction, ActSwipeHorizontal),
+                        _ => WeaponB2Thrust[i]
+                    };
+                    TryTriggerWeaponCue(hero, weaponView, state, cue, now, authoredBeat: true);
+                    if (hero.EntityRef.Raw == JadeStaffMod.BoundHeroRaw)
+                        JadeStaffAccent.Play(beat.Tone);
+                }
+                return;
+            }
             ReadOnlySpan<WeaponCue> weapons = GetWeaponCuesForAction(actionGuid, isStudioSplitB2124);
             for (int i = 0; i < weapons.Length; ++i)
             {
@@ -738,15 +766,18 @@ namespace NRFWJadeStaff
             HeroWeaponView? weaponView,
             HeroAudioState state,
             WeaponCue cue,
-            float now)
+            float now,
+            bool authoredBeat = false)
         {
-            if (cue.IsImpactClass)
+            // BeatPlayback already de-duplicates by action/request/sub-ID. A wall-clock
+            // cooldown here loses individual jabs or kicks at speed or after dropped frames.
+            if (!authoredBeat && cue.IsImpactClass)
             {
                 if (cue.EventId != FireChargeWindUp && state.LastImpactTimes.TryGetValue(cue.EventId, out float lastT) &&
                     now - lastT < SameImpactDedup)
                     return;
             }
-            else
+            else if (!authoredBeat)
             {
                 if (now - state.LastWhooshTime < WeaponWhooshMinInterval)
                     return;

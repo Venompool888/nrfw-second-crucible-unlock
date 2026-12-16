@@ -213,6 +213,7 @@ internal static class StudioComboTests
             "Stage 3 Spin owns 2 staff spins and zero foot tracks");
         var kickHits = specs[3].HitWindows;
         CheckContactTrace(specs[3], check);
+        StaffBeatsTests.Check(specs, check);
         check(kickHits.Length == 3 &&
             kickHits[0].Part == JadeHitPart.Staff && !kickHits[0].KnockDown &&
             kickHits[1].Part == JadeHitPart.RightFoot && !kickHits[1].KnockDown &&

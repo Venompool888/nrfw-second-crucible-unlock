@@ -93,6 +93,8 @@ namespace NRFWJadeStaff
                 description: "Global combat pacing multiplier for all Jade Staff moves (0.75..1.50; default 1.0 applies Moon Studios nonlinear TimeScaleRegions).").Value);
             _enableCustomWwiseAudio = category.CreateEntry("enable_custom_wwise_audio", JadeStaffPolicy.DefaultEnableCustomWwiseAudio,
                 description: "Enable native NRFW Wwise Cerim gender-adaptive voice & weapon SFX cues for Jade Staff moves (uses in-game volume sliders and 3D reverb).").Value;
+            JadeStaffAccent.Volume = JadeStaffPolicy.ClampAudioVolume(category.CreateEntry("staff_accent_volume", 0.65f,
+                description: "Original short staff movement sounds (0..1, 0 = Wwise only). Follows master and sound FX sliders.").Value);
             _includeB1Opener = category.CreateEntry("include_b1_opener", JadeStaffPolicy.DefaultIncludeB1Opener,
                 description: "Include B1 opener in normal combo (false = seamless 3-stage B2->Spin->Kicks; true = 4-stage B1->B2->Spin->Kicks).").Value;
             _stockFillmore = category.CreateEntry("stock_fillmore_shop", true,
