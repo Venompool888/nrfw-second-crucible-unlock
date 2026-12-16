@@ -10,6 +10,10 @@ internal static class StaffMixTests
     internal static void Run(Action<bool, string> check)
     {
         var dry = JadeStaffBank.Load(null);
+        check(JadeWwiseBank.Supports(0x07E60001, 0x00132188) &&
+            !JadeWwiseBank.Supports(0x07E70001, 0x00132188) &&
+            !JadeWwiseBank.Supports(0x07E60001, 0x00132189),
+            "Unknown Wwise major, minor or build cannot load the private bank");
         check(JadeWwiseBank.Build(dry, 0) == null && JadeWwiseBank.Build(dry, float.NaN) == null,
             "Zero or invalid accent gain allocates no sound bank");
         var bank = JadeWwiseBank.Build(dry, .65f);
@@ -23,13 +27,16 @@ internal static class StaffMixTests
 
         var root = Path.Combine(Path.GetTempPath(), "nrfw-jade-voices-" + Guid.NewGuid().ToString("N"));
         var folder = Directory.CreateDirectory(Path.Combine(root, "audio", "staff")).FullName;
+        var created = new List<string>();
         try
         {
             // An odd sample count catches bad per-WEM alignment and off-by-one DATA sizes.
             foreach (string group in new[] { "heavy", "boot", "guard", "sweep" })
             for (int i = 1; i <= (group == "boot" ? 4 : 3); i++)
             {
-                using var writer = new BinaryWriter(File.Create(Path.Combine(folder, $"{group}-{i}.wav")));
+                string path = Path.Combine(folder, $"{group}-{i}.wav");
+                using var writer = new BinaryWriter(new FileStream(path, FileMode.CreateNew));
+                created.Add(path);
                 writer.Write(0x46464952); writer.Write(36 + 962); writer.Write(0x45564157);
                 writer.Write(0x20746d66); writer.Write(16); writer.Write((short)1); writer.Write((short)1);
                 writer.Write(48000); writer.Write(96000); writer.Write((short)2); writer.Write((short)16);
@@ -40,14 +47,22 @@ internal static class StaffMixTests
             var mix = JadeWwiseBank.Build(samples, .65f)!;
             check(mix.Count == 17 && mix.EventId(samples.Motion(JadeTone.Sweep, 2)) ==
                 mix.EventId(samples.Motion(JadeTone.LowSweep, 2)), "Shared sweep media have a single event per take");
-            Verify(mix, samples, check);
+            Verify(mix, samples, .65f, check);
+            Verify(JadeWwiseBank.Build(samples, .325f)!, samples, .325f, check);
+            Verify(JadeWwiseBank.Build(samples, 2f)!, samples, 1, check);
         }
-        finally { Directory.Delete(root, true); }
+        finally
+        {
+            foreach (string path in created) File.Delete(path);
+            Directory.Delete(folder);
+            Directory.Delete(Path.Combine(root, "audio"));
+            Directory.Delete(root);
+        }
     }
 
     // Read back the emitted v145 directory. Follow each event through its Play action,
     // sound, output bus and attenuation, then walk the media index to the actual PCM.
-    private static void Verify(JadeWwiseBank bank, JadeStaffBank samples, Action<bool, string> check)
+    private static void Verify(JadeWwiseBank bank, JadeStaffBank samples, float trim, Action<bool, string> check)
     {
         byte[] b = bank.Data;
         int I(int p) => BitConverter.ToInt32(b, p);
@@ -94,6 +109,11 @@ internal static class StaffMixTests
             }
             int flags = props + 2 + count * 5;
             int curve = Node(U(At(70)), 14);
+            bool swing = bus == 3645673635u;
+            check(MathF.Abs(BitConverter.ToSingle(b, At(0)) - (20 * MathF.Log10(trim) - (swing ? 5 : 6))) < .001f &&
+                BitConverter.ToSingle(b, At(23)) == (swing ? -3 : -4) &&
+                BitConverter.ToSingle(b, curve + 37) == (swing ? 5f : 8.75f),
+                "Only the local trim affects voice level, preserving near-field range and room send");
             check(b[ev] == 1 && BitConverter.ToUInt16(b, action) == 0x403 && U(action + 10) == U(header + 4) &&
                 I(s) == 0x10001 && b[s + 4] == 0 && I(s + 9) == 52 + 2 * pcm.Length && U(s + 19) == bus &&
                 b[flags] == 3 && (b[flags + 1] & 9) == 9 && (b[flags + 2] & 3) == 3 && b[curve + 21] > 0 &&

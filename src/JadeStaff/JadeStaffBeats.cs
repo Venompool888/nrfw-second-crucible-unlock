@@ -4,6 +4,7 @@ using System;
 namespace NRFWJadeStaff
 {
     internal enum JadeTone { Jab1, Jab2, Jab3, Sweep, Spin, LowSweep, Kick }
+    internal enum JadeOrigin { TipA, TipB, RightFoot, LeftFoot }
 
     internal sealed class JadeBeatPlayback
     {
@@ -37,6 +38,10 @@ namespace NRFWJadeStaff
     internal readonly record struct JadeBeat(JadeTone Tone, int Start, int Stop)
     {
         internal bool Jab => Tone is JadeTone.Jab1 or JadeTone.Jab2 or JadeTone.Jab3;
+        // Choose once at the cue. The voice stays on that end for the rest of its life.
+        internal JadeOrigin Origin(int index, float reachA, float reachB) =>
+            Tone == JadeTone.Kick ? (index == 1 ? JadeOrigin.RightFoot : JadeOrigin.LeftFoot) :
+            !Jab && reachB > reachA ? JadeOrigin.TipB : JadeOrigin.TipA;
         internal int Cue => Tone == JadeTone.Kick ? Math.Min(Stop - 1, Start + 2)
             : Math.Max(Jab ? JadeStaffPolicy.ChargeHoldBranchFrame + 1 : 0, Start - (Jab ? 2 : 3));
         internal bool Crossed(int previous, int current) => previous < Cue && Cue <= current;

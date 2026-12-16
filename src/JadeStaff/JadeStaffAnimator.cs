@@ -478,10 +478,6 @@ namespace NRFWJadeStaff
                 state.PoseRestores = 0;
                 JadeStaffAudio.OnActionChanged(hero, weaponView, prevActionGuid, actionGuid, reqId);
             }
-            if (clipFrame > previousFrame)
-                JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame,
-                    holdingInput, clip.StudioTiming, state.ChargeContact, state.Beats);
-
             float renderTime = state.Blend.SampleTime(tick, actionTimeSec, alpha, clip);
             float poseTime = state.Blend.TargetPoseTime(renderTime);
             clip.Sample(
@@ -560,6 +556,11 @@ namespace NRFWJadeStaff
                     state.LastAppliedWeapon = WeaponPose6DoF.Hidden;
                 }
             }
+
+            // Preserve the original cue clock, but sample the displayed feet and staff after posing.
+            if (clipFrame > previousFrame)
+                JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame,
+                    holdingInput, clip.StudioTiming, state.ChargeContact, state.Beats, rig.Feet);
 
             state.LastClip = clip;
             state.LastSpec = activeSpec;

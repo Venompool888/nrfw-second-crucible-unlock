@@ -1,202 +1,192 @@
 #nullable enable
 using System;
 using System.Runtime.InteropServices;
-using System.Threading;
-using System.Threading.Tasks;
-using Core = Il2CppMoon.Forsaken.Core;
+using Il2Cpp;
+using Il2CppMoon.Forsaken;
+using Il2CppMoon.Wwise;
+using Il2CppQuantum;
 using UnityEngine;
+using Core = Il2CppMoon.Forsaken.Core;
+using EntityView = Il2CppMoon.Forsaken.EntityView;
 
 namespace NRFWJadeStaff
 {
-    // Local one-shots over native positional Wwise audio. A single waveOut stream would
-    // queue a hit *behind* the preceding whoosh. Each bounded voice owns its own stream.
-    internal static unsafe class JadeStaffAccent
+    // All Wwise calls run on the presentation thread. The engine owns a copy of our
+    // private bank while equipped. No second audio device, mixer or global StopAll.
+    internal static class JadeStaffAccent
     {
-        [StructLayout(LayoutKind.Sequential, Pack = 2)]
-        private struct Format
-        {
-            public ushort Tag, Channels;
-            public uint Rate, BytesPerSecond;
-            public ushort BlockAlign, Bits, Extra;
-        }
-
-        [StructLayout(LayoutKind.Sequential)]
-        private struct Header
-        {
-            public IntPtr Data;
-            public uint Length, Recorded;
-            public UIntPtr User;
-            public uint Flags, Loops;
-            public IntPtr Next;
-            public UIntPtr Reserved;
-        }
-
-        private const string WinMm = "winmm.dll";
-        [DllImport(WinMm), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern uint waveOutOpen(out IntPtr device, uint id, ref Format format, IntPtr callback, IntPtr instance, uint flags);
-        [DllImport(WinMm), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern uint waveOutPrepareHeader(IntPtr device, Header* header, uint size);
-        [DllImport(WinMm), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern uint waveOutWrite(IntPtr device, Header* header, uint size);
-        [DllImport(WinMm), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern uint waveOutReset(IntPtr device);
-        [DllImport(WinMm), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern uint waveOutUnprepareHeader(IntPtr device, Header* header, uint size);
-        [DllImport(WinMm), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
-        private static extern uint waveOutClose(IntPtr device);
-
-        private static readonly IntPtr[] Devices = new IntPtr[6];
-        private static readonly IntPtr[] Buffers = new IntPtr[Devices.Length];
-        private static readonly object Gate = new();
-        private static readonly uint HeaderSize = (uint)sizeof(Header);
-        private static JadeStaffBank _bank = JadeStaffBank.Load(null);
-        private static volatile bool _failed, _ready, _opening;
-        private static int _generation;
+        private readonly record struct Voice(uint Playing, uint Event, JadeSoundEmitter? Point);
+        private static readonly Voice[] Voices = new Voice[12];
+        private static JadeStaffBank? _samples;
+        private static JadeWwiseBank? _bank;
+        private static bool _owned, _failed;
+        private static int _viewThread;
         internal static float Volume;
-        internal static bool HasHits => !_failed && Volume > 0 && _bank.HasHits;
+        internal static bool HasHits => Ready && _samples?.HasHits == true;
+        internal static bool Ready => _owned && !_failed && Volume > 0 &&
+            Environment.CurrentManagedThreadId == _viewThread;
 
         internal static void Load(string? assets)
         {
             if (Volume <= 0) return;
-            _bank = JadeStaffBank.Load(assets);
-            JadeStaffMod.Write($"Studio staff local PCM samples={_bank.Count} hits={_bank.HasHits}");
-        }
-
-        private static float Gain()
-        {
-            if (Volume <= 0 || !Application.isFocused || Time.timeScale <= 0) return 0;
-            var settings = Core.SettingsData;
-            if (settings == null) return 0;
-            return JadeStaffSound.Gain(settings.OverallVolume?.GetNormalizedValue() ?? 0,
-                settings.SoundFXVolume?.GetNormalizedValue() ?? 0, Volume);
-        }
-
-        internal static void WarmUp()
-        {
-            if (_failed || _ready || _opening || Volume <= 0) return;
             try
             {
-                // Evaluate the Unity settings on the view thread. Only WinMM setup runs
-                // on the worker. No attack waits for a cold output device.
-                if (Gain() <= 0) return;
-                lock (Gate)
-                {
-                    if (_failed || _ready || _opening) return;
-                    _opening = true;
-                    int generation = _generation;
-                    _ = Task.Run(() =>
-                    {
-                        lock (Gate)
-                        {
-                            try { if (generation == _generation) Open(); }
-                            finally { _opening = false; }
-                        }
-                    });
-                }
+                _samples = JadeStaffBank.Load(assets);
+                _bank = JadeWwiseBank.Build(_samples, Volume);
+                JadeStaffMod.Write($"Studio staff local PCM samples={_samples.Count} hits={_samples.HasHits}");
             }
-            catch (Exception e)
-            {
-                lock (Gate) { _opening = false; Disable(e); }
-            }
+            catch (Exception e) { Disable(e); }
         }
 
-        internal static bool Play(JadeTone tone, int variant) => Play(_bank.Motion(tone, variant));
-        internal static bool Play(JadeImpactCue cue) => Play(_bank.Hit(cue.Sound, cue.Variant));
-
-        private static bool Play(short[] pcm)
+        private static unsafe void Mount(byte[] data)
         {
-            if (pcm.Length == 0) return false;
-            if (!_ready) { WarmUp(); return false; }
-            lock (Gate) return _ready && Submit(pcm);
+            if (!JadeWwiseBank.Supports(AkSoundEngine.GetMajorMinorVersion(), AkSoundEngine.GetSubminorBuildVersion()))
+                throw new NotSupportedException("unsupported Wwise version");
+            void* p = NativeMemory.AlignedAlloc((nuint)((data.Length + 15) & ~15), 16);
+            try
+            {
+                Marshal.Copy(data, 0, (IntPtr)p, data.Length);
+                var result = AkSoundEngine.LoadBankMemoryCopy((IntPtr)p, (uint)data.Length, out uint id);
+                // A duplicate bank belongs to someone else. Never unload it or post to it.
+                if (result != AKRESULT.AK_Success || id != JadeWwiseBank.Id)
+                    throw new InvalidOperationException($"memory bank refused: {result}");
+                _owned = true;
+            }
+            finally { NativeMemory.AlignedFree(p); }
+        }
+
+        internal static void Pump()
+        {
+            if (_failed || _bank == null || Volume <= 0) return;
+            try
+            {
+                if (!AkSoundEngine.IsInitialized() || !WwiseGlobalDefinitions.IsInitialized)
+                {
+                    if (_owned) Stop();
+                    return;
+                }
+                _viewThread = Environment.CurrentManagedThreadId;
+                if (!_owned)
+                {
+                    Mount(_bank.Data);
+                    JadeStaffMod.Write($"Studio staff Wwise ready events={_bank.Count} trim={Volume:F2}");
+                }
+                for (int i = 0; i < Voices.Length; ++i)
+                {
+                    var v = Voices[i];
+                    if (v.Playing == 0 || AkSoundEngine.GetEventIDFromPlayingID(v.Playing) == v.Event) continue;
+                    Voices[i] = default;
+                    v.Point?.Dispose();
+                }
+            }
+            catch (Exception e) { Disable(e); }
+        }
+
+        // Settings only gate muted sounds. Wwise applies master/SFX gain along the bus path.
+        private static bool Audible()
+        {
+            if (!Ready || !Application.isFocused || Time.timeScale <= 0) return false;
+            var settings = Core.SettingsData;
+            return settings != null && JadeStaffSound.Gain(settings.OverallVolume?.GetNormalizedValue() ?? 0,
+                settings.SoundFXVolume?.GetNormalizedValue() ?? 0, Volume) > 0;
+        }
+
+        private static bool Post(uint eventId, SoundHost? host, JadeSoundEmitter? point = null)
+        {
+            if (eventId == 0 || host == null || !host.IsActive) return false;
+            ulong id = host.Id;
+            if (id == 0) id = host.GameObject;
+            if (id == 0 || id == ulong.MaxValue) return false;
+            for (int i = 0; i < Voices.Length; ++i)
+            {
+                if (Voices[i].Playing != 0) continue;
+                uint playing = AkSoundEngine.PostEvent(eventId, id);
+                if (playing == 0) return false;
+                Voices[i] = new Voice(playing, eventId, point);
+                return true;
+            }
+            return false;
+        }
+
+        internal static bool Play(JadeTone tone, int variant, SoundHost? host)
+        {
+            try
+            {
+                return Audible() && Post(_bank!.EventId(_samples!.Motion(tone, variant)), host);
+            }
+            catch (Exception e) { Disable(e); return false; }
+        }
+
+        internal static bool Play(JadeImpactCue cue, EventDamageResolved hit, out string source)
+        {
+            source = "none";
+            JadeSoundEmitter? point = null;
+            try
+            {
+                if (!Audible()) return false;
+                uint eventId = _bank!.EventId(_samples!.Hit(cue.Sound, cue.Variant));
+                if (eventId == 0) return false;
+                var target = hit.HitEntity;
+                bool bound = EntityViewTracker.TryGetByEntityRef(target, out EntityView view) &&
+                    view != null && view.IsBoundToEntity && view.EntityRef.Raw == target.Raw;
+                if (bound)
+                {
+                    var host = view!.PrimarySoundHost;
+                    // Borrow the target's registered position/room. Do not move it or change its switches.
+                    if (Post(eventId, host)) { source = "target"; return true; }
+                }
+
+                // Lethal hits can outlive the view. Keep the last contact in world space.
+                Vector3 position = FPMathUtils.ToUnityVector3(hit.Damage.HitPosition);
+                if (position.x == 0 && position.y == 0 && position.z == 0)
+                {
+                    if (!bound) return false;
+                    position = view!.transform.position;
+                }
+                point = new JadeSoundEmitter();
+                if (!Post(eventId, point.At(null, position), point)) return false;
+                point = null; // released when this playing ID ends
+                source = "point";
+                return true;
+            }
+            catch (Exception e) { JadeStaffMod.ReportError("staff-hit-source", e); return false; }
+            finally { point?.Dispose(); }
         }
 
         internal static void Stop()
         {
-            lock (Gate) { _generation++; Close(); }
-        }
-
-        private static void Open()
-        {
-            if (_failed || Devices[0] != IntPtr.Zero) return;
+            if (!_owned) return;
+            _owned = false;
             try
             {
-                var format = new Format { Tag = 1, Channels = 1, Rate = JadeStaffSound.SampleRate,
-                    BytesPerSecond = JadeStaffSound.SampleRate * 2, BlockAlign = 2, Bits = 16 };
-                int voices = _bank.HasHits ? Devices.Length : 3;
-                for (int i = 0; i < voices; ++i)
+                if (!AkSoundEngine.IsInitialized()) return;
+                try
                 {
-                    Check(waveOutOpen(out var device, uint.MaxValue, ref format, IntPtr.Zero, IntPtr.Zero, 0));
-                    Devices[i] = device;
-                    Buffers[i] = Marshal.AllocHGlobal(sizeof(Header) + JadeStaffBank.MaxSamples * sizeof(short));
-                    *(Header*)Buffers[i] = default;
+                    foreach (var v in Voices)
+                        if (v.Playing != 0 && AkSoundEngine.GetEventIDFromPlayingID(v.Playing) == v.Event)
+                            AkSoundEngine.StopPlayingID(v.Playing, 0, AkCurveInterpolation.AkCurveInterpolation_Linear);
                 }
-                _ready = true;
-                JadeStaffMod.Write($"Studio staff audio ready: 48 kHz voices={voices}");
-            }
-            catch (Exception e) { Disable(e); }
-        }
-
-        private static bool Submit(short[] pcm)
-        {
-            if (_failed || pcm.Length > JadeStaffBank.MaxSamples) return false;
-            try
-            {
-                float gain = Gain();
-                if (gain <= 0) return false;
-                for (int i = 0; i < Buffers.Length; ++i)
+                finally
                 {
-                    IntPtr slot = Buffers[i], device = Devices[i];
-                    if (device == IntPtr.Zero || slot == IntPtr.Zero) continue;
-                    var h = (Header*)slot;
-                    if ((Volatile.Read(ref h->Flags) & 0x10) != 0) continue; // WHDR_INQUEUE: still owned by the driver
-                    if ((h->Flags & 2) != 0) Check(waveOutUnprepareHeader(device, h, HeaderSize));
-                    *h = new Header { Data = slot + sizeof(Header), Length = (uint)(pcm.Length * sizeof(short)) };
-                    var output = new Span<short>((void*)h->Data, pcm.Length);
-                    for (int j = 0; j < pcm.Length; ++j) output[j] = (short)(pcm[j] * gain);
-                    Check(waveOutPrepareHeader(device, h, HeaderSize));
-                    Check(waveOutWrite(device, h, HeaderSize));
-                    return true;
+                    var result = AkSoundEngine.UnloadBank(JadeWwiseBank.Id, IntPtr.Zero);
+                    if (result != AKRESULT.AK_Success) throw new InvalidOperationException($"memory bank unload: {result}");
                 }
             }
             catch (Exception e) { Disable(e); }
-            return false;
-        }
-
-        private static void Check(uint code)
-        {
-            if (code != 0) throw new InvalidOperationException("waveOut " + code);
+            finally
+            {
+                foreach (var v in Voices) v.Point?.Dispose();
+                Array.Clear(Voices);
+                _viewThread = 0;
+            }
         }
 
         private static void Disable(Exception e)
         {
+            if (_failed) return;
             _failed = true;
-            JadeStaffMod.Write("WARN Studio staff accent disabled: " + e.Message);
-            Close();
-        }
-
-        private static void Close()
-        {
-            _ready = false;
-            for (int i = 0; i < Devices.Length; ++i)
-            {
-                var device = Devices[i];
-                if (device == IntPtr.Zero) continue;
-                try
-                {
-                    Check(waveOutReset(device));
-                    var h = (Header*)Buffers[i];
-                    if (h != null)
-                    {
-                        // Unprepare before releasing any storage the device could own.
-                        if ((h->Flags & 2) != 0) Check(waveOutUnprepareHeader(device, h, HeaderSize));
-                        Marshal.FreeHGlobal(Buffers[i]);
-                        Buffers[i] = IntPtr.Zero;
-                    }
-                    Check(waveOutClose(device));
-                    Devices[i] = IntPtr.Zero;
-                }
-                catch { _failed = true; }
-            }
+            Stop();
+            JadeStaffMod.Write($"WARN Studio staff Wwise accents disabled, native cues retained: {e.Message}");
         }
     }
 }

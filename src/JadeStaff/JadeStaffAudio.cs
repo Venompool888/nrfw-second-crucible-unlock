@@ -103,6 +103,7 @@ namespace NRFWJadeStaff
             internal int CurrentReqId;
             internal int VoiceCountInAction;
             internal readonly JadeBeatPlayback Played = new();
+            internal int MotionLogs;
             internal bool DeferredB2VoicePending;
             internal bool DeferredB2SwipePending;
             internal JadeChargeSound WindUp;
@@ -377,8 +378,6 @@ namespace NRFWJadeStaff
 
             StopWindUp(state.WindUp.Change(newActionGuid, newReqId, out bool play));
             if (!_enabled) return;
-            if (newActionGuid == JadeStaffPolicy.ActionJadeB2Guid && hero.EntityRef.Raw == JadeStaffMod.BoundHeroRaw)
-                JadeStaffAccent.WarmUp();
 
             // A brief hold can fall entirely between two graph evaluations.
             if (cancelVoice)
@@ -449,7 +448,8 @@ namespace NRFWJadeStaff
             bool holdingInput,
             JadeActionTimingSpec? studioTiming,
             JadeChargeContact chargeContact,
-            in JadeStaffBeats beats)
+            in JadeStaffBeats beats,
+            Transform[]? feet)
         {
             if (!_enabled || hero == null || hero.Pointer == IntPtr.Zero)
                 return;
@@ -518,9 +518,29 @@ namespace NRFWJadeStaff
                         JadeTone.Sweep or JadeTone.LowSweep => new WeaponCue(beat.Cue, WeaponChannel.MeleeAction, ActSwipeHorizontal),
                         _ => (_b2ThrustAudio != 0 ? WeaponB2Thrust : WeaponB2)[i]
                     };
-                    TryTriggerWeaponCue(hero, weaponView, state, cue, now, authoredBeat: true);
-                    if (hero.EntityRef.Raw == JadeStaffMod.BoundHeroRaw)
-                        JadeStaffAccent.Play(beat.Tone, reqId);
+                    ulong local = JadeStaffMod.BoundHeroRaw;
+                    if (!JadeStaffAccent.Ready || local == 0 || hero.EntityRef.Raw != local)
+                    {
+                        TryTriggerWeaponCue(hero, weaponView, state, cue, now, authoredBeat: true);
+                        continue;
+                    }
+                    JadeOrigin origin = default;
+                    SoundHost? source = weaponView != null
+                        ? JadeStaffWeaponVisual.MotionHost(weaponView.Pointer, beat, i, feet, out origin) : null;
+                    bool fallback = source == null;
+                    if (fallback)
+                        source = beat.Tone == JadeTone.Kick ? ResolveHeroSoundHost(hero) : ResolveWeaponSoundHost(weaponView, hero);
+                    TryTriggerWeaponCue(hero, weaponView, state, cue, now, authoredBeat: true, source: source);
+                    // Kicks use the native foot whoosh. Boot/finish enter only on confirmed contact.
+                    bool kick = beat.Tone == JadeTone.Kick;
+                    bool submitted = !kick && JadeStaffAccent.Play(beat.Tone, reqId, source);
+                    if (state.MotionLogs < 16)
+                    {
+                        ++state.MotionLogs;
+                        string placement = fallback ? "fallback" : origin.ToString();
+                        JadeStaffMod.Write($"Studio motion req={reqId} sub={i} tone={beat.Tone} source={placement} " +
+                            $"accent={(kick ? "native" : submitted ? "1" : "0")}");
+                    }
                 }
                 return;
             }
@@ -771,7 +791,8 @@ namespace NRFWJadeStaff
             HeroAudioState state,
             WeaponCue cue,
             float now,
-            bool authoredBeat = false)
+            bool authoredBeat = false,
+            SoundHost? source = null)
         {
             // BeatPlayback already de-duplicates by action/request/sub-ID. A wall-clock
             // cooldown here loses individual jabs or kicks at speed or after dropped frames.
@@ -789,7 +810,7 @@ namespace NRFWJadeStaff
 
             try
             {
-                SoundHost? host = ResolveWeaponSoundHost(weaponView, hero);
+                SoundHost? host = source ?? ResolveWeaponSoundHost(weaponView, hero);
                 if (host == null) return;
 
                 bool posted = false;

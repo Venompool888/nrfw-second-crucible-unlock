@@ -8,6 +8,7 @@ using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.Forsaken.Effects;
 using Il2CppMoon.TheLoop;
+using Il2CppMoon.Wwise;
 using Il2CppQuantum;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -67,6 +68,7 @@ namespace NRFWJadeStaff
             internal Vector3 TipLocalB;
             internal JadeStaffTrailView? Trail;
             internal JadeEmeraldView? Emerald;
+            internal readonly JadeSoundEmitter?[] Emitters = new JadeSoundEmitter?[4];
 
             internal readonly List<Renderer> HiddenRenderers = new();
             internal readonly HashSet<IntPtr> HiddenRendererPtrs = new();
@@ -106,6 +108,7 @@ namespace NRFWJadeStaff
 
             internal void Dispose()
             {
+                foreach (var emitter in Emitters) emitter?.Dispose();
                 Emerald?.Dispose();
                 Emerald = null;
                 Trail?.Dispose();
@@ -473,6 +476,38 @@ namespace NRFWJadeStaff
             if (!state.AnimatorControlled) return;
 
             RestoreRestTransform(state);
+        }
+
+        internal static SoundHost? MotionHost(IntPtr view, JadeBeat beat, int index, Transform[]? feet, out JadeOrigin origin)
+        {
+            origin = default;
+            try
+            {
+                if (!StatesByView.TryGetValue(view, out var state) || !state.IsAlive) return null;
+                Transform? anchor;
+                Vector3 offset;
+                if (beat.Tone == JadeTone.Kick)
+                {
+                    if (feet == null || feet.Length < 4) return null;
+                    origin = beat.Origin(index, 0, 0);
+                    anchor = feet[origin == JadeOrigin.RightFoot ? 3 : 1]; // L heel, L toe, R heel, R toe
+                    offset = Vector3.zero;
+                }
+                else
+                {
+                    anchor = state.CustomRoot;
+                    if (anchor == null || !state.AnimatorControlled || state.LastAnimatorControlFrame != Time.frameCount ||
+                        state.HandRoot == null || !state.StaffRenderer!.enabled) return null;
+                    var grip = state.HandRoot.position;
+                    origin = beat.Origin(index, (anchor.TransformPoint(state.TipLocalA) - grip).sqrMagnitude,
+                        (anchor.TransformPoint(state.TipLocalB) - grip).sqrMagnitude);
+                    offset = origin == JadeOrigin.TipA ? state.TipLocalA : state.TipLocalB;
+                }
+                if (anchor == null) return null;
+                var emitter = state.Emitters[(int)origin] ??= new JadeSoundEmitter();
+                return emitter.At(anchor, offset);
+            }
+            catch (Exception e) { JadeStaffMod.ReportError("staff-motion-source", e); return null; }
         }
 
         internal static void Shutdown() => ResetForWorldChange();

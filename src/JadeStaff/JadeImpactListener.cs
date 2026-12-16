@@ -43,9 +43,10 @@ namespace NRFWJadeStaff
                     !JadeStaffWeaponVisual.HasStaffBinding || !JadeStaffMod.IsOfflineFrame(frame))
                 {
                     if (_dispatcher != null) Detach();
+                    JadeStaffAccent.Stop();
                     return;
                 }
-                JadeStaffAccent.WarmUp();
+                JadeStaffAccent.Pump();
                 if (_failed || !JadeStaffAccent.HasHits)
                 {
                     if (_dispatcher != null) Detach();
@@ -100,13 +101,13 @@ namespace NRFWJadeStaff
                 if (!blocked && r.Type != DamagePayloadResponseType.Taken) return;
                 var id = e.DamageId;
                 if (!Hits.TryConfirm(hero, e.Tick, id.MainId, id.SubId, blocked, r.AmountTaken.RawValue, out var cue)) return;
-                bool submitted = JadeStaffAccent.Play(cue);
+                bool submitted = JadeStaffAccent.Play(cue, e, out string source);
                 if (_logs < 60 && JadeStaffPolicy.TryGetClipIdForActionGuid(cue.Action, out var clip))
                 {
                     ++_logs;
                     JadeStaffMod.Write($"Studio result clip={clip} req={cue.Request} sub={id.SubId} " +
                         $"response={r.Type} amountRaw={r.AmountTaken.RawValue} sound={cue.Sound}-{cue.Variant + 1} " +
-                        $"submitted={(submitted ? 1 : 0)}");
+                        $"submitted={(submitted ? 1 : 0)} source={source}");
                 }
             }
             catch (Exception ex)

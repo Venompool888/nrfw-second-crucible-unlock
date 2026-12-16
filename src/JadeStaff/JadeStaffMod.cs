@@ -96,7 +96,7 @@ namespace NRFWJadeStaff
             _enableCustomWwiseAudio = category.CreateEntry("enable_custom_wwise_audio", JadeStaffPolicy.DefaultEnableCustomWwiseAudio,
                 description: "Enable native NRFW Wwise Cerim gender-adaptive voice & weapon SFX cues for Jade Staff moves (uses in-game volume sliders and 3D reverb).").Value;
             JadeStaffAccent.Volume = JadeStaffPolicy.ClampAudioVolume(category.CreateEntry("staff_accent_volume", 0.65f,
-                description: "Local staff motion and confirmed contacts (0..1, 0 = Wwise only). Follows master and sound FX sliders.").Value);
+                description: "Wwise staff motion and confirmed contacts (0..1, 0 = native cues only). Follows master and sound FX sliders.").Value);
             EnableStaffTrail = category.CreateEntry("enable_staff_trail", true,
                 description: "Green staff trails and emerald enchantment particles. Visual only.").Value;
             EnableEmeraldEnds = category.CreateEntry("enable_emerald_ends", true,

@@ -20,6 +20,9 @@ namespace NRFWJadeStaff
         internal int Count => _events.Count;
         internal byte[] Data { get; private set; } = Array.Empty<byte>();
         internal uint EventId(short[] pcm) => _events.TryGetValue(pcm, out var id) ? id : 0;
+        // Windows Wwise 2022.1.19.8584 on the supported build.
+        internal static bool Supports(uint majorMinor, uint subminorBuild) =>
+            majorMinor == 0x07E60001 && subminorBuild == 0x00132188;
 
         internal static JadeWwiseBank? Build(JadeStaffBank samples, float trim)
         {
