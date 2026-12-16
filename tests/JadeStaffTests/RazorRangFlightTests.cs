@@ -42,6 +42,13 @@ internal static class RazorRangFlightTests
         check(guide.Target == 0 && guide.X == 0, "passed target cannot cause a U-turn");
         guide.Begin(true, 0, 0, 0, 1, none);
         check(guide.X == 0 && guide.Z == 1, "no previous heading leaks into an empty throw");
+        guide.Begin(true, 0, 0, 0, 1, new[] { near });
+        guide.Steer(.016, 0, 6, near with { X = 3.0 });
+        check(guide.Target == 0 && guide.X == 0, "a late lateral jump does not postpone the commit distance");
+        var early = near with { X = 2.3 };
+        guide.Begin(true, 0, 0, 0, 1, new[] { early });
+        guide.Steer(.016, 0, 0, early);
+        check(guide.Target == early.EntityRaw && guide.X > 0, "fresh shot can follow the post-dodge position");
 
         foreach (int hz in new[] { 30, 60, 120 })
         {
@@ -112,6 +119,10 @@ internal static class RazorRangFlightTests
             TestSlope(check, dt, x => -x * 0.48, 0.15, "downhill");
             TestSlope(check, dt, x => 1.8 * Math.Sin(x / 3.4), 0.25, "rolling crest");
             TestSlope(check, dt, x => 0.12 * Math.Floor(x / .7), 0.20, "steps");
+            TestSlope(check, dt, x => 2 - 0.5 * Math.Abs(x - 4), 0.38, "sharp ridge");
+            TestSlope(check, dt, x => 0.72 * x, 0.20, "steep incline");
+            TestSlope(check, dt, x => -0.72 * x, 0.20, "steep decline");
+            TestOrbitExit(check, dt);
         }
 
         var ground = new RazorRangGround();
@@ -122,13 +133,41 @@ internal static class RazorRangFlightTests
         check(ground.Follow(.016, Height, .6, -4, -4, -4) == 0, "no switch to the layer below a bridge");
         check(ground.Follow(.016, Height, .6, 0, 0, 4) == 0, "invalid preview does not drag the path onto a ledge");
         check(ground.Follow(.016, Height, .6, double.NaN, 0, 0) == 0, "missing centre height is safe");
+        check(!ground.HasSurface && ground.Follow(.016, Height, .6, 0, .14, .28) > 0 && ground.HasSurface,
+            "sampling resumes on the original level after a gap");
+        check(RazorRangGround.OrbitLift(.35, double.NaN) == 0 &&
+              RazorRangGround.OrbitLift(.35, 2) == 0 &&
+              RazorRangGround.OrbitLift(.10, .3) == 0, "orbit ignores cliffs, missing data and early samples");
+    }
+
+    private static void TestOrbitExit(Action<bool, string> check, double dt)
+    {
+        foreach (double slope in new[] { -0.55, 0.55 })
+        {
+            double x = 0, z = P.RazorRangSpawnForwardOffsetMeters, y = Height;
+            double maxSpeed = 0;
+            for (int i = 0; i * dt < P.RazorRangOrbitDurationSeconds; ++i)
+            {
+                var offset = P.OrbitOffset((i + 1) * dt, P.RazorRangOrbitDurationSeconds, P.RazorRangOrbitRadiusMeters, Math.PI / 2);
+                double lift = RazorRangGround.OrbitLift((i + 1) * dt, offset.Z * slope);
+                var step = P.ComputeRazorRangFlightStep(i * dt, dt, P.RazorRangOrbitDurationSeconds,
+                    P.RazorRangOrbitRadiusMeters, Height + lift, Speed, 1, Math.PI / 2, false, x, y, z, 0, 0, 0, 0, 1);
+                x += step.VelocityX * dt;
+                z += step.VelocityZ * dt;
+                double vy = step.VelocityY;
+                y += vy * dt;
+                maxSpeed = Math.Max(maxSpeed, Math.Sqrt(step.VelocityX * step.VelocityX + vy * vy + step.VelocityZ * step.VelocityZ));
+            }
+            check(maxSpeed <= P.RazorRangMaxOrbitSpeedMetersPerSec + 1e-5 && Math.Abs(y - z * slope - Height) < .13,
+                $"orbit ramp exit {1 / dt:F0}Hz slope={slope} clearance={y - z * slope:F2} speed={maxSpeed:F2}");
+        }
     }
 
     private static void TestSlope(Action<bool, string> check, double dt, Func<double,double> floor, double bound, string name)
     {
         var ground = new RazorRangGround();
         double x = 0, y = floor(0) + Height, peak = 0;
-        double d = Math.Clamp(Speed * dt, .45, 1.25);
+        double d = RazorRangGround.ProbeSpacing(dt);
         for (double t = 0; t < .65; t += dt)
         {
             double grade = ground.Follow(dt, y, d, floor(x), floor(x + d), floor(x + d * 2));

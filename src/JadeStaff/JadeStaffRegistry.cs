@@ -255,13 +255,15 @@ namespace NRFWJadeStaff
                 RazorRang2Spec = r2Spec,
             };
 
+            // RR2 can begin during RR1's orbit. Each spawn owns its own data and
+            // rollback scope, so a failed follow-up cannot take down the staff.
+            // Dispose in reverse storage order if a later part of registration fails.
+            using var first = new ArmamentPublication(JadeStaffMod.Write);
+            using var second = new ArmamentPublication(JadeStaffMod.Write);
             using var publication = new ArmamentPublication(JadeStaffMod.Write);
-
-            // 1. Register custom Razor-Rang ProjectileData (3-step: DynamicAssetDB + m_storageEntityData + readback).
-            // RR2 may start while RR1 is still orbiting. Give the entity its identity at spawn.
-            RegisterRazorRangProjectile(f, storage, publication, session, JadeStaffPolicy.RazorRangProjectileGuid);
-            RegisterRazorRangProjectile(f, storage, publication, session, JadeStaffPolicy.RazorRangSecondProjectileGuid);
-            session.ProjectileSimReady = true;
+            session.ProjectileSimReady = TryRegisterRazorRangProjectile(f, storage, first, session, JadeStaffPolicy.RazorRangProjectileGuid);
+            bool secondReady = session.ProjectileSimReady &&
+                TryRegisterRazorRangProjectile(f, storage, second, session, JadeStaffPolicy.RazorRangSecondProjectileGuid);
 
             // 2. Register normal attacks and both Razor-Rang throws.
             var actionTemplate = JadeStaffMod.ResolveAsset<ActionData>(f, JadeStaffPolicy.TemplateMeleeActionGuid)
@@ -291,8 +293,8 @@ namespace NRFWJadeStaff
                 session.Specs[JadeStaffPolicy.ActionJadeB2124KicksGuid] = kicksSpec;
                 session.B2124KicksSpec = kicksSpec;
             }
-            var r1Action = BuildCustomAction(f, actionTemplate, r1Spec, r1Clip, isSpecial: true, attachProjectile: true, publication);
-            var r2Action = BuildCustomAction(f, actionTemplate, r2Spec, r2Clip, isSpecial: true, attachProjectile: true, publication);
+            var r1Action = BuildCustomAction(f, actionTemplate, r1Spec, r1Clip, isSpecial: true, attachProjectile: session.ProjectileSimReady, publication);
+            var r2Action = BuildCustomAction(f, actionTemplate, r2Spec, r2Clip, isSpecial: true, attachProjectile: secondReady, publication);
 
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(b2Action, JadeStaffPolicy.ActionJadeB2Guid, b2Spec, speedScale);
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(b2124Action, JadeStaffPolicy.ActionJadeB2124Guid, b2124Spec, speedScale);
@@ -485,6 +487,8 @@ namespace NRFWJadeStaff
                 session.Runes[JadeStaffPolicy.RazorRangRuneItemGuid] = slot0Rune;
 
             publication.Commit();
+            second.Commit();
+            first.Commit();
             session.WeaponItem = clonedWeapon;
             session.Armament = armament;
             JadeLiveRuntime.CaptureSessionBaselines(session);
@@ -636,11 +640,28 @@ namespace NRFWJadeStaff
             return null;
         }
 
-        private static void RegisterRazorRangProjectile(
+        private static bool TryRegisterRazorRangProjectile(
+            Frame f, InstanceDataStorageSystem storage, ArmamentPublication publication,
+            RegistrySession session, long projectileGuid)
+        {
+            try
+            {
+                var data = RegisterRazorRangProjectile(f, storage, publication, projectileGuid);
+                session.Projectiles.Add(projectileGuid, data);
+                return true;
+            }
+            catch (Exception e)
+            {
+                publication.Dispose();
+                JadeStaffMod.Write("WARN razorRang projectile SIM NOT READY guid=0x" + projectileGuid.ToString("X16") + " " + e.Message);
+                return false;
+            }
+        }
+
+        private static ProjectileData RegisterRazorRangProjectile(
             Frame f,
             InstanceDataStorageSystem storage,
             ArmamentPublication publication,
-            RegistrySession session,
             long projectileGuid)
         {
             var projGuid = JadeStaffMod.MakeGuid(projectileGuid);
@@ -705,8 +726,8 @@ namespace NRFWJadeStaff
             if (resolved == null || resolved.Pointer != copy.Pointer)
                 throw new InvalidOperationException("RazorRang native Resolve readback mismatch");
 
-            session.Projectiles.Add(projectileGuid, copy);
             JadeStaffMod.Write("razorRang projectile SIM READY guid=0x" + projGuid.Value.ToString("X16") + " idx=" + idx);
+            return copy;
         }
 
         private static ParryActionData? ResolveParryTemplate(

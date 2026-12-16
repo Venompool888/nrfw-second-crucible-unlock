@@ -1944,6 +1944,14 @@ namespace NRFWJadeStaff
             return true;
         }
 
+        internal static (double X, double Z) OrbitOffset(double time, double duration, double radius, double startAngle)
+        {
+            double t = Math.Min(time, duration);
+            double angle = startAngle + 2 * Math.PI * t / duration;
+            double r = ComputeOrbitRadiusAtTime(t, radius);
+            return (Math.Cos(angle) * r, Math.Sin(angle) * r);
+        }
+
         internal static RazorRangFlightStep ComputeRazorRangFlightStep(
             double stateTimeSec,
             double dtSec,
@@ -1972,12 +1980,10 @@ namespace NRFWJadeStaff
 
             if (!alreadyStraight && stateTimeSec < safeOrbitDur)
             {
-                double nextTime = Math.Min(stateTimeSec + safeDt, safeOrbitDur);
-                double nextAngle = orbitStartAngleRad + (2.0 * Math.PI) * (nextTime / safeOrbitDur);
-                double effectiveRadius = ComputeOrbitRadiusAtTime(nextTime, orbitRadiusMeters);
-                double targetX = ownerX + Math.Cos(nextAngle) * effectiveRadius;
+                var offset = OrbitOffset(stateTimeSec + safeDt, safeOrbitDur, orbitRadiusMeters, orbitStartAngleRad);
+                double targetX = ownerX + offset.X;
                 double targetY = ownerY + chestHeightOffsetMeters;
-                double targetZ = ownerZ + Math.Sin(nextAngle) * effectiveRadius;
+                double targetZ = ownerZ + offset.Z;
 
                 double vx = (targetX - curX) / safeDt;
                 double vy = (targetY - curY) / safeDt;
