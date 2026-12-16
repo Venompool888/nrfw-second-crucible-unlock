@@ -47,14 +47,16 @@ namespace NRFWJadeStaff
                     var p = _trail[i];
                     float fade = p.Weight;
                     float size = p.Size * (.42f + .58f * fade);
+                    // The six Particle setters are IL2CPP calls, each a plain field store
+                    // on this build. Fill the value type directly and cross into Unity once.
                     _buffer![i] = new ParticleSystem.Particle
                     {
-                        position = new Vector3(p.Position.X, p.Position.Y, p.Position.Z),
-                        startSize = size,
-                        startColor = new Color32(p.Red, p.Green, p.Blue, (byte)(p.Alpha * fade * fade)),
-                        startLifetime = .25f,
-                        remainingLifetime = .25f,
-                        randomSeed = (uint)i + 1
+                        m_Position = new Vector3(p.Position.X, p.Position.Y, p.Position.Z),
+                        m_StartSize = new Vector3(size, size, size),
+                        m_StartColor = new Color32(p.Red, p.Green, p.Blue, (byte)(p.Alpha * fade * fade)),
+                        m_StartLifetime = .25f,
+                        m_Lifetime = .25f,
+                        m_RandomSeed = (uint)i + 1
                     };
                 }
                 _system!.SetParticles(_buffer, _trail.Count);

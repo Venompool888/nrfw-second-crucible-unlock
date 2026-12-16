@@ -501,7 +501,8 @@ namespace NRFWJadeStaff
             // 2. Weapon / spatial cues.
             if (beats.Count > 0)
             {
-                if (actionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid && Crossed(WeaponB2124Kicks[1].Frame))
+                if (actionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid && Crossed(WeaponB2124Kicks[1].Frame) &&
+                    state.Played.TryPlay(actionGuid, reqId, 3))
                     TryTriggerWeaponCue(hero, weaponView, state, WeaponB2124Kicks[1], now);
                 for (int i = 0; i < beats.Count; ++i)
                 {

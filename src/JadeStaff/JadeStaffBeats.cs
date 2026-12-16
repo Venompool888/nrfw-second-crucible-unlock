@@ -34,8 +34,14 @@ namespace NRFWJadeStaff
         internal int Cue => Tone == JadeTone.Kick ? Math.Min(Stop - 1, Start + 2)
             : Math.Max(Jab ? JadeStaffPolicy.ChargeHoldBranchFrame + 1 : 0, Start - (Jab ? 2 : 3));
         internal bool Crossed(int previous, int current) => previous < Cue && Cue <= current;
-        internal int TrailEnd => Tone == JadeTone.Kick ? 0 :
-            Jab ? Math.Min(Stop, Start + (Tone == JadeTone.Jab3 ? 8 : 5)) : Stop;
+        internal int TrailEnd => Tone switch
+        {
+            JadeTone.Jab1 => Math.Min(Stop, Start + 5),
+            JadeTone.Jab2 => Math.Min(Stop, Start + 7),
+            JadeTone.Jab3 => Math.Min(Stop, Start + 8),
+            JadeTone.Kick => 0,
+            _ => Stop
+        };
         internal bool DrawsTrail(float frame) => frame >= Cue && frame < TrailEnd;
     }
 

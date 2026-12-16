@@ -17,6 +17,8 @@ internal static class StaffTrailTests
         Step(jabs, 1, 11, 0, 0);
         Step(jabs, 1, 13, .02f, .2f);
         check(trail.Count == 0, "No mint flash while deciding tap versus hold");
+        check(jabs[0].DrawsTrail(20) && jabs[1].DrawsTrail(30) && jabs[2].DrawsTrail(41) &&
+            !jabs[0].DrawsTrail(21) && !jabs[1].DrawsTrail(32), "Each extension peak has a visible tip with a clean gap after it");
         Step(jabs, 1, 16, .05f, .8f);
         int count = trail.Count;
         check(count > 2 && Enumerable.Range(0, count).All(i => trail[i].Position.Z > .8f),

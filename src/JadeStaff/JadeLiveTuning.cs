@@ -96,7 +96,11 @@ namespace NRFWJadeStaff
         public double RmForwardScale { get; init; } = 1.0;
         public bool ClampBackwardRm { get; init; } = false;
         public double ExtraForwardMeters { get; init; } = 0.0;
-        public bool ThrustAudio { get; init; } = false;
+        // Omitted follows the take's sound. Explicit false is still the original swipe preset.
+        [JsonPropertyName("thrustAudio"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public bool? ThrustAudioOverride { get; init; }
+        [JsonIgnore]
+        public bool ThrustAudio { get => ThrustAudioOverride == true; init => ThrustAudioOverride = value; }
         public JadeLiveMovementConfig? Movement { get; init; } = JadeLiveMovementConfig.Default;
         public JadeLiveHitConfig[]? Hits { get; init; } = null;
 
@@ -123,7 +127,7 @@ namespace NRFWJadeStaff
                 RmForwardScale = JadeLiveTuning.ClampFinite(RmForwardScale, JadeLiveTuning.MinRootMotionScale, JadeLiveTuning.MaxRootMotionScale, 1.0),
                 ClampBackwardRm = ClampBackwardRm,
                 ExtraForwardMeters = JadeLiveTuning.ClampFinite(ExtraForwardMeters, JadeLiveTuning.MinExtraForwardMeters, JadeLiveTuning.MaxExtraForwardMeters, 0.0),
-                ThrustAudio = ThrustAudio,
+                ThrustAudioOverride = ThrustAudioOverride,
                 Movement = (Movement ?? JadeLiveMovementConfig.Default).Sanitize(),
                 Hits = sanitizedHits,
             };
@@ -579,7 +583,7 @@ namespace NRFWJadeStaff
         };
 
         internal static bool? B2ThrustAudioOverride(JadeLiveTuningConfig? config) =>
-            config is { Enabled: true } && config.TryGetAction(KeyJadeB2, out var b2) ? b2.ThrustAudio : null;
+            config is { Enabled: true } && config.TryGetAction(KeyJadeB2, out var b2) ? b2.ThrustAudioOverride : null;
 
         internal static bool ResolveB2ThrustAudioEnabled(JadeLiveTuningConfig? config) =>
             B2ThrustAudioOverride(config) == true;

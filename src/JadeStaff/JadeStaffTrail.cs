@@ -68,7 +68,7 @@ namespace NRFWJadeStaff
                         if (to <= from) continue;
                         // At high attack speeds keep only the last few pose frames, so a
                         // fast rotation cannot turn into a bright solid disc around the hero.
-                        float life = Math.Clamp(dt / (frame - _frame) * (beat.Jab ? 3 : 5), .028f, beat.Jab ? .052f : .080f);
+                        float life = Math.Clamp(dt / (frame - _frame) * (beat.Jab ? 4 : 5), .028f, beat.Jab ? .062f : .080f);
                         Stroke(_a, _b, a, b, from, to, beat, dt, life, ref _carryA);
                         if (!beat.Jab) Stroke(_b, _a, b, a, from, to, beat, dt, life, ref _carryB);
                     }
@@ -99,16 +99,18 @@ namespace NRFWJadeStaff
                 if (axis.LengthSquared() > .001f)
                     p = (p + opposite) * .5f + Vector3.Normalize(axis) * halfLength;
                 float age = dt * (1 - t);
-                float size = beat.Jab ? .118f : beat.Tone == JadeTone.LowSweep ? .165f : .146f;
-                Add(new(p, Vector3.Zero, life, age, size, 125, 255, 173, 217));
+                float size = beat.Jab ? .164f : beat.Tone == JadeTone.LowSweep ? .165f : .146f;
+                Add(new(p, Vector3.Zero, life, age, size, 125, 255, 173, 230));
                 ++_serial;
                 if (_serial % 3 == 0)
                     Add(new(p, new(0, .28f, 0), life * 1.24f, age, size * 2.25f, 15, 222, 84, 94));
-                if (_serial % 5 == 0)
+                if (_serial % (beat.Jab ? 3 : 5) == 0)
                 {
-                    float angle = _serial * 2.39996f;
-                    var drift = new Vector3(MathF.Cos(angle), .84f + MathF.Sin(angle * .5f), MathF.Sin(angle));
-                    Add(new(p + drift * age, drift, life * 1.8f, age, .064f, 185, 255, 79, 248));
+                    float angle = _serial * 1.742f;
+                    float scatter = MathF.Sin(_serial * .43f);
+                    var drift = new Vector3(MathF.Cos(angle), .70f + scatter, MathF.Sin(angle)) * 1.6f;
+                    Add(new(p + drift * (age + .034f), drift, life * (1.86f + scatter * .24f),
+                        age, .092f + .024f * MathF.Cos(angle), 188, 255, 92, 250));
                 }
             }
             carry = (carry + distance) % Spacing;

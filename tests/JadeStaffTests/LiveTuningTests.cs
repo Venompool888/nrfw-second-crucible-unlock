@@ -110,6 +110,11 @@ internal static class LiveTuningTests
         // 3. JSON round-trip, camelCase contract, clamping & invalid JSON fail-closed
         {
             var preset = JadeLiveTuning.CreateB2ThrustFeelPreset() with { Revision = 7, StudioReloadNonce = 3 };
+            const string speedOnly = "{\"format\":\"nrfw.jadestaff.live-tuning/1\",\"enabled\":true,\"actions\":{\"jade_b2\":{\"speedScale\":1.1}}}";
+            check(JadeLiveTuning.TryParseConfig(speedOnly, out var speed, out _) && speed != null &&
+                JadeLiveTuning.B2ThrustAudioOverride(speed) == null &&
+                !JadeLiveTuning.SerializeConfig(speed).Contains("\"thrustAudio\""),
+                "A speed-only edit does not silently switch the Studio thrusts to swipes");
             string json = JadeLiveTuning.SerializeConfig(preset);
             using (var doc = JsonDocument.Parse(json))
             {
