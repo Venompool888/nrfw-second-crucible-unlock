@@ -106,6 +106,16 @@ function Write-NrfwBackup([string]$Dir, [string]$Game, [string]$Line, [string]$L
     foreach ($log in Get-NrfwLoaderLogs $Game | Select-Object -First 5) {
         Copy-NrfwVerified $log.FullName (Join-Path $dir ([IO.Path]::GetRelativePath($Game, $log.FullName)))
     }
+    $metadata = @{}
+    if (@($Plan.old).Count -ge 4) {
+        $commonScript = "$PSScriptRoot/NrfwInstall.Common.ps1"
+        $Plan.old | ForEach-Object -Parallel {
+            $ErrorActionPreference = 'Stop'
+            . $using:commonScript
+            @{ Name = $_.Name; Dll = Read-NrfwDll $_ }
+        } -ThrottleLimit 8 | ForEach-Object { $metadata.Add($_.Name, $_.Dll) }
+        if ($metadata.Count -ne @($Plan.old).Count) { throw 'Incomplete backup metadata.' }
+    }
     $restore = @(
         foreach ($file in @($Plan.old) + @($Settings)) {
             $relative = [IO.Path]::GetRelativePath($Game, $file.FullName)
@@ -130,7 +140,7 @@ function Write-NrfwBackup([string]$Dir, [string]$Game, [string]$Line, [string]$L
     if ($State.current) { foreach ($key in $State.current.Keys) { $prior[$key] = $State.current[$key] } }
     $prior.dlls = @(foreach ($file in $Plan.old) {
         $previous = $State.current.dlls | Where-Object file -EQ $file.Name | Select-Object -First 1
-        $actual = Read-NrfwDll $file
+        $actual = if ($metadata.Count) { $metadata[$file.Name] } else { Read-NrfwDll $file }
         if ($actual) {
             if ($previous -and $previous.modifiedUtc -and ([datetime]$previous.modifiedUtc).ToUniversalTime() -eq $file.LastWriteTimeUtc -and $previous.size -eq $actual.size) { $actual.sourcePath = $previous.sourcePath }
             $actual

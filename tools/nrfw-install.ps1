@@ -6,6 +6,7 @@ param(
     [Parameter(ParameterSetName = 'Install')][string]$ArtifactsDir,
     [Parameter(ParameterSetName = 'Install')][switch]$Maintenance,
     [Parameter(ParameterSetName = 'Install')][switch]$AllowDirty,
+    [Parameter(ParameterSetName = 'Install')][switch]$Rebuild,
     [Parameter(ParameterSetName = 'Install')][switch]$AllowNoModePlugin,
     [Parameter(ParameterSetName = 'Install')][switch]$ReseedNewRoot,
     [Parameter(ParameterSetName = 'Install')][switch]$AllowMissingDependencies,
@@ -15,6 +16,18 @@ param(
     [string]$LinesConfig
 )
 $ErrorActionPreference = 'Stop'
+# Resolve the native Git for Windows executable once in this script scope.
+# Avoid launching cmd/git.exe for every read. Leave other installations alone.
+$launcher = (Get-Command git -ErrorAction SilentlyContinue).Source
+if ($launcher -match '\\cmd\\git\.exe$') {
+    foreach ($prefix in 'ucrt64','mingw64') {
+        $native = Join-Path (Split-Path $launcher -Parent) "../$prefix/bin/git.exe"
+        if ([IO.File]::Exists($native)) {
+            Set-Alias -Name git -Value ([IO.Path]::GetFullPath($native)) -Scope Local
+            break
+        }
+    }
+}
 . (Join-Path $PSScriptRoot 'NrfwInstall.Common.ps1')
 . (Join-Path $PSScriptRoot 'NrfwInstall.Transaction.ps1')
 . (Join-Path $PSScriptRoot 'NrfwInstall.Tree.ps1')
@@ -66,9 +79,9 @@ try {
             @{ checks = $checks; overridden = [bool]$missing.Count }
         }
         $preSource = $Source -creplace '^refs/heads/', ''
-        $preCommit = if ($preSource) { & git -C $NrfwRepo rev-parse --verify --quiet --end-of-options "$preSource^{commit}" }
+        $preCommit = if ($preSource -and $preSource -cne (Get-NrfwTrunkName $Line)) { & git -C $NrfwRepo rev-parse --verify --quiet --end-of-options "$preSource^{commit}" }
         if ($preCommit) { $null = & $assertDependencies $preSource $preCommit }
-        $manifest = Get-NrfwManifest $Line $Source $ArtifactsDir -AllowDirty:$AllowDirty
+        $manifest = Get-NrfwManifest $Line $Source $ArtifactsDir -AllowDirty:$AllowDirty -Rebuild:$Rebuild
         $dependencyResult = & $assertDependencies $manifest.ref $manifest.sourceCommit
         $manifest.dependencies = @($dependencyResult.checks)
         $manifest.allowMissingDependencies = $dependencyResult.overridden
