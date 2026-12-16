@@ -63,7 +63,7 @@
 
 ## 挖掘版相对官方公测版的改动
 
-逐条细节见 **[挖掘版详表](docs/wiki/excavation-line.md)**（`excavation` 提交 `448d979` 时的快照）。挖掘版不发布，下面只说明它挖出了什么。
+逐条细节见 **[挖掘版详表](docs/wiki/excavation-line.md)**（`excavation` 提交 `2336fa9` 时的快照）。挖掘版不发布，下面只说明它挖出了什么。
 
 - **挖掘模式**（[详](docs/wiki/excavation-line.md#挖掘模式强制离线--独立存档)）：游戏副本强制离线、独立存档；自检失败时所有叠加插件自动停用。
 - **试炼扩展**（[详](docs/wiki/excavation-line.md#核心插件挖掘线自己的一份)）：隐藏竞技场房、13 个隐藏回声和 5 个跳层回声、**第五试炼**（七个 Boss 连战）。
@@ -76,7 +76,7 @@
 - **家园种田**（[详](docs/wiki/excavation-line.md#farming-家园种田)）：锄头、浇水壶、11 种种子，`F9` 开一块地。
 - **生存模式**（[详](docs/wiki/excavation-line.md#survival-生存模式)）：游戏内置但锁住的硬核生存模式，默认关。
 - **Boss 重战、达拉克双 Boss 与飞翼母虫**（[Boss 重战](docs/wiki/excavation-line.md#bossrematch-boss-重战与恢复招式) · [达拉克双 Boss](docs/wiki/excavation-line.md#darakdualboss-达拉克残肢双-boss) · [飞翼母虫](docs/wiki/excavation-line.md#wingedmother-飞翼母虫-boss-战)）：野外 Boss 可重战（默认关）、12 个 Boss 招式和 3 个抓投、达拉克二阶段残肢真双 Boss 战、飞翼母虫 Boss 战（及第四试炼默认开局）。
-- **捷德翡翠长棍**（[详](docs/wiki/excavation-line.md#jadestaff-捷德翡翠长棍)）：自定义长棍武器与 254F 四连普攻基础框架（其余招式持续演进中）。
+- **捷德翡翠长棍**（[详](docs/wiki/excavation-line.md#jadestaff-捷德翡翠长棍)）：自定义长棍武器（0.1.1：默认三段普攻、蓄力握持交接、双飞镖顺坡索敌与招架手感打磨）。
 - **世界参数、竞技场、拍照**（[世界参数](docs/wiki/excavation-line.md#worldevents-世界参数) · [竞技场](docs/wiki/excavation-line.md#pvparena-竞技场参数) · [拍照](docs/wiki/excavation-line.md#sandboxtools-拍照模式)）：难度、经验、天气、时间倍率；决斗参数和竞技场大师护甲；`F11` 拍照模式。
 
 > 召唤友军、悬赏与威廉、职业选择、景点传送和刷怪器等功能的代码还在，但 2026-12-05 删掉面板后**没有入口可用**，见[已装但目前没有入口的功能](docs/wiki/excavation-line.md#已装但目前没有入口的功能)。

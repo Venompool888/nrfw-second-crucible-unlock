@@ -63,7 +63,7 @@ Full details, status and settings: **[public line details](docs/wiki/public-line
 
 ## What the excavation line changes
 
-Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a snapshot of `excavation` at `448d979`). The line isn't released; this is a list of what it digs out.
+Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a snapshot of `excavation` at `2336fa9`). The line isn't released; this is a list of what it digs out.
 
 - **Excavation mode:** the game copy is forced offline with its own save; if the self-check fails, every overlay plugin turns itself off.
 - **Crucible expansion:** a hidden arena room, 13 hidden echoes plus 5 floor-skip echoes, and a **Fifth Crucible** seven-Boss gauntlet.
@@ -76,7 +76,7 @@ Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a sna
 - **Farming:** hoe, watering can, 11 seeds, `F9` to place a plot.
 - **Survival mode:** the game's built-in but locked hardcore survival mode, off by default.
 - **Boss rematches, Darak Dual Boss & Winged Mother:** repeatable overworld Bosses (off by default), 12 restored Boss moves and 3 enemy grabs, Darak Phase 2 severed-head dual-boss fight, and the Winged Mother encounter (also default Fourth Trial Floor 1 opener).
-- **Jade Staff:** custom staff weapon framework and 254F 4-stage normal combo (`NRFWJadeStaff.dll`, with further moves in active tickets).
+- **Jade Staff:** custom staff weapon (`NRFWJadeStaff.dll` 0.1.1: 3-stage default normal combo, light-to-charge grip handoff, slope-following Razor-Rang throws, and bible-aligned feel/parry polish).
 - **World settings, arena and photo mode:** difficulty, XP, weather and time multipliers; duel settings and the Arena Master armor; `F11` clean photo mode.
 
 > Ally summons, bounties and Willem, class selection, scenic teleports and the enemy spawner still have code but **no way to trigger them** since the panels were removed on 2026-12-05. See [installed but unreachable](docs/wiki/excavation-line.md#已装但目前没有入口的功能).

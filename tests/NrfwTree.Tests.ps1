@@ -14,6 +14,8 @@ function Put([string]$path, [string]$text) {
     [IO.File]::WriteAllText($path, $text, [Text.UTF8Encoding]::new($false))
 }
 function G([string[]]$GitArgs) {
+    # Discard the read snapshot before any fixture command can move a ref.
+    $script:NrfwTreeReadSnapshot = $null
     $out = & git -C $repo @GitArgs 2>&1
     if ($LASTEXITCODE) { throw "Fixture git failed: $($GitArgs -join ' '): $out" }
     @($out | ForEach-Object { "$_" })
@@ -55,6 +57,7 @@ $zone = [TimeZoneInfo]::CreateCustomTimeZone('Fixture+10', [timespan]::FromHours
 try {
     [IO.Directory]::CreateDirectory($repo) | Out-Null
     G @('init', '-q', '-b', 'main') | Out-Null
+    G @('config', 'maintenance.auto', 'false') | Out-Null
     G @('config', 'user.name', 'NRFW Fixture') | Out-Null
     G @('config', 'user.email', 'fixture') | Out-Null
     G @('config', 'commit.gpgsign', 'false') | Out-Null
@@ -186,6 +189,7 @@ try {
     . (Join-Path $sourceTools 'NrfwInstall.Common.ps1')
     . (Join-Path $sourceTools 'NrfwInstall.Tree.ps1')
     . (Join-Path $sourceTools 'NrfwInstall.Report.ps1')
+    $script:NrfwTreeReadSnapshot = @{ Root = $repo; Reads = [hashtable]::new([StringComparer]::Ordinal) }
 
     # Build kinds.
     Assert ((Get-NrfwBuildKind public main install) -eq 'trunk') 'main is the public trunk'
@@ -239,6 +243,20 @@ try {
     Assert ($build.Count -eq 1 -and $build[0].satisfied -and $build[0].how -eq 'included-older') 'dependency included at an older commit'
     $members = @(Get-NrfwComboMembers $repo $combo4 $mainTip (Get-NrfwBranchRefs $repo))
     Assert (($members -join ',') -eq 't/T-123-a') 'stacked branch and board-merged branch are not combo members'
+    # Compare the batched walk against the original per-branch membership rules.
+    $refs = Get-NrfwBranchRefs $repo
+    $tipBoard = Get-NrfwTicketBoard $repo $mainTip
+    $direct = @{}
+    foreach ($point in $combo,$combo2,$combo3,$combo4) {
+        $expected = @(foreach ($r in $refs.Values) {
+            if ($r.name -cnotmatch '^[tx]/' -or (Test-NrfwGitAncestor $repo $r.commit $mainTip)) { continue }
+            $id = @(Get-NrfwTicketIds @($r.name))[0]
+            if ($tipBoard[$id].category -in 'merged','verified') { continue }
+            if (Test-NrfwOwnCommitsIn $repo $r $point $mainTip $refs $direct) { $r.name }
+        }) | Sort-Object
+        $actual = @(Get-NrfwComboMembers $repo $point $mainTip $refs)
+        Assert (($actual -join ',') -ceq ($expected -join ',')) 'the graph and direct Git agree on combo members'
+    }
     Assert (@(Get-NrfwBuildDependencies $repo public 'combo/public-20261204-3' $combo4).Count -eq 0) 'stacked branch outside the combo is not checked'
     $build = @(Get-NrfwBuildDependencies $repo public 't/T-125-c' $t125)
     Assert ($build.Count -eq 1 -and $build[0].dependency -eq 'T-124' -and $build[0].how -eq 'missing') 'shared base commits do not count as the dependency'

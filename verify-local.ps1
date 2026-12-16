@@ -1,12 +1,13 @@
 #Requires -Version 7.0
 # Build local plugins and run managed policy/PE-metadata checks. No installation, hash enforcement, or game launch.
 [CmdletBinding()]
-param([string]$Dotnet)
+param([string]$Dotnet, [switch]$Serial)
 $ErrorActionPreference = 'Stop'
 $base = $PSScriptRoot
 . (Join-Path $base 'tools/NrfwEnv.ps1')
 . (Join-Path $base 'tools/NrfwVerify.ps1')
 function RunSdk([string[]]$Arguments) {
+    if (!$Serial) { Add-NrfwSdkStep $steps $Arguments; return }
     & $Dotnet @Arguments
     if ($LASTEXITCODE -ne 0) { throw "Offline verification failed: $($Arguments -join ' ')" }
 }
@@ -14,20 +15,21 @@ $saved = Save-NrfwEnvironment
 try {
     $Dotnet = Set-NrfwBuildEnvironment -Root $base -Dotnet $Dotnet -IsolateDotnetHome
     Assert-NrfwBoardUnchanged $base
-    & (Join-Path $base 'tests/NrfwReportDir.Tests.ps1')
-    & (Join-Path $base 'tests/NrfwKnowledgeBase.Tests.ps1')
     $hasGit = [bool](Get-Command git -CommandType Application -ErrorAction SilentlyContinue)
-    if ($hasGit) {
-        & (Join-Path $base 'tests/WorkflowGate.Tests.ps1') -Dotnet $Dotnet
-        & (Join-Path $base 'tests/NrfwInstall.Tests.ps1')
-        & (Join-Path $base 'tests/NrfwQueue.Tests.ps1')
-        & (Join-Path $base 'tests/NrfwPlaytestScan.Tests.ps1')
-        & (Join-Path $base 'tests/NrfwTree.Tests.ps1')
-        & (Join-Path $base 'tests/NrfwTicketSnapshot.Tests.ps1')
-        & (Join-Path $base 'tests/NrfwWorkflowTools.Tests.ps1')
-    } else { Write-Warning 'Eight regression suites require Git fixtures; running the remaining checks.' }
-    & (Join-Path $base 'tests/NewTicket.Tests.ps1')
-    & (Join-Path $base 'tests/TicketStatus.Tests.ps1')
+    $scripts = if ($hasGit) {
+        'NrfwQueue.Tests.ps1','NrfwTree.Tests.ps1','NrfwInstall.Tests.ps1','PlaytestTicketCheckTests/Run.ps1',
+        'WorkflowGate.Tests.ps1','NrfwWorkflowTools.Tests.ps1','NrfwPlaytestScan.Tests.ps1','NrfwTicketSnapshot.Tests.ps1'
+    } else { Write-Warning 'Eight regression suites require Git fixtures. Running the remaining checks.' }
+    $scripts = @($scripts | Where-Object { $_ }) + @('NrfwReportDir.Tests.ps1','NrfwKnowledgeBase.Tests.ps1','NewTicket.Tests.ps1','TicketStatus.Tests.ps1')
+    $scripts = @($scripts | ForEach-Object { Join-Path $base "tests/$_" })
+    if ($Serial) {
+        foreach ($file in $scripts) {
+            if ($file -like '*WorkflowGate.Tests.ps1') { & $file -Dotnet $Dotnet } else { & $file }
+        }
+    } else {
+        . "$base/tools/verification/Batch.ps1"
+        $steps = [Collections.Generic.List[object]]::new()
+    }
     RunSdk @('build',(Join-Path $base 'tools/MetaQuery/MetaQuery.csproj'),'-c','Release','-v','minimal')
     RunSdk @('build',(Join-Path $base 'src/CrucibleUnlock/CrucibleUnlock.csproj'),'-c','Release','-v','minimal')
     RunSdk @('build',(Join-Path $base 'src/BowgunRepair/BowgunRepair.csproj'),'-c','Release','-v','minimal')
@@ -69,7 +71,7 @@ try {
     $peArgs = @($core,$necromancy,$audio,$spectre,$arsenal,$echo,$tieShanKao,$darakDualBoss)
     if (!$hasGit) { $peArgs = @('--no-git') + $peArgs }
     RunSdk (@('run','--project',(Join-Path $base 'tests/NrfwBuildInfoTests/NrfwBuildInfoTests.csproj'),'-c','Release','--') + $peArgs)
-    if ($hasGit) { & (Join-Path $base 'tests/PlaytestTicketCheckTests/Run.ps1') }
+
     RunSdk @('run','--project',(Join-Path $base 'tools/BowgunHookAudit/BowgunHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
     RunSdk @('run','--project',(Join-Path $base 'tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj'),'-c','Release','--',$core,$audio)
     RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
@@ -78,6 +80,7 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$arsenal,$arsenalVersion)
     RunSdk @('run','--project',(Join-Path $base 'tools/TieShanKaoHookAudit/TieShanKaoHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$tieShanKao)
     RunSdk @('run','--project',(Join-Path $base 'tools/DarakDualBossHookAudit/DarakDualBossHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$darakDualBoss,$darakDualBossVersion)
+    if (!$Serial) { Invoke-NrfwBatch $steps $Dotnet $scripts }
     if ($hasGit) { 'PASS: 8 plugin builds, 1 tool build, 16 managed test suites (including build metadata), 12 PowerShell regression suites, and 8 hook/IL metadata audits (no hash enforcement).' }
     else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 4 PowerShell suites passed. Rerun with Git for the full gate.' }
 } finally { Restore-NrfwEnvironment $saved }

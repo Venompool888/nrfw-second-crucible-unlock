@@ -10,11 +10,13 @@
     <VendorRefsDir Condition="'$(VendorRefsDir)' == ''">$(VendorDir)/refs</VendorRefsDir>
   </PropertyGroup>
 
-  <Target Name="InjectGitBuildMetadata" BeforeTargets="GetAssemblyAttributes">
+  <PropertyGroup>
+    <_NrfwNullDevice Condition="'$(OS)' == 'Windows_NT'">NUL</_NrfwNullDevice>
+    <_NrfwNullDevice Condition="'$(OS)' != 'Windows_NT'">/dev/null</_NrfwNullDevice>
+  </PropertyGroup>
+  <Target Name="ReadNrfwRepository" Condition="'$(NrfwBatchSnapshot)' != 'true'">
     <PropertyGroup>
       <_NrfwHasGit Condition="Exists('$(MSBuildThisFileDirectory).git')">true</_NrfwHasGit>
-      <_NrfwNullDevice Condition="'$(OS)' == 'Windows_NT'">NUL</_NrfwNullDevice>
-      <_NrfwNullDevice Condition="'$(OS)' != 'Windows_NT'">/dev/null</_NrfwNullDevice>
     </PropertyGroup>
     <Exec Command="git rev-parse --abbrev-ref HEAD 2&gt;$(_NrfwNullDevice)" Condition="'$(_NrfwHasGit)' == 'true'"
           WorkingDirectory="$(MSBuildThisFileDirectory)"
@@ -100,11 +102,16 @@
       <_GitDirty>unknown</_GitDirty>
       <_GitDirty Condition="'$(_GitStatusExitCode)' == '0' and '$(_GitStatus)' == ''">false</_GitDirty>
       <_GitDirty Condition="'$(_GitStatusExitCode)' == '0' and '$(_GitStatus)' != ''">true</_GitDirty>
-      <_BuildTimeUtc Condition="'$(NrfwGenerateVersion)' == 'true' and '$(OutputType)' == 'Library'">$([System.DateTime]::UtcNow.ToString('o'))</_BuildTimeUtc>
       <_NrfwLine Condition="'$(_NrfwLine)' == '' and ('$(_NrfwMainAncestor)' == '0' or '$(_NrfwOriginMainAncestor)' == '0')">public</_NrfwLine>
       <_NrfwLine Condition="'$(_NrfwLine)' == '' and ('$(_NrfwMainAncestor)' == '1' or '$(_NrfwOriginMainAncestor)' == '1')">excavation</_NrfwLine>
       <_NrfwLine Condition="'$(_NrfwLine)' == '' and $([System.Text.RegularExpressions.Regex]::IsMatch('$(_NrfwCheckedOutBranch)', '^t/'))">public</_NrfwLine>
       <_NrfwLine Condition="'$(_NrfwLine)' == ''">unknown</_NrfwLine>
+    </PropertyGroup>
+  </Target>
+
+  <Target Name="InjectGitBuildMetadata" BeforeTargets="GetAssemblyAttributes" DependsOnTargets="ReadNrfwRepository">
+    <PropertyGroup>
+      <_BuildTimeUtc Condition="'$(NrfwGenerateVersion)' == 'true' and '$(OutputType)' == 'Library'">$([System.DateTime]::UtcNow.ToString('o'))</_BuildTimeUtc>
     </PropertyGroup>
     <!-- Resolve the display version only for plugins. Keep Version numeric for the SDK's assembly/file versions. -->
     <PropertyGroup Condition="'$(NrfwGenerateVersion)' == 'true' and !$(Version.Contains('-'))">

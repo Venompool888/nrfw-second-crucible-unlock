@@ -2,6 +2,7 @@
 
 ## Verification tools — 2026-12-16
 
+- **T-206** ([PR #382](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/382), merge `830a58b`) batches full builds, prefetches PE metadata and runs independent verification suites in parallel. Plugin versions are unchanged.
 - **T-203** ([PR #378](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/378), merge `0173170`) selects daily tests and hook audits for isolated plugin changes. Shared or ambiguous changes run the full gate.
 
 ## NRFW Darak Dual Boss 0.1.0 — 2026-12-15

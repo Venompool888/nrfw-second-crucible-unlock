@@ -5,7 +5,7 @@
 本页按插件逐条列出**挖掘线**（`excavation` 主干）比官方公测版多了什么、改了什么。挖掘线是恢复游戏里未放出内容的沙盒，和公开线完全独立，**没有可下载的发布版**，只能由维护者用仓库工具从源码装进一份独立的游戏副本。
 
 - **对照基线**：官方 Steam 公测分支（`public`）**Build 22928553**，不装任何 Mod。
-- **核对时点**：`excavation` 提交 `448d979`（2026-12-16）。本页放在 `main` 上，是挖掘线的快照；挖掘线有新发布时需要同步更新。挖掘线自己的说明以 `excavation` 主干上的 [EXCAVATION-BRANCH.md](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/excavation/docs/EXCAVATION-BRANCH.md) 为准。
+- **核对时点**：`excavation` 提交 `2336fa9`（2026-12-16）。本页放在 `main` 上，是挖掘线的快照；挖掘线有新发布时需要同步更新。挖掘线自己的说明以 `excavation` 主干上的 [EXCAVATION-BRANCH.md](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/excavation/docs/EXCAVATION-BRANCH.md) 为准。
 - **状态标记**：「已验证」= 维护者实机试玩、日志核对通过；「待试玩验证」= 已合入挖掘主干，尚未实机核对；「已定版」= 在挖掘线 CHANGELOG 里定了纯版本号（挖掘线本身不对外发布）；「测试版」= 版本号还带 `-tNNN` 后缀，挖掘线上从未定版。工单文件里的「状态」行有不少没更新，实时阶段以 GitHub issue 标签为准。
 - **专题知识库**：底层技术与避坑见 [技术知识库](../kb/README.md)；玩家近战动作与手感验收见挖掘主干 [玩家动作知识库](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/excavation/docs/actions/README.md)。
 
@@ -72,7 +72,7 @@
 | `NRFWBountiesWillem.dll` | 0.1.0-t061.1 | 测试版 | 悬赏与威廉（目前无入口） |
 | `NRFWDarakDualBoss.dll` | 0.1.1 | 已定版 | 达拉克二阶段残肢双 Boss 战（含 296 帧飞出碰撞晋升） |
 | `NRFWWingedMother.dll` | 0.1.0 | 已定版 | 飞翼母虫 Boss 战（产卵/召蝠/落石）与第四试炼默认开局接管 |
-| `NRFWJadeStaff.dll` | 0.1.0 | 已定版 | 捷德翡翠长棍与 254F 四连普攻（T-190/T-196，其余招式待续） |
+| `NRFWJadeStaff.dll` | 0.1.1 | 已定版 | 捷德翡翠长棍：默认三段普攻（B2→Spin→Kicks）、蓄力交接、双飞镖贴地索敌与武器手感打磨 |
 
 版本号只在本线内比较：两条线都有「死灵 0.26.5 / 0.26.6」，内容不同。挖掘线没有公开线的回声骑士连招插件；公开线的幽灵术插件是从挖掘线的 Stealth 移植的。
 
@@ -124,10 +124,10 @@
 
 ### JadeStaff 捷德翡翠长棍
 
-`NRFWJadeStaff.dll` 0.1.0（T-190 / T-196，**已验证**基础四连普攻里程碑）。
+`NRFWJadeStaff.dll` 0.1.1（T-190 / T-196 / T-197 / T-199 / T-201 / T-202）。
 
-- 菲尔莫尔/埃莉诺离线商店出售，并首次进图默认入包（使用自定义 GUID 与外部资产包目录 `%LOCALAPPDATA%/NRFW/JadeStaffAssets/`，零内嵌版权素材，缺失外部资产时安全退回内置基线）。
-- 已交付 254F 四连普攻（`F167` 拆分 `B2124_Spin` 与 `B2124_Kicks`，四段总基础体力降至 `44`）、原生双手持棍移动与收势过渡。其余招式（轻击转蓄力、跑攻、闪避衍生与 3 枚专属符文）正在独立工单演进。
+- 菲尔莫尔离线商店出售，并首次进图默认入包（使用自定义 GUID 与外部资产包目录 `%LOCALAPPDATA%/NRFW/JadeStaffAssets/`，零内嵌版权素材，缺失外部资产时安全退回内置基线）。
+- 0.1.1 在 T-190/T-196 基础上，将默认普攻改回三段 `B2 → B2124_Spin → B2124_Kicks`（总基础体力 44；可选开启 B1），并合入翡翠回旋刃两镖移动索敌与顺坡/高台抬升（T-197）、轻击转蓄力及早放握持交接修复（T-199，满蓄 `D2` 仍待实机确认），以及 `Curve 3` 转向、早闪取消阶梯与 `DB4` 招架反击手感打磨（T-202）。后续 P1 工单 `T-207` 跟进第三段 `B2124_Kicks` 命中敌人问题。
 
 ### Stealth 潜行与幽灵术
 
