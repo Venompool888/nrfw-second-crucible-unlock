@@ -1,6 +1,63 @@
 #nullable enable
 namespace NRFWJadeStaff
 {
+    // Per hero and per diagnostic. A full normal-combo log must still leave
+    // evidence for both D2 variants, even if they occur late in the session.
+    internal struct JadeGripReports
+    {
+        private byte _ordinary, _spin, _hold, _early, _full;
+
+        internal bool TryTake(long action, bool spin = false) => action switch
+        {
+            JadeStaffPolicy.ActionChargeHoldGuid => Take(ref _hold),
+            JadeStaffPolicy.ActionChargeEarlyGuid => Take(ref _early),
+            JadeStaffPolicy.ActionChargeD2Guid => Take(ref _full),
+            _ => spin ? Take(ref _spin) : Take(ref _ordinary),
+        };
+
+        private static bool Take(ref byte count)
+        {
+            if (count >= 8) return false;
+            count++;
+            return true;
+        }
+    }
+
+    internal record struct JadeChargeView(long Action, int Request, long Source, int SourceRequest,
+        float SourceFrame, bool Blended, bool Aligned)
+    {
+        internal int Samples { get; private set; } = 0;
+        internal float PeakCm { get; private set; } = 0;
+        internal float PeakFrame { get; private set; } = 0;
+
+        internal static string Label(long action) => action switch
+        {
+            JadeStaffPolicy.ActionJadeB1Guid => "B1",
+            JadeStaffPolicy.ActionJadeB2Guid => "B2",
+            JadeStaffPolicy.ActionChargeHoldGuid => "hold",
+            JadeStaffPolicy.ActionChargeEarlyGuid => "early",
+            JadeStaffPolicy.ActionChargeD2Guid => "full",
+            0 => "none",
+            _ => "other",
+        };
+
+        // Measure the final written staff, including floor clearance. Missing
+        // calibration or an invisible prop contributes no sample.
+        internal void Observe(float frame, WeaponPose6DoF pose, Vec3? palm, float scale)
+        {
+            if (!pose.Visible || palm is not { IsFinite: true } hand || !float.IsFinite(frame) ||
+                !float.IsFinite(scale) || scale <= 0 || !pose.LocalPosition.IsFinite ||
+                !pose.LocalRotation.IsFinite || !pose.LocalScale.IsFinite || pose.LocalScale.Z <= 0) return;
+            float gap = JadeChargeGrip.PalmGapCm(pose, hand, scale);
+            if (!float.IsFinite(gap)) return;
+            if (Samples++ == 0 || gap > PeakCm)
+            {
+                PeakCm = gap;
+                PeakFrame = frame;
+            }
+        }
+    }
+
     // The live collider span can move in either direction. Keep it separate
     // from the conservative pose guard, which can only widen the original span.
     internal struct JadeChargeContact

@@ -60,6 +60,15 @@ namespace NRFWJadeStaff
             return MathF.Sqrt(Math.Max((offset + change).LengthSquared(), (offset - change).LengthSquared()));
         }
 
+        internal static float PalmGapCm(WeaponPose6DoF pose, Vec3 palm, float scale)
+        {
+            var axis = Axis(pose.LocalRotation);
+            var diff = Position(palm) - Position(pose.LocalPosition);
+            float half = JadeCombatClips.StaffHalfLength * Math.Max(.01f, pose.LocalScale.Z) * scale;
+            float along = Math.Clamp(V.Dot(diff, axis), -half, half);
+            return (diff - axis * along).Length() * 100;
+        }
+
         internal static JadeChargeGrip Begin(long from, long to, float shownSeconds,
             WeaponPose6DoF source, Vec3? lastPalm, JadeStaffReach contact, JadeMotionClip clip, bool studioLight)
         {

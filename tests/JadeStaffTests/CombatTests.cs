@@ -12,6 +12,30 @@ internal static class CombatTests
     {
         long full = P.FrameToRawFP(P.ChargeFullFrame);
         // A real fixed step rounds down. At H36 the simulated clock can still be below 600 ms.
+        var quota = new JadeGripReports();
+        bool independent = true;
+        foreach (long move in new[] { P.ActionJadeB1Guid, P.ActionJadeB2124Guid, P.ActionChargeHoldGuid,
+                                     P.ActionChargeEarlyGuid, P.ActionChargeD2Guid })
+        {
+            for (int count = 0; count < 10; count++)
+                independent &= quota.TryTake(move, move == P.ActionJadeB2124Guid) == (count < 8);
+        }
+        check(independent && !quota.TryTake(P.ActionJadeB2124KicksGuid, false),
+            "B1, kicks and spin cannot exhaust hold, early or full grip budgets");
+        var sample = new JadeChargeView(P.ActionChargeEarlyGuid, 31, P.ActionJadeB2Guid, 29, 11, true, false);
+        check(JadeChargeView.Label(sample.Action) == "early" && JadeChargeView.Label(sample.Source) == "B2" &&
+              sample.Request == 31 && sample.SourceRequest == 29 && sample.Blended && !sample.Aligned,
+            "skipped hold is observable as direct B2 to early in the view");
+        var shaft = new WeaponPose6DoF(Vec3.Zero, Quat.Identity, Vec3.One, true);
+        sample.Observe(0, shaft, null, 1);
+        sample.Observe(1, WeaponPose6DoF.Hidden, Vec3.Zero, 1);
+        sample.Observe(2, shaft, Vec3.Zero, float.NaN);
+        check(sample.Samples == 0, "missing palm, model or visible staff is never a zero gap sample");
+        sample.Observe(3, shaft, new Vec3(0, .03f, .2f), 1);
+        sample.Observe(4, shaft, new Vec3(0, 0, JadeCombatClips.StaffHalfLength * .5f + .08f), .5f);
+        sample.Observe(5, shaft, new Vec3(.05f, 0, 0), 1);
+        check(sample.Samples == 3 && Math.Abs(sample.PeakCm - 8) < .001 && sample.PeakFrame == 4,
+            "displayed gap uses a finite scaled shaft, keeps the peak frame and converts metres to cm");
         var clock = new JadeFollowUp();
         const int tickRaw = 1092;
         check(full == 39322 &&

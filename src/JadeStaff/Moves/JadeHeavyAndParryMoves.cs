@@ -617,10 +617,12 @@ namespace NRFWJadeStaff
             // Ask the native action first: its overdraft, discounts and exhaustion
             // rules cannot be inferred by comparing the balance to the flat cost.
             EnsureComponentIndices();
-            if (_staminaIdx <= 0 || !f.Has(heroRef, _staminaIdx) ||
-                !holdAction.CanAffordAction(f, heroRef, CostWarnMode.Suppress))
+            bool hasStamina = _staminaIdx > 0 && f.Has(heroRef, _staminaIdx);
+            string origin = $"from={JadeChargeView.Label(activeActionGuid)} lightReq={reqId} lightRaw={curTimeRaw}";
+            if (!hasStamina || !holdAction.CanAffordAction(f, heroRef, CostWarnMode.Suppress))
             {
-                JadeStaffMod.Write("chargeD2 hold-branch skipped (native cost unavailable; keeping light attack)");
+                string reason = hasStamina ? "cost-refused" : "no-stamina-component";
+                JadeStaffMod.Write($"chargeD2 hold-branch skipped (native cost unavailable; keeping light attack) {origin} reason={reason} tick={f.Number}");
                 return false;
             }
 
@@ -628,7 +630,7 @@ namespace NRFWJadeStaff
             // cost helper (24/26 total). Both possible releases are free, even on the last point.
             bool started = TryBranch(f, heroRef, ac, holdAction, JadeStaffPolicy.ActionChargeHoldGuid, out int result);
             if (started) ChargeStatesByHero.Remove(heroRef.Raw);
-            JadeStaffMod.Write($"charge begin={started} tick={f.Number} heldTicks={state.HeldTicks} exec={result}");
+            JadeStaffMod.Write($"charge begin={started} tick={f.Number} heldTicks={state.HeldTicks} exec={result} {origin}");
             return started;
         }
 
@@ -650,7 +652,8 @@ namespace NRFWJadeStaff
                 ac->ActionCtx.IsChargeAttack = new QBoolean { Value = 1 };
             string label = parried ? "DB4 parried -> riposte" :
                 next == JadeStaffPolicy.ActionChargeD2Guid ? "charge full" : "charge release";
-            JadeStaffMod.Write($"{label} started={started} tick={f.Number} request={request} timeRaw={timeRaw} exec={result}");
+            JadeStaffMod.Write($"{label} started={started} tick={f.Number} request={request} timeRaw={timeRaw} exec={result}" +
+                (parried ? "" : $" held={held}"));
             return started;
         }
 

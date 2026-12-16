@@ -76,9 +76,9 @@ namespace NRFWJadeStaff
             internal bool ReleaseAdvancesClip;
             internal bool ReleaseUsesGripReturn;
             internal bool ReleaseFromFolded;
-            internal int RecoveryReports;
-            internal int GripReports;
-            internal int SpinReports;
+            internal JadeGripReports RecoveryReports, GripReports, ViewReports;
+            internal JadeChargeView ChargeView;
+            internal float PalmScale;
             internal int PoseRestores;
 
             internal void Snapshot(int count, float resumeSeconds = 0)
@@ -138,6 +138,7 @@ namespace NRFWJadeStaff
         {
             foreach (var state in StatesByHero.Values)
             {
+                FinishChargeView(state, "reset");
                 if (state.LastWeaponViewPtr != IntPtr.Zero)
                     JadeStaffWeaponVisual.ReleaseAnimatorWeaponPose(state.LastWeaponViewPtr);
             }
@@ -213,7 +214,8 @@ namespace NRFWJadeStaff
                             IntPtr deadPtr = deadKeys[i];
                             JadeStaffAudio.ForgetHero(deadPtr);
                         KnownHeroes.Remove(deadPtr);
-                            StatesByHero.Remove(deadPtr);
+                            if (StatesByHero.Remove(deadPtr, out var removed))
+                            FinishChargeView(removed, "removed");
                         }
                     }
                 }
@@ -275,6 +277,8 @@ namespace NRFWJadeStaff
             if (!hero.gameObject.activeInHierarchy || !hero.IsBoundToEntity)
             {
                 JadeStaffAudio.StopCharge(heroPtr);
+                if (StatesByHero.TryGetValue(heroPtr, out var inactive))
+                    FinishChargeView(inactive, "unbound");
                 return;
             }
 
@@ -286,8 +290,12 @@ namespace NRFWJadeStaff
             }
 
             IntPtr weaponPtr = weaponView != null ? weaponView.Pointer : IntPtr.Zero;
-            if (state.Cues.Action == JadeStaffPolicy.ActionChargeHoldGuid && state.LastWeaponViewPtr != weaponPtr)
-                JadeStaffAudio.StopCharge(heroPtr);
+            if (state.LastWeaponViewPtr != weaponPtr)
+            {
+                if (state.Cues.Action == JadeStaffPolicy.ActionChargeHoldGuid)
+                    JadeStaffAudio.StopCharge(heroPtr);
+                FinishChargeView(state, "weapon-view");
+            }
             if (state.LastAppliedFrame == frameCount)
             {
                 // A second graph evaluation can write the native pose over this
@@ -337,7 +345,7 @@ namespace NRFWJadeStaff
 
             if (hero.IsDead || hero.IsUsedOnCinematic)
             {
-                if (state.Cues.Action != 0) ReleaseActiveState(state);
+                if (state.Cues.Action != 0) ReleaseActiveState(state, hero.IsDead ? "dead" : "cinematic");
                 return;
             }
 
@@ -350,7 +358,7 @@ namespace NRFWJadeStaff
                 if (state.Cues.Action == JadeStaffPolicy.ActionChargeHoldGuid)
                     JadeStaffAudio.StopCharge(heroPtr);
                 if (state.Cues.Action != 0 && (!state.ActiveLastFrame || !FadeToNative(hero, state, deltaTime, nativeLayerActionGuid)))
-                    ReleaseActiveState(state);
+                    ReleaseActiveState(state, nativeLayerActionGuid == 0 ? "idle" : "native");
                 return;
             }
 
@@ -361,7 +369,7 @@ namespace NRFWJadeStaff
             if (!JadeStaffAssets.TryGetMotionClip(clipId, out var clip) || clip == null || clip.BoneNames.Length == 0)
             {
                 if (state.Cues.Action != 0)
-                    ReleaseActiveState(state);
+                    ReleaseActiveState(state, "no-clip");
                 return;
             }
 
@@ -405,6 +413,7 @@ namespace NRFWJadeStaff
             JadeActionTimingSpec? activeSpec = clip.StudioTiming ??
                 (JadeStaffRegistry.TryGetRegisteredSpec(actionGuid, out var registeredSpec) ? registeredSpec : null);
             long prevActionGuid = state.Cues.Action;
+            int prevRequest = state.Cues.RequestId;
             bool actionChanged = state.Cues.Advance(actionGuid, reqId, clipFrame, out int previousFrame);
             bool resume = state.ActiveLastFrame && state.ReleaseAdvancesClip && state.ReleaseUsesGripReturn &&
                 ReferenceEquals(clip, state.LastClip) &&
@@ -456,6 +465,13 @@ namespace NRFWJadeStaff
             }
             if (actionChanged)
             {
+                FinishChargeView(state, JadeChargeView.Label(actionGuid));
+                if ((actionGuid == JadeStaffPolicy.ActionChargeHoldGuid || JadeChargeGrip.IsRelease(actionGuid)) &&
+                    state.ViewReports.TryTake(actionGuid))
+                {
+                    state.ChargeView = new JadeChargeView(actionGuid, reqId, prevActionGuid, prevRequest,
+                        state.ActiveLastFrame ? state.LastClipTime * 60 : -1, state.Blend.Charge.Active, state.AlignedStart);
+                }
                 state.PoseRestores = 0;
                 JadeStaffAudio.OnActionChanged(hero, weaponView, prevActionGuid, actionGuid, reqId);
             }
@@ -529,6 +545,9 @@ namespace NRFWJadeStaff
                     weaponPose = FitChargeGrip(state, rig, clip, clampedTime, weaponPose);
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
                         weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid);
+                    if (state.ChargeView.Action != 0)
+                        state.ChargeView.Observe(clampedTime * clip.FrameRate, state.LastAppliedWeapon,
+                            state.LastChargePalm, state.PalmScale);
                 }
                 else
                 {
@@ -573,7 +592,11 @@ namespace NRFWJadeStaff
             var palm = JadeStaffWeaponVisual.ChargePalm(state.LastWeaponViewPtr, rig.RootJnt,
                 rig.RightWrist, rig.LeftGrip, out float scale);
             // Keep one coordinate basis throughout ReturnToGrip.
-            if (!state.Blend.Releasing) state.LastChargePalm = palm;
+            if (!state.Blend.Releasing)
+            {
+                state.LastChargePalm = palm;
+                state.PalmScale = scale;
+            }
             return grip.Fit(pose, palm, scale, seconds, clip, state.StaffReach);
         }
 
@@ -718,15 +741,14 @@ namespace NRFWJadeStaff
             float weight = state.Blend.AdvanceRelease(deltaTime, advancingClip, releaseSpec, ref state.LastClipTime, followWrist);
             if (weight <= (state.Blend.LateChange ? 0 : .001f))
             {
-                if ((spin ? state.SpinReports : state.GripReports) < 8 && state.Blend.GripSamples > 0)
+                if (state.Blend.GripSamples > 0 && state.GripReports.TryTake(lastActionGuid, spin))
                 {
-                    if (spin) state.SpinReports++;
-                    else state.GripReports++;
                     string detail = followWrist && nativeGrip is { } target
                         ? $" peakSample={state.Blend.PeakGripSample} exitDeg={state.Blend.HandoffDegrees(target):F1}" +
                             $" restored={state.PoseRestores} staleMounts={state.Blend.StaleMounts} lateChange={state.Blend.LateChange}"
                         : "";
-                    JadeStaffMod.Write($"grip return clip={state.LastClip?.ClipId} idle={idleExit} samples={state.Blend.GripSamples} peakDeg={state.Blend.PeakGripDegrees:F1}{detail}");
+                    JadeStaffMod.Write($"grip return clip={state.LastClip?.ClipId} idle={idleExit} samples={state.Blend.GripSamples} peakDeg={state.Blend.PeakGripDegrees:F1}{detail}" +
+                        ChargeRequest(state.Cues));
                 }
                 return false;
             }
@@ -764,11 +786,11 @@ namespace NRFWJadeStaff
                         state.LastWeaponViewPtr, rig.RootJnt, weaponPose, weight, lastActionGuid,
                         returning ? state.Blend : null, nativeGrip, rig.LeftGrip, rig.RightWrist);
                 }
-                if (state.RecoveryReports < 8 && beforeRelease < lastClip.DurationSeconds &&
-                    state.LastClipTime >= lastClip.DurationSeconds && state.ReleaseUsesGripReturn)
+                if (beforeRelease < lastClip.DurationSeconds && state.LastClipTime >= lastClip.DurationSeconds &&
+                    state.ReleaseUsesGripReturn && state.RecoveryReports.TryTake(lastActionGuid))
                 {
-                    state.RecoveryReports++;
-                    JadeStaffMod.Write($"recovery pose clip={lastClip.ClipId} frame={lastClip.FrameCount - 1} weight={weight:F3}");
+                    JadeStaffMod.Write($"recovery pose clip={lastClip.ClipId} frame={lastClip.FrameCount - 1} weight={weight:F3}" +
+                        ChargeRequest(state.Cues));
                 }
                 return true;
             }
@@ -782,8 +804,24 @@ namespace NRFWJadeStaff
             return true;
         }
 
-        private static void ReleaseActiveState(HeroAnimState state)
+        private static string ChargeRequest(JadeCueCursor cues) =>
+            JadeChargeGrip.IsRelease(cues.Action)
+                ? $" branch={JadeChargeView.Label(cues.Action)} request={cues.RequestId}" : "";
+
+        private static void FinishChargeView(HeroAnimState state, string exit)
         {
+            var trace = state.ChargeView;
+            if (trace.Action == 0) return;
+            state.ChargeView = default;
+            string gap = trace.Samples > 0 ? $"peakGapCm={trace.PeakCm:F2} peakFrame={trace.PeakFrame:F1}" : "peakGapCm=na";
+            JadeStaffMod.Write($"charge view branch={JadeChargeView.Label(trace.Action)} request={trace.Request}" +
+                $" from={JadeChargeView.Label(trace.Source)} fromReq={trace.SourceRequest} fromFrame={trace.SourceFrame:F1}" +
+                $" blend={trace.Blended} aligned={trace.Aligned} palmSamples={trace.Samples} {gap} exit={exit}");
+        }
+
+        private static void ReleaseActiveState(HeroAnimState state, string reason = "idle")
+        {
+            FinishChargeView(state, reason);
             InvalidatePose(state);
             state.Cues = default;
             JadeStaffAudio.OnActionReleased(state.HeroPtr);
