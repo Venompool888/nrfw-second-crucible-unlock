@@ -8,6 +8,7 @@ namespace NRFWJadeStaff
     internal struct JadeCueCursor
     {
         internal long Action { get; private set; }
+        internal int RequestId => _requestId;
         private int _requestId, _lastFrame;
 
         internal bool Advance(long action, int requestId, int frame, out int previous)

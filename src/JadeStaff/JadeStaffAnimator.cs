@@ -210,7 +210,8 @@ namespace NRFWJadeStaff
                         for (int i = 0; i < deadKeys.Count; ++i)
                         {
                             IntPtr deadPtr = deadKeys[i];
-                            KnownHeroes.Remove(deadPtr);
+                            JadeStaffAudio.ForgetHero(deadPtr);
+                        KnownHeroes.Remove(deadPtr);
                             StatesByHero.Remove(deadPtr);
                         }
                     }
@@ -267,11 +268,14 @@ namespace NRFWJadeStaff
 
         private static void EvaluateHero(HeroView hero, HeroWeaponView? weaponView, float deltaTime, bool viaPrimary)
         {
-            if (hero == null || !hero.gameObject.activeInHierarchy || !hero.IsBoundToEntity)
-                return;
-
+            if (hero == null) return;
             IntPtr heroPtr = hero.Pointer;
             if (heroPtr == IntPtr.Zero) return;
+            if (!hero.gameObject.activeInHierarchy || !hero.IsBoundToEntity)
+            {
+                JadeStaffAudio.StopCharge(heroPtr);
+                return;
+            }
 
             int frameCount = Time.frameCount;
             if (!StatesByHero.TryGetValue(heroPtr, out var state))
@@ -281,6 +285,8 @@ namespace NRFWJadeStaff
             }
 
             IntPtr weaponPtr = weaponView != null ? weaponView.Pointer : IntPtr.Zero;
+            if (state.Cues.Action == JadeStaffPolicy.ActionChargeHoldGuid && state.LastWeaponViewPtr != weaponPtr)
+                JadeStaffAudio.StopCharge(heroPtr);
             if (state.LastAppliedFrame == frameCount)
             {
                 // A second graph evaluation can write the native pose over this
@@ -339,10 +345,17 @@ namespace NRFWJadeStaff
             if (!TryReadActiveCustomAction(hero, out long actionGuid, out int reqId, out float actionTimeSec,
                     out bool holdingInput, out string clipId, out int tick, out float alpha, out long nativeLayerActionGuid))
             {
+                // Let the pose fade independently. Audio ends as soon as the hold leaves the layer.
+                if (state.Cues.Action == JadeStaffPolicy.ActionChargeHoldGuid)
+                    JadeStaffAudio.StopCharge(heroPtr);
                 if (state.Cues.Action != 0 && (!state.ActiveLastFrame || !FadeToNative(hero, state, deltaTime, nativeLayerActionGuid)))
                     ReleaseActiveState(state);
                 return;
             }
+
+            if (state.Cues.Action == JadeStaffPolicy.ActionChargeHoldGuid &&
+                (actionGuid != state.Cues.Action || reqId != state.Cues.RequestId))
+                JadeStaffAudio.StopCharge(heroPtr);
 
             if (!JadeStaffAssets.TryGetMotionClip(clipId, out var clip) || clip == null || clip.BoneNames.Length == 0)
             {

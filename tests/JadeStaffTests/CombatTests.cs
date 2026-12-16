@@ -11,6 +11,58 @@ internal static class CombatTests
     internal static void Run(Action<bool, string> check)
     {
         long full = P.FrameToRawFP(P.ChargeFullFrame);
+        // A real fixed step rounds down. At H36 the simulated clock can still be below 600 ms.
+        var clock = new JadeFollowUp();
+        const int tickRaw = 1092;
+        check(full == 39322 &&
+              clock.Decide(P.ActionChargeHoldGuid, 42, tickRaw * 36, true, 0) == 0 &&
+              clock.Decide(P.ActionChargeHoldGuid, 42, tickRaw * 37, false, 0) == P.ActionChargeD2Guid &&
+              clock.Decide(P.ActionChargeHoldGuid, 42, tickRaw * 38, false, 0) == 0,
+            "coincident release at first full fixed step is full exactly once");
+        check(clock.Decide(P.ActionChargeHoldGuid, 43, tickRaw * 36, false, 0) == P.ActionChargeEarlyGuid &&
+              clock.Decide(P.ActionChargeHoldGuid, 44, full, false, 0) == P.ActionChargeD2Guid,
+            "release at 39312 is early while release at 39322 is full");
+
+        foreach (long exit in new[] { P.ActionChargeEarlyGuid, P.ActionChargeD2Guid, P.ActionJadeB1Guid, 0L })
+        {
+            var windup = new JadeChargeSound();
+            check(windup.Change(P.ActionChargeHoldGuid, 12, out bool play) == 0 && play,
+                "enter hold once");
+            windup.PlayingId = 101;
+            check(windup.Change(P.ActionChargeHoldGuid, 12, out play) == 0 && !play,
+                "same execution cannot double-post or kill the current wind-up");
+            check(windup.Change(exit, 13, out play) == 101 && !play && windup.Take() == 0,
+                $"stop only the owned playback once on exit {exit}");
+            check(windup.Change(P.ActionChargeHoldGuid, 12, out play) == 0 && !play,
+                "a prediction replay cannot start the old wind-up after exit");
+        }
+        var heroA = new JadeChargeSound();
+        var heroB = new JadeChargeSound();
+        heroA.Change(P.ActionChargeHoldGuid, 0, out bool startA);
+        heroB.Change(P.ActionChargeHoldGuid, 0, out bool startB);
+        heroA.PlayingId = 123;
+        heroB.PlayingId = 456;
+        check(startA && startB && heroA.Change(P.ActionChargeHoldGuid, 1, out startA) == 123 && startA,
+            "same hold GUID with a new request takes the previous playing ID, including request zero");
+        check(heroA.Take() == 0 && heroB.Take() == 456 && heroB.Take() == 0,
+            "no playback ID on failed post and teardown never stops another hero or stops twice");
+        check(JadeChargeSound.CancelLightVoice(P.ActionJadeB2Guid, P.ActionChargeHoldGuid) &&
+              JadeChargeSound.CancelLightVoice(P.ActionJadeB2Guid, P.ActionChargeEarlyGuid) &&
+              !JadeChargeSound.CancelLightVoice(P.ActionJadeB2Guid, P.ActionJadeB2124Guid),
+            "a missed one-tick hold still cancels B2 voice on the direct release, without affecting spin");
+        check(JadeChargeSound.DeferLight(true, 11) && !JadeChargeSound.DeferLight(false, 10) &&
+              !JadeChargeSound.DeferLight(true, 12),
+            "defer B2 light voice and first swipe only through the held branch decision");
+        bool pending = false;
+        check(!JadeChargeSound.LightCueDue(true, true, 10, ref pending) && pending &&
+              !JadeChargeSound.LightCueDue(false, true, 11, ref pending) && pending &&
+              JadeChargeSound.LightCueDue(false, true, 14, ref pending) && !pending &&
+              !JadeChargeSound.LightCueDue(false, true, 15, ref pending),
+            "held light with no charge flushes one deferred cue even across a frame skip");
+        check(!JadeChargeSound.LightCueDue(true, true, 10, ref pending) &&
+              JadeChargeSound.LightCueDue(false, false, 11, ref pending) && !pending &&
+              JadeChargeSound.LightCueDue(true, false, 10, ref pending),
+            "release before branch and an ordinary unheld tap keep their light sound");
         foreach (int hz in new[] { 30, 60, 120 })
         {
             bool everyRelease = true;
