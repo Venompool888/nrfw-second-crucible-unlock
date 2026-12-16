@@ -1,6 +1,34 @@
 #nullable enable
 namespace NRFWJadeStaff
 {
+    // Only verified end-of-frame observations of the same execution contribute.
+    // TargetHit is a flag, so it cannot report the number of damage events.
+    internal sealed class JadeChargeResult
+    {
+        internal readonly long Action;
+        internal readonly int Request;
+        internal int Samples { get; private set; }
+        internal long SpeedRaw { get; private set; }
+        internal long LastRaw { get; private set; }
+        internal long? FirstHitRaw { get; private set; }
+
+        internal JadeChargeResult(long action, int request)
+        {
+            Action = action;
+            Request = request;
+        }
+
+        internal bool Observe(long action, int request, long timeRaw, long speedRaw, bool hit)
+        {
+            if (action != Action || request != Request) return false;
+            Samples++;
+            LastRaw = timeRaw;
+            if (SpeedRaw == 0 && speedRaw > 0) SpeedRaw = speedRaw;
+            if (hit) FirstHitRaw ??= timeRaw;
+            return true;
+        }
+    }
+
     // Per hero and per diagnostic. A full normal-combo log must still leave
     // evidence for both D2 variants, even if they occur late in the session.
     internal struct JadeGripReports

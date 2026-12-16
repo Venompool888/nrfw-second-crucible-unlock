@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using Il2CppInterop.Runtime;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
@@ -14,11 +15,13 @@ namespace NRFWJadeStaff
         private const string ExecuteCallback = "<ExecuteAction>b__0";
         private static bool _unavailable;
         private static JadeGripReports _reports;
+        private static readonly Dictionary<ulong, JadeChargeResult> Observed = new();
 
         internal static void Reset()
         {
             _unavailable = false;
             _reports = default;
+            Observed.Clear();
         }
 
         internal static ActionComponent.BeforeActionExecutedDelegate? Prepare(
@@ -72,9 +75,21 @@ namespace NRFWJadeStaff
             JadeStaffMod.Write("charge setup fallback reason=" + reason);
         }
 
-        internal static void Report(long guid, int request, bool bound, bool weaponReady, bool chargeFlag)
+        internal static void Observe(ulong hero, long action, int request, long timeRaw, long speedRaw, bool hit)
+        {
+            if (Observed.Count == 0 || !Observed.TryGetValue(hero, out var active) ||
+                active.Observe(action, request, timeRaw, speedRaw, hit)) return;
+            Observed.Remove(hero);
+            string firstHit = active.FirstHitRaw?.ToString() ?? "na";
+            JadeStaffMod.Write($"charge end branch={JadeChargeView.Label(active.Action)} request={active.Request}" +
+                $" samples={active.Samples} speedRaw={active.SpeedRaw} firstHitRaw={firstHit}" +
+                $" lastRaw={active.LastRaw} next={JadeChargeView.Label(action)}");
+        }
+
+        internal static void Report(ulong hero, long guid, int request, bool bound, bool weaponReady, bool chargeFlag)
         {
             if (!_reports.TryTake(guid)) return;
+            if (JadeChargeGrip.IsRelease(guid)) Observed[hero] = new JadeChargeResult(guid, request);
             JadeStaffMod.Write($"charge setup branch={JadeChargeView.Label(guid)} request={request}" +
                 $" callback={bound} weaponAtReturn={weaponReady} chargeAtReturn={chargeFlag}");
         }

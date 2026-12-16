@@ -64,6 +64,20 @@ internal static class CombatTests
               !JadeFollowUp.ForCharge(18, 101).OwnsCharge(18, 101, 0) &&
               !new JadeFollowUp().OwnsCharge(18, 101, 101),
             "missing registration, lost context, disarm and a new hold request all prevent stale release");
+        var released = new JadeChargeResult(P.ActionChargeEarlyGuid, 19);
+        check(released.Observe(P.ActionChargeEarlyGuid, 19, 0, 0, false) &&
+              released.Observe(P.ActionChargeEarlyGuid, 19, 1201, 90112, false) &&
+              released.Observe(P.ActionChargeEarlyGuid, 19, 8900, 72090, true) &&
+              released.Observe(P.ActionChargeEarlyGuid, 19, 9900, 72090, true) &&
+              released.FirstHitRaw == 8900 && released.SpeedRaw == 90112 && released.LastRaw == 9900,
+            "record the first nonzero action speed and first observed native contact flag only");
+        check(!released.Observe(P.ActionChargeEarlyGuid, 20, 800, 90000, true) &&
+              !released.Observe(P.ActionChargeD2Guid, 19, 820, 120000, true) &&
+              released.FirstHitRaw == 8900 && released.LastRaw == 9900 && released.Samples == 4,
+            "a replacement execution cannot contribute a hit or time to the prior release");
+        var empty = new JadeChargeResult(P.ActionChargeD2Guid, 20);
+        check(!empty.Observe(P.ActionJadeB1Guid, 21, 320, 0, true) && empty.Samples == 0 && empty.FirstHitRaw == null,
+            "an unobserved release cannot borrow a later hit");
         var clock = new JadeFollowUp();
         const int tickRaw = 1092;
         check(full == 39322 &&

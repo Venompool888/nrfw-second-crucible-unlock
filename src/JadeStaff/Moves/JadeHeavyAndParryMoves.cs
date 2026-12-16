@@ -574,6 +574,8 @@ namespace NRFWJadeStaff
 
             int reqId = ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
             long curTimeRaw = ac->ActionCtx.Time.RawValue;
+            JadeChargeSetup.Observe(heroRef.Raw, activeActionGuid, reqId, curTimeRaw,
+                ac->ActionCtx.SpeedScalar.RawValue, ac->ActionCtx.TargetHit.Value != 0);
             if (activeActionGuid is JadeStaffPolicy.ActionChargeHoldGuid or JadeStaffPolicy.ActionParryGuid)
             {
                 ChargeStatesByHero.Remove(heroRef.Raw);
@@ -725,7 +727,7 @@ namespace NRFWJadeStaff
             }
             if (!charged && JadeChargeGrip.IsRelease(guid))
                 ac->ActionCtx.IsChargeAttack = new QBoolean { Value = 1 };
-            JadeChargeSetup.Report(guid, result, prepare != null, ready, charged);
+            JadeChargeSetup.Report(hero.Raw, guid, result, prepare != null, ready, charged);
             return true;
         }
 

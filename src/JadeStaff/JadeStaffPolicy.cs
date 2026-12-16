@@ -538,7 +538,9 @@ namespace NRFWJadeStaff
         internal const int ActionComponentActionCtxOffset = 0x70;
         internal const int ActionRuntimeStateIndexOffset = 0x0C;
         internal const int ActionRuntimeHoldingInputOffset = 0x14;
+        internal const int ActionRuntimeIsChargeAttackOffset = 0x18;
         internal const int ActionRuntimeTargetHitOffset = 0x1C;
+        internal const int ActionRuntimeSpeedScalarOffset = 0x50;
         internal const int ControllerRadiusOffset = 0x40;
         internal const int ActionRuntimeTargetOffset = 0x30;
         internal const int ActionRuntimeWeaponOffset = 0x38;
