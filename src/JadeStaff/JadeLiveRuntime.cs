@@ -559,10 +559,18 @@ namespace NRFWJadeStaff
             double heroAtkSpeed)
         {
             // 1. Atomic Studio 254F clip commit + full B1/B2/B2124 ActionData rebuild (only while idle!).
+            string? studioReloadError = null;
             if (needsStudioReload && studioReload != null)
             {
-                JadeStaffAssets.CommitStudioComboClips(studioReload.Clips, studioReload.UpdatedUtc);
-                RebuildStudioComboActions(session, studioReload.Clips);
+                if (!JadeLiveTuning.CanApplyStudioReloadClips(session.Actions.ContainsKey, studioReload.Clips, out studioReloadError))
+                {
+                    JadeStaffMod.Write("WARN " + studioReloadError);
+                }
+                else
+                {
+                    JadeStaffAssets.CommitStudioComboClips(studioReload.Clips, studioReload.UpdatedUtc);
+                    RebuildStudioComboActions(session, studioReload.Clips);
+                }
                 _appliedStudioGen = studioReload.Generation;
                 _appliedStudioNonce = studioReload.Nonce;
                 _pendingStudioReload = null;
@@ -658,7 +666,7 @@ namespace NRFWJadeStaff
             _applyCount++;
             _pendingApply = false;
             _lastApplyUtc = DateTime.UtcNow.ToString("O");
-            _simApplyError = null;
+            _simApplyError = studioReloadError;
             Interlocked.Exchange(ref _statusDirty, 1);
 
             JadeStaffMod.Write("live-tuning APPLIED rev=" + _appliedRevision +

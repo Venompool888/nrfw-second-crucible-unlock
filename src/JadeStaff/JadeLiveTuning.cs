@@ -560,6 +560,39 @@ namespace NRFWJadeStaff
             config.TryGetAction(KeyJadeB2, out var b2) &&
             b2.ThrustAudio;
 
+        internal static bool CanApplyStudioReloadClips(
+            Func<long, bool>? hasRegisteredAction,
+            JadeMotionClip[]? clips,
+            out string? error)
+        {
+            error = null;
+            if (hasRegisteredAction == null || clips == null || clips.Length == 0)
+            {
+                error = "Studio 254F reload skipped: invalid session or empty clip set.";
+                return false;
+            }
+
+            for (int i = 0; i < clips.Length; ++i)
+            {
+                string? id = clips[i]?.ClipId;
+                long requiredGuid = id switch
+                {
+                    JadeStaffPolicy.ClipJadeB1 => JadeStaffPolicy.ActionJadeB1Guid,
+                    JadeStaffPolicy.ClipJadeB2 => JadeStaffPolicy.ActionJadeB2Guid,
+                    JadeStaffPolicy.ClipJadeB2124 => JadeStaffPolicy.ActionJadeB2124Guid,
+                    JadeStaffPolicy.ClipJadeB2124Kicks => JadeStaffPolicy.ActionJadeB2124KicksGuid,
+                    _ => 0L,
+                };
+                if (requiredGuid != 0L && !hasRegisteredAction(requiredGuid))
+                {
+                    error = "Studio 254F reload skipped: action for clip '" + id +
+                            "' is not registered in this session; re-enter the world to activate 4-stage Studio 254F.";
+                    return false;
+                }
+            }
+            return true;
+        }
+
         // ---- Built-in Presets (1:1 synchronized with CerimStudio T-191) -----------------------
 
         internal static JadeLiveTuningConfig CreatePreset(string? name) => (name ?? "").Trim().ToLowerInvariant() switch
