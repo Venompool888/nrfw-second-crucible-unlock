@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
@@ -9,99 +8,112 @@ namespace CrucibleUnlock
 {
     internal static partial class FourthKeepersRuntime
     {
-        private static long _phaseTwoStart, _lastGrab, _activeGrabDirectorRaw, _ss2Action, _gsAction;
-        private static int _grabFaults, _grabLogs, _moveLogs, _activeGrabOutcomeLogged;
+        private static long _phaseTwoStart, _lastGrab, _ss2Action, _gsAction;
+        private static int _grabFaults, _grabLogs, _moveLogs;
+        private static ulong _gsOutcome, _ssOutcome, _relayDirector;
+        private enum RelayWait { Shield = 1, Victim = 2, Landing = 4 }
+        private static RelayWait _relayReported;
 
-        private static void EnsureBlinkPatched(Frame f)
+        private static long _greatSwordDriver, _shieldDriver;
+
+        // Resolve both bakes once for this game. The dummy is normally shared,
+        // but a converted action can supply a different one. Cache IDs only.
+        private static void PrepareKeeperPairs(Frame frame)
         {
-            var data = f.FindAsset<AssetObject>(new AssetGuid { Value = KeepersBlinkGuid })?.TryCast<AnimatedActionData>();
-            var main = data?.TimelineData ?? throw new InvalidOperationException("Missing KeepersBlink timeline.");
-            var timelines = new List<TimelineActionData> { main };
-            var seen = new HashSet<IntPtr> { main.Pointer };
-            var states = data.States;
-            for (int i = 0; states != null && i < states.Count; i++)
-            {
-                var state = states[i];
-                if (state != null && seen.Add(state.Pointer)) timelines.Add(state);
-            }
-
-            var originals = new List<TimelineActionData>();
-            foreach (var timeline in timelines)
-            {
-                var shape = ReadBlinkShape(timeline);
-                if (shape == BlinkTimelineShape.Unknown) throw new InvalidOperationException("Unknown KeepersBlink timeline shape.");
-                if (shape == BlinkTimelineShape.Original) originals.Add(timeline);
-            }
-            foreach (var timeline in originals)
-            {
-                // Different timelines can share their section/region lists.
-                if (ReadBlinkShape(timeline) == BlinkTimelineShape.Patched) continue;
-                var region = new QuantumTeleportRegion
-                {
-                    StartTime = FP.FromRaw(TeleportStart), WindowsStartTime = FP.FromRaw(TeleportStart),
-                    EndTime = FP.FromRaw(TeleportEnd), WindowEndTime = FP.FromRaw(TeleportEnd),
-                    AiSettings = new AiPointSearchParams
-                    {
-                        Source = (AiPointSearchSource)SearchSource, Mode = (AiPointSearchMode)SearchMode,
-                        OrientToTarget = SearchOrient, MinDist = FP.FromRaw(SearchMin), MaxDist = FP.FromRaw(SearchMax),
-                        MaxDistY = FP.FromRaw(SearchY), MaxDistFromTarget = FP.FromRaw(SearchMax),
-                        MaxDistFromTargetY = FP.FromRaw(SearchY), AngleFromTargetFwd = FP.FromRaw(SearchAngle)
-                    }
-                };
-                var section = new ActionSection2
-                {
-                    Id = (QuantumActionSectionId)SectionId, Mask = unchecked((ActionType)SectionMask),
-                    Start = FP.FromRaw(SectionStart), WindowsStartTime = FP.FromRaw(SectionStart),
-                    End = FP.FromRaw(BlinkDuration), WindowEndTime = FP.FromRaw(BlinkDuration)
-                };
-                timeline.TeleportRegions ??= new Il2CppSystem.Collections.Generic.List<QuantumTeleportRegion>();
-                if (timeline.TeleportRegions.Count == 0) timeline.TeleportRegions.Add(region);
-                if (timeline.Sections.Count == 2) timeline.Sections.Add(section);
-            }
-            foreach (var timeline in timelines)
-            {
-                if (ReadBlinkShape(timeline) == BlinkTimelineShape.Patched) continue;
-                // Never leave a half patch (a teleport without the follow-up section, or the reverse):
-                // put back the original two sections and no teleport region, then report.
-                foreach (var t in originals)
-                {
-                    while (t.Sections != null && t.Sections.Count > 2) t.Sections.RemoveAt(t.Sections.Count - 1);
-                    t.TeleportRegions?.Clear();
-                }
-                throw new InvalidOperationException("KeepersBlink readback mismatch; original timeline restored.");
-            }
-            TrialRepairLog.Write("[fourth-keepers] BLINK PATCH " + (originals.Count == 0 ? "already patched" : "applied") +
-                ": teleport 0.40-0.45, section5 0.42-0.82, timelines=" + timelines.Count);
+            long gs = KeeperDriver(frame, GreatSwordGrabGuid, GreatSwordContactRaw, 152917);
+            long ss = KeeperDriver(frame, SwordShieldGrabGuid, SwordShieldContactRaw, 131072);
+            Volatile.Write(ref _greatSwordDriver, gs);
+            Volatile.Write(ref _shieldDriver, ss);
         }
 
-        private static BlinkTimelineShape ReadBlinkShape(TimelineActionData timeline)
+        private static long KeeperDriver(Frame frame, long guid, long contact, long missedDuration)
         {
-            var sections = timeline.Sections;
-            var ids = new int[sections?.Count ?? 0];
-            bool sectionMatches = false, regionMatches = false;
-            for (int i = 0; i < ids.Length; ++i)
+            var data = frame.FindAsset<AssetObject>(new AssetGuid { Value = guid })?.TryCast<PairedActionData>();
+            var bake = data?.Baked;
+            var actor = bake?.AttackerData;
+            var missed = bake?.AttackerMissedData;
+            var victim = bake?.VictimData;
+            if (actor?.TimelineData?.Duration.RawValue != 316757 || actor.TimeOffset.RawValue != 0 ||
+                victim?.TimelineData?.Duration.RawValue != HeldDurationRaw || victim.TimeOffset.RawValue != contact ||
+                missed?.TimelineData?.Duration.RawValue != missedDuration || missed.TimeOffset.RawValue != contact)
+                throw new InvalidOperationException("Unrecognized paired action timing " + guid);
+            long id = data.GetDummy(frame)?.Guid.Value ?? 0;
+            if (id == 0) throw new InvalidOperationException("Missing paired action driver " + guid);
+            return id;
+        }
+
+        private static long _nextGrabCheck, _nextGrabWaitLog;
+        private static int _grabWaitLogs;
+
+        private static void ResetGrabState()
+        {
+            _phaseTwoStart = _lastGrab = -1;
+            _gsOutcome = _ssOutcome = _relayDirector = 0;
+            _relayReported = 0;
+            _ssBlink = _gsBlink = default;
+            _soloKeeperRaw = 0;
+            _nextGrabCheck = _nextGrabWaitLog = 0;
+        }
+
+        private static unsafe void HandlePhaseTwoWake(Frame frame, AiCoordinatorComponent* coordinator)
+        {
+            try
             {
-                var s = sections[i];
-                ids[i] = s == null ? -1 : (int)s.Id;
-                if (ids[i] == SectionId)
-                    sectionMatches = (int)s.Mask == SectionMask && s.Start.RawValue == SectionStart && s.WindowsStartTime.RawValue == SectionStart &&
-                        s.End.RawValue == BlinkDuration && s.WindowEndTime.RawValue == BlinkDuration;
+                byte* component = (byte*)coordinator;
+                EntityRef owner = *(EntityRef*)(component + OffsetOwner);
+                EntityRef* agents = (EntityRef*)(component + OffsetAgents);
+                WakePair(frame, agents[1], agents[2]);
+                // UpdateKeepers has already armed a random 5–8 s cooldown. Give
+                // only the opening pass the first idle frame. The engine still
+                // checks both actors, selects a target, and schedules every repeat.
+                if (frame.IsVerified) _phaseTwoStart = frame.TimeSinceStart.RawValue;
+                coordinator->RuntimeData._Keepers.CoordinatedDashTimestamp = frame.TimeSinceStart;
+                Report(ref _guardLogs, frame, "PHASE 2 FIGHT-STATE ENABLED: ss2=" + agents[1].Raw +
+                    " gs=" + agents[2].Raw + "; coordinator=" + owner.Raw);
             }
-            var regions = timeline.TeleportRegions;
-            if (regions?.Count == 1 && regions[0] is QuantumTeleportRegion r)
+            catch (Exception error)
             {
-                var ai = r.AiSettings;
-                regionMatches = r.StartTime.RawValue == TeleportStart && r.WindowsStartTime.RawValue == TeleportStart &&
-                    r.EndTime.RawValue == TeleportEnd && r.WindowEndTime.RawValue == TeleportEnd &&
-                    (int)ai.Source == SearchSource && (int)ai.Mode == SearchMode && ai.OrientToTarget == SearchOrient &&
-                    ai.MinDist.RawValue == SearchMin && ai.MaxDist.RawValue == SearchMax && ai.MaxDistY.RawValue == SearchY &&
-                    ai.MaxDistFromTarget.RawValue == SearchMax && ai.MaxDistFromTargetY.RawValue == SearchY && ai.AngleFromTargetFwd.RawValue == SearchAngle;
+                Report(ref _errorLogs, frame, "ERROR phase-2 wake: " + error.Message);
             }
-            return BlinkShape(timeline.Duration.RawValue, ids, regions?.Count ?? 0, regionMatches, sectionMatches);
+        }
+
+        // Only the surviving greatsword can initiate a solo throw. Either actor
+        // can already be in windup when the other dies. Keep checking that lock.
+        private static bool TickSoloKeeper(Frame frame)
+        {
+            var actor = new EntityRef { Raw = _soloKeeperRaw };
+            if (!IsAlive(frame, actor) || !KeepersBossConfigRepair.TryIdentifyKeepersBoss(frame, actor, out bool greatSword) ||
+                !CollectActiveFightingKeepers(frame, out var only, out _, out _, out int count) ||
+                count != 1 || only.Raw != actor.Raw || HasCoordinator(frame, actor))
+            {
+                ResetGrabState();
+                return false;
+            }
+            UpdateBlink(frame, actor, shield: !greatSword, relay: false);
+            UpdateActiveGrabLock(frame, actor, shield: !greatSword);
+            if (greatSword && !IsKeeperDisabled(frame, actor)) TryGreatSwordGrab(frame, actor, default);
+            return true;
+        }
+
+        // A pawn may have a separate controller. Never fall back to a stale
+        // local component when an existing pawn points to a different entity.
+        private static unsafe byte* FindKeeperController(Frame frame, EntityRef keeper)
+        {
+            int pawnIndex = Volatile.Read(ref _pawnIndex), controllerIndex = Volatile.Read(ref _controllerIndex);
+            if (controllerIndex <= 0 || pawnIndex <= 0 || !Exists(frame, keeper)) return null;
+            EntityRef host = keeper;
+            if (frame.Has(keeper, pawnIndex))
+            {
+                var pawn = (PawnComponent*)frame.GetPointer(keeper, pawnIndex);
+                if (pawn == null || !Exists(frame, pawn->ControllerRef)) return null;
+                host = pawn->ControllerRef;
+            }
+            var ai = (AiControllerComponent*)ComponentPointer(frame, host, controllerIndex);
+            return ai != null && ai->ControlledEntityRef.Raw == keeper.Raw ? (byte*)ai : null;
         }
 
         private static bool TryMeasureTargetGeometry(Frame frame, EntityRef attacker, EntityRef victim,
-            out long distSq, out long dy, out long cos)
+            out long distSq, out long dy, out long cos, long bound = GrabMaxDistRaw)
         {
             distSq = 0; dy = 0; cos = 0;
             if (!frame.TryGet<TransformComponent>(attacker, out var attackerTransform) ||
@@ -110,6 +122,12 @@ namespace CrucibleUnlock
             var delta = victimTransform.Position - attackerTransform.Position;
             var forward = attackerTransform.Forward;
             long dx = delta.X.RawValue, dz = delta.Z.RawValue;
+            // A teleport or invalid target outside the room must not overflow the fixed-point square.
+            if (dx < -bound || dx > bound || dz < -bound || dz > bound)
+            {
+                distSq = long.MaxValue;
+                return true;
+            }
             distSq = dx * dx + dz * dz;
             dy = delta.Y.RawValue;
             if (distSq == 0)
@@ -124,96 +142,208 @@ namespace CrucibleUnlock
             return true;
         }
 
-        private static unsafe void UpdateActiveGrabLock(Frame frame, EntityRef gs)
+        // Execute can silently reject a new action. Check the same layer as
+        // PairedActionSystem before it commits its locked flags and signals.
+        private static unsafe bool AcceptsAction(ActionComponent* layer) =>
+            layer != null && !layer->BlockActionExecution &&
+            (layer->ExclusiveLayerMask & (1 << ActionComponent.ActionLayer)) == 0;
+
+        private static unsafe bool CanPlayVictim(Frame frame, EntityRef victim)
         {
-            long directorRaw = _activeGrabDirectorRaw;
-            if (directorRaw == 0) return;
+            var layer = (ActionComponent*)ComponentPointer(frame, victim, Volatile.Read(ref _actionIndex));
+            if (!AcceptsAction(layer)) return false;
+            long id = layer->ActionLayerData.Id.Value;
+            return id == 0 || frame.FindAsset<AssetObject>(new AssetGuid { Value = id })?.TryCast<PairedActionDummyActionData>() == null;
+        }
+
+        // Native UpdateKeepers writes two controller orders before starting
+        // either action. Do not leave those writes behind on a silent refusal.
+        // The two section-5 follow-ups concern already executing actions.
+        private static unsafe bool ReadyForCoordinator(Frame frame, EntityRef gs, EntityRef ss)
+        {
+            int index = Volatile.Read(ref _actionIndex);
+            var first = (ActionComponent*)ComponentPointer(frame, gs, index);
+            var second = (ActionComponent*)ComponentPointer(frame, ss, index);
+            if (first == null || second == null) return false;
+            if (first->ActionLayerData.Id.Value != 0 || second->ActionLayerData.Id.Value != 0) return true;
+            return AcceptsAction(first) && AcceptsAction(second) &&
+                FindKeeperController(frame, gs) != null && FindKeeperController(frame, ss) != null;
+        }
+
+        // Each attack has its own director. During handoff the two coexist. Only read
+        // a dummy currently owned by this attacker, never a victim's playback or an old director.
+        internal static unsafe bool TryReadKeeperPair(Frame frame, EntityRef actor, long action, bool shield,
+            out EntityRef director, out PairedActionComponent* component)
+        {
+            director = default;
+            component = null;
+            if (action == 0 || action != (shield ? Volatile.Read(ref _shieldDriver) : Volatile.Read(ref _greatSwordDriver)))
+                return false;
+            var dummy = frame.FindAsset<AssetObject>(new AssetGuid { Value = action })?.TryCast<PairedActionDummyActionData>();
+            if (dummy == null) return false;
+            director = dummy.GetDirector(frame, actor);
+            var current = (PairedActionComponent*)ComponentPointer(frame, director, Volatile.Read(ref _pairedActionIndex));
+            if (current == null || current->Data.Id.Value != (shield ? SwordShieldGrabGuid : GreatSwordGrabGuid) ||
+                current->InstanceData.Attacker.Raw != actor.Raw || !current->InstanceData.AttackerLocked) return false;
+            component = current;
+            return true;
+        }
+
+        private static void ReportRelayWait(Frame frame, EntityRef director, RelayWait reason)
+        {
+            if (!frame.IsVerified || _grabLogs >= MaxLogs) return;
+            if (director.Raw != _relayDirector)
+            {
+                _relayDirector = director.Raw;
+                _relayReported = 0;
+            }
+            if ((_relayReported & reason) != 0) return;
+            _relayReported |= reason;
+            Report(ref _grabLogs, frame, $"SS RELAY wait={reason.ToString().ToLowerInvariant()} director={director.Raw}");
+        }
+
+        private static unsafe bool AllowRelay(Frame frame, EntityRef gs, EntityRef ss, EntityRef director,
+            ref PairedActionInstanceData state)
+        {
+            long action = ActionGuid(frame, ss);
+            bool blinking = action == KeepersBlinkGuid;
+            bool window = state.Time.RawValue >= ReleaseWindowMinRaw && state.Time.RawValue <= ReleaseWindowMaxRaw;
+            if (!blinking && (action != 0 || state.Time.RawValue > ReleaseWindowMaxRaw))
+            {
+                if (window) ReportRelayWait(frame, director, RelayWait.Shield);
+                return true; // a busy partner cannot start the native relay
+            }
+            // Gate two reads only VictimLocked and a nonzero entity. The
+            // player may die during the blink, after the first check passed.
+            if (state.FailedLockVictim || !IsAlive(frame, state.Victim) || !frame.IsPlayerControlled(state.Victim) ||
+                !HasActionComponent(frame, state.Victim))
+            {
+                if (blinking || window) ReportRelayWait(frame, director, RelayWait.Victim);
+                return !blinking && !window;
+            }
+
+            var ai = (AiControllerComponent*)FindKeeperController(frame, ss);
+            if (ai == null || BuildupAPI.IsFrozen(frame, ss) ||
+                (!blinking && !AcceptsAction((ActionComponent*)ComponentPointer(frame, ss, Volatile.Read(ref _actionIndex)))))
+            {
+                if (blinking || window) ReportRelayWait(frame, director, RelayWait.Shield);
+                return !blinking && !window;
+            }
+            if (blinking) return true;
+            if (window && !CanPlaceRelay(frame, gs))
+            {
+                ReportRelayWait(frame, director, RelayWait.Landing);
+                return false;
+            }
+            // Delay only selection of the next attack, in 100 ms increments,
+            // without cancelling an attack or shortening a native cooldown.
+            long until = frame.TimeSinceStart.RawValue + 6554;
+            if (ai->CombatActionAllowedTimestamp.RawValue < until)
+                ai->CombatActionAllowedTimestamp = FP.FromRaw(until);
+            return true;
+        }
+
+        // false skips this one coordinator tick when a waiting shield
+        // cannot safely start a relay. The greatsword director keeps running.
+        private static unsafe bool UpdateActiveGrabLock(Frame frame, EntityRef attacker, bool shield = false, EntityRef partner = default)
+        {
             try
             {
-                var director = new EntityRef { Raw = unchecked((ulong)directorRaw) };
-                byte* comp = (byte*)ComponentPointer(frame, director, Volatile.Read(ref _pairedActionIndex));
-                if (comp == null || *(long*)(comp + OffsetPairedData) != GreatSwordGrabGuid ||
-                    (*(EntityRef*)(comp + OffsetPairedInstance + OffsetPairedAttacker)).Raw != gs.Raw)
+                long action = ActionGuid(frame, attacker);
+                if (!TryReadKeeperPair(frame, attacker, action, shield, out var director, out var pair))
                 {
-                    _activeGrabDirectorRaw = 0;
-                    _activeGrabOutcomeLogged = 0;
-                    return;
+                    // The second native check accepts any paired dummy. Do not
+                    // pass on a stale director, or a keeper in the victim role.
+                    return shield || partner.Raw == 0 || action == 0 || action != Volatile.Read(ref _greatSwordDriver);
+                }
+                ref var state = ref pair->InstanceData;
+                if (state.VictimLocked || state.WasVictimLocked || state.FailedLockVictim)
+                {
+                    ref ulong logged = ref (shield ? ref _ssOutcome : ref _gsOutcome);
+                    if (logged != director.Raw && frame.IsVerified)
+                    {
+                        logged = director.Raw;
+                        Report(ref _grabLogs, frame, (shield ? "SS RELAY " : "GS GRAB ") +
+                            (state.FailedLockVictim ? "whiffed" : "locked victim") + " director=" + director.Raw);
+                    }
+                    return shield || partner.Raw == 0 || !state.VictimLocked ||
+                        AllowRelay(frame, attacker, partner, director, ref state);
                 }
 
-                byte* inst = comp + OffsetPairedInstance;
-                int locked = *(int*)(inst + OffsetPairedVictimLocked);
-                int failed = *(int*)(inst + OffsetPairedFailedLock);
-                if (locked != 0)
-                {
-                    if (_activeGrabOutcomeLogged == 0 && frame.IsVerified)
-                    {
-                        _activeGrabOutcomeLogged = 1;
-                        Report(ref _grabLogs, frame, "GS GRAB locked victim");
-                    }
-                    return;
-                }
-                if (failed != 0)
-                {
-                    if (_activeGrabOutcomeLogged == 0 && frame.IsVerified)
-                    {
-                        _activeGrabOutcomeLogged = 1;
-                        Report(ref _grabLogs, frame, "GS GRAB whiffed (dodged or out of reach)");
-                    }
-                    return;
-                }
-
-                // Native PairedActionTask::OnExecute (05BBBC90) re-evaluates ShouldLockVictim every tick
-                // during the 1.100 s windup; direct PairedActionSystem.ExecuteAction does not, so keep
-                // updating ShouldLockVictim until LockActor resolves at t=1.100 s.
-                EntityRef victim = *(EntityRef*)(inst + OffsetPairedVictim);
-                bool canLock = IsAlive(frame, gs) && !BuildupAPI.IsFrozen(frame, gs) &&
-                    IsAlive(frame, victim) && frame.IsPlayerControlled(victim) &&
-                    TryMeasureTargetGeometry(frame, gs, victim, out long distSq, out long dy, out long cos) &&
-                    CanLockGrabVictim(distSq, dy, cos, StatsSystemUtility.IsInvincible(frame, victim));
-                *(int*)(inst + OffsetPairedShouldLock) = canLock ? 1 : 0;
+                // Direct ExecuteAction seeds ShouldLockVictim=true. As in the native
+                // PairedActionTask, re-evaluate only during windup. Leave all damage,
+                // release, knockdown and miss recovery to the original paired action.
+                var victim = state.Victim;
+                state.ShouldLockVictim = false;
+                if (!IsAlive(frame, attacker) || BuildupAPI.IsFrozen(frame, attacker) ||
+                    !IsAlive(frame, victim) || !frame.IsPlayerControlled(victim) || !CanPlayVictim(frame, victim) ||
+                    !TryMeasureTargetGeometry(frame, attacker, victim, out long distSq, out long dy, out long cos,
+                        shield ? RelayReachRaw : GrabMaxDistRaw)) return true;
+                bool invincible = StatsSystemUtility.IsInvincible(frame, victim);
+                if (shield ? CanCatchRelay(distSq, dy, cos, invincible) : CanLockGrabVictim(distSq, dy, cos, invincible))
+                    state.ShouldLockVictim = true;
+                return true;
             }
             catch (Exception error)
             {
-                _activeGrabDirectorRaw = 0;
-                _activeGrabOutcomeLogged = 0;
-                Report(ref _grabLogs, frame, "GS GRAB lock update error: " + error.Message);
+                Report(ref _grabLogs, frame, (shield ? "SS RELAY" : "GS GRAB") + " lock update error " + error.Message);
+                return shield || partner.Raw == 0;
             }
         }
 
-        private static unsafe void TryGreatSwordGrab(Frame frame, EntityRef gs)
+        // Bounded samples are separate from the start/lock/whiff log budget.
+        private static void ReportGrabWait(Frame frame, long now, string reason, long action = 0)
         {
-            if (_grabFaults >= 3 || _activeGrabDirectorRaw != 0) return;
+            if (now < _nextGrabWaitLog || _grabWaitLogs >= 16 || !frame.IsVerified) return;
+            _nextGrabWaitLog = now + 5 * SimulationSecondRaw;
+            Report(ref _grabWaitLogs, frame, $"GS WAIT reason={reason} action={action}");
+        }
+
+        private static unsafe void TryGreatSwordGrab(Frame frame, EntityRef gs, EntityRef partner)
+        {
+            if (!frame.IsVerified || _grabFaults >= 3) return;
             try
             {
-                if (Volatile.Read(ref _pairedActionIndex) <= 0) return;
                 long now = frame.TimeSinceStart.RawValue;
                 if (_phaseTwoStart < 0) _phaseTwoStart = now;
-                if (!GrabClocksReady(now, _phaseTwoStart, _lastGrab)) return;
-                if (BuildupAPI.IsFrozen(frame, gs) || !HasActionComponent(frame, gs) || ActionGuid(frame, gs) != 0) return;
-                var controller = (AiControllerComponent*)FindKeeperController(frame, gs);
-                if (controller == null) return;
-                var target = controller->AttackTargetRef;
-                if (!IsAlive(frame, target) || !frame.IsPlayerControlled(target)) return;
-                if (!TryMeasureTargetGeometry(frame, gs, target, out long distSq, out long dy, out long cos)) return;
-                if (!CanStartGrab(distSq, dy, cos, now, _phaseTwoStart, _lastGrab, StatsSystemUtility.IsInvincible(frame, target)))
+                if (Volatile.Read(ref _pairedActionIndex) <= 0 || !HasActionComponent(frame, gs))
+                { ReportGrabWait(frame, now, "components"); return; }
+
+                long action = ActionGuid(frame, gs);
+                if (IsJointMove(action) || (partner.Raw != 0 && IsJointMove(ActionGuid(frame, partner))))
+                {
+                    _nextGrabCheck = Math.Max(_nextGrabCheck, NextGrabWindow(now, false));
                     return;
-                // Not while the player is already held (for example by the sword-shield relay grab).
-                long victimAction = ActionGuid(frame, target);
-                if (victimAction != 0 && frame.FindAsset<AssetObject>(new AssetGuid { Value = victimAction })?.TryCast<PairedActionDummyActionData>() != null) return;
+                }
+                if (now < _nextGrabCheck || !GrabClocksReady(now, _phaseTwoStart, _lastGrab)) return;
+                if (action != 0 || BuildupAPI.IsFrozen(frame, gs) ||
+                    !AcceptsAction((ActionComponent*)ComponentPointer(frame, gs, Volatile.Read(ref _actionIndex))))
+                { ReportGrabWait(frame, now, "busy", action); return; }
+                var controller = (AiControllerComponent*)FindKeeperController(frame, gs);
+                if (controller == null) { ReportGrabWait(frame, now, "controller"); return; }
+                var target = controller->AttackTargetRef;
+                if (!IsAlive(frame, target) || !frame.IsPlayerControlled(target))
+                { ReportGrabWait(frame, now, "no-player-target"); return; }
+                if (!TryMeasureTargetGeometry(frame, gs, target, out long distSq, out long dy, out long cos))
+                { ReportGrabWait(frame, now, "transform"); return; }
+                if (!CanStartGrab(distSq, dy, cos, now, _phaseTwoStart, _lastGrab))
+                { ReportGrabWait(frame, now, "distance-or-angle"); return; }
+                if (StatsSystemUtility.IsInvincible(frame, target))
+                { ReportGrabWait(frame, now, "invincible"); return; }
+                if (!CanPlayVictim(frame, target))
+                { ReportGrabWait(frame, now, "victim-busy"); return; }
 
                 var grab = new AssetRefPairedActionData { Id = new AssetGuid { Value = GreatSwordGrabGuid } };
                 var director = frame.GetSystem<PairedActionSystem>().ExecuteAction(frame, grab, gs, target, default);
                 if (director.Raw == 0)
                 {
                     // A refusal (victim busy, dodging, ...) is not a fault: try again shortly.
-                    _lastGrab = now - GrabCooldownRaw + GrabRejectRetryRaw;
+                    _nextGrabCheck = NextGrabWindow(now, true);
                     Report(ref _grabLogs, frame, "GS GRAB refused by the paired-action system; retry in 3 s");
                     return;
                 }
                 _lastGrab = now;
                 _grabFaults = 0;
-                _activeGrabDirectorRaw = unchecked((long)director.Raw);
-                _activeGrabOutcomeLogged = 0;
                 UpdateActiveGrabLock(frame, gs);
                 Report(ref _grabLogs, frame, $"GS GRAB started gs={gs.Raw} victim={target.Raw} director={director.Raw}");
             }

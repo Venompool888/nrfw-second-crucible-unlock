@@ -4,6 +4,7 @@ param(
     [Parameter(Mandatory, ParameterSetName = 'Install')][ValidateSet('public', 'excavation')][string]$Line,
     [Parameter(ParameterSetName = 'Install')][string]$Source,
     [Parameter(ParameterSetName = 'Install')][string]$ArtifactsDir,
+    [Parameter(ParameterSetName = 'Install')][switch]$Maintenance,
     [Parameter(ParameterSetName = 'Install')][switch]$AllowDirty,
     [Parameter(ParameterSetName = 'Install')][switch]$AllowNoModePlugin,
     [Parameter(ParameterSetName = 'Install')][switch]$ReseedNewRoot,
@@ -18,6 +19,7 @@ $ErrorActionPreference = 'Stop'
 . (Join-Path $PSScriptRoot 'NrfwInstall.Transaction.ps1')
 . (Join-Path $PSScriptRoot 'NrfwInstall.Tree.ps1')
 . (Join-Path $PSScriptRoot 'NrfwInstall.Report.ps1')
+. (Join-Path $PSScriptRoot 'NrfwInstall.Approval.ps1')
 $LinesConfig = Get-NrfwConfigPath $LinesConfig
 $lines = Read-NrfwLines $LinesConfig
 $restoreFiles = @()
@@ -29,6 +31,11 @@ if ($Rollback) {
     $restoreFiles = $record.restore
 } else { $Line = $Line.ToLowerInvariant() }
 $game = $lines[$Line].gameRoot
+# Direct invocations use the original manual pipeline. Keep the receipt and
+# frozen batch checks for jobs actually launched by the optional web worker.
+$approval = if ($MyInvocation.ScriptName -eq (Join-Path $PSScriptRoot 'queue/worker.ps1')) {
+    Confirm-NrfwInstall $MyInvocation.ScriptName
+}
 Assert-NrfwGameRoot $game
 $lock = Enter-NrfwGameLock $game
 try {
@@ -65,9 +72,19 @@ try {
         $dependencyResult = & $assertDependencies $manifest.ref $manifest.sourceCommit
         $manifest.dependencies = @($dependencyResult.checks)
         $manifest.allowMissingDependencies = $dependencyResult.overridden
+        if ($Maintenance) { Confirm-NrfwMaintenance $manifest $state }
     }
     Assert-NrfwGameStopped $game
-    Invoke-NrfwReplacement $game $Line $lines[$Line].backupRoot $LinesConfig $Session $state $manifest $overwrote $Rollback $restoreFiles $lines -AllowNoModePlugin:$AllowNoModePlugin -ReseedNewRoot:$ReseedNewRoot
+    $batchLock = if ($approval) { Lock-NrfwApprovedBatch $approval $manifest $state }
+    try {
+        Assert-NrfwGameStopped $game
+        if ($approval) { Write-Host 'QUEUE: 备份并安装所选版本' }
+        Invoke-NrfwReplacement $game $Line $lines[$Line].backupRoot $LinesConfig $Session $state $manifest $overwrote $Rollback $restoreFiles $lines -AllowNoModePlugin:$AllowNoModePlugin -ReseedNewRoot:$ReseedNewRoot
+        if ($approval) {
+            try { Complete-NrfwBatch $approval }
+            catch { Write-Warning "已安装，队列未清理，请核对后撤回对应申请。$($_.Exception.Message)" }
+        }
+    } finally { if ($batchLock) { $batchLock.Dispose() } }
     # T-075: build the report from one state read while the install lock is still held.
     $installed = Read-NrfwState $game
     $installReport = try { @(Format-NrfwInstallReport $installed $Line -Dependencies @($installed.current.dependencies)) }

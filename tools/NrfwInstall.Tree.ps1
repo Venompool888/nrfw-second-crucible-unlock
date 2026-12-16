@@ -147,7 +147,7 @@ function Get-NrfwTicketBoard([string]$Repo, [string]$TrunkCommit) {
 
 function ConvertFrom-NrfwTicketDependencies([string]$Ticket, [string[]]$Lines) {
     foreach ($line in $Lines) {
-        if ($line -match '^\|\s*依赖\s*\|(?<value>.*)\|\s*$') {
+        if ($line -match '^\|\s*依赖\s*\|(?<value>.*)\|\s*$' -or $line -match '^\s*[-*]\s*依赖\s*[:：为](?<value>[^。]*)') {
             # Text in brackets is a reason or a remark, e.g. 「无（相关 T-066）」 or 「T-041（要用它的格式）」.
             $value = $Matches.value -replace '（[^）]*）', ' ' -replace '\([^)]*\)', ' '
             return @(Get-NrfwTicketIds @($value) | Where-Object { $_ -ne $Ticket })

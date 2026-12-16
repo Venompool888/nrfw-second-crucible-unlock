@@ -19,7 +19,7 @@ namespace CrucibleUnlock
     // (leaving shared Third Trial restored-mob assets untouched), drives the dynamic multi-bar Boss HUD
     // (1 bar in Phase 1, 2 bars in Phase 2) with localized names, and freezes the standby pair's Unity
     // Animators into a motionless statue stance during Phase 1 once their weapons are equipped.
-    internal static class KeepersBossConfigRepair
+    internal static partial class KeepersBossConfigRepair
     {
         private const string SimOwnerId = "NRFW.CrucibleUnlock.KeepersBossConfig";
         private const string ViewOwnerId = "NRFW.CrucibleUnlock.KeepersStandbyPose";
@@ -85,12 +85,10 @@ namespace CrucibleUnlock
 
                 _simHarmony = owner;
                 _simErrors = 0;
-                _statLogs = 0;
+                ResetSimulationCache();
                 _hudLogs = 0;
                 _lastLoggedHudCount = -1;
                 _lastLoggedViewCount = -1;
-                LoggedStatEntities.Clear();
-                _statTargetCache = default;
                 _enabled = true;
                 TrialRepairLog.Write("[keepers-boss] installed scoped Boss stats, IsBoss, finisher immunity, overhead bar suppression and dynamic multi-bar HUD hooks");
             }
@@ -144,15 +142,24 @@ namespace CrucibleUnlock
             RuntimeHelpers.PrepareMethod(method.MethodHandle);
         }
 
+        internal static void ResetSimulationCache()
+        {
+            _statTargetCache = default;
+            LoggedStatEntities.Clear();
+            _statLogs = 0;
+        }
+
         internal static void StopWithoutNativeReads()
         {
             _enabled = false;
             _viewHooksEnabled = false;
+            FourthKeepersPresentation.StopWithoutNativeReads();
         }
 
         internal static void StopStandbyViewHooksWithoutUnityReads()
         {
             _viewHooksEnabled = false;
+            FourthKeepersPresentation.StopWithoutNativeReads();
         }
 
         internal static bool IsKeepersBossEntity(Frame frame, EntityRef entity) =>
@@ -440,105 +447,6 @@ namespace CrucibleUnlock
                 }
             }
             catch (Exception e) { ViewError("view-hud", e); }
-        }
-
-        // ---- View-side standby statue pose hooks (short NoInlining trampolines + prepared handlers) ----
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void AfterUpdateCharacterView(HumanoidEnemyView __instance, ViewFrame __0, Frame __1, EntityRef __2, float __3)
-        {
-            if (!_viewHooksEnabled || __instance == null) return;
-            if (!FourthKeepersRuntime.RouteActive && FrozenAnimators.Count == 0 && WarmupFrames.Count == 0) return;
-            HandleCharacterViewUpdate(__instance, __1, __2);
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void BeforeHumanoidReturned(HumanoidEnemyView __instance)
-        {
-            if (__instance == null || (FrozenAnimators.Count == 0 && WarmupFrames.Count == 0)) return;
-            RestoreViewAnimator(__instance.Pointer, __instance);
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void BeforeCharacterUnbound(CharacterView __instance)
-        {
-            if (__instance == null || (FrozenAnimators.Count == 0 && WarmupFrames.Count == 0)) return;
-            RestoreViewAnimator(__instance.Pointer, __instance);
-        }
-
-        [MethodImpl(MethodImplOptions.NoInlining)]
-        private static void BeforeEntityDestroyed(EntityView __instance)
-        {
-            if (__instance == null || (FrozenAnimators.Count == 0 && WarmupFrames.Count == 0)) return;
-            RestoreViewAnimator(__instance.Pointer, __instance.TryCast<CharacterView>());
-        }
-
-        private static void HandleCharacterViewUpdate(HumanoidEnemyView view, Frame frame, EntityRef entity)
-        {
-            try
-            {
-                IntPtr key = view.Pointer;
-                if (key == IntPtr.Zero) return;
-
-                bool shouldStandby = _enabled && FourthKeepersRuntime.RouteActive && frame != null && entity.Raw != 0 &&
-                    IsKeepersBossEntity(frame, entity) && FourthKeepersRuntime.IsKeeperStandingBy(frame, entity);
-
-                if (shouldStandby)
-                {
-                    bool hasWeapon = view.MainWeaponView != null || view.WeaponViewRight != null;
-                    if (!hasWeapon)
-                    {
-                        WarmupFrames[key] = 0;
-                        return;
-                    }
-                    int frames = WarmupFrames.TryGetValue(key, out int prev) ? prev + 1 : 1;
-                    WarmupFrames[key] = frames;
-
-                    if (KeepersBossConfigPolicy.ShouldFreezeStandbyAnimator(true, true, frames))
-                    {
-                        var moonAnim = view.CharacterAnimator;
-                        if (moonAnim != null && moonAnim.Pointer != IntPtr.Zero)
-                        {
-                            if (!moonAnim.IsSuspended) moonAnim.IsSuspended = true;
-                            var unityAnim = moonAnim.UnityAnimator;
-                            if (unityAnim != null && unityAnim.Pointer != IntPtr.Zero && unityAnim.speed != 0f)
-                                unityAnim.speed = 0f;
-                            FrozenAnimators[key] = moonAnim;
-                        }
-                    }
-                }
-                else if (FrozenAnimators.ContainsKey(key) || WarmupFrames.ContainsKey(key))
-                {
-                    RestoreViewAnimator(key, view);
-                }
-            }
-            catch (Exception e) { ViewError("standby-update", e); }
-        }
-
-        private static void RestoreViewAnimator(IntPtr key, CharacterView view)
-        {
-            try
-            {
-                WarmupFrames.Remove(key);
-                MoonAnimator moonAnim = null;
-                if (FrozenAnimators.TryGetValue(key, out var tracked))
-                {
-                    FrozenAnimators.Remove(key);
-                    moonAnim = tracked;
-                }
-                else if (view != null)
-                {
-                    moonAnim = view.CharacterAnimator;
-                }
-                if (moonAnim != null && moonAnim.Pointer != IntPtr.Zero)
-                {
-                    if (moonAnim.IsSuspended) moonAnim.IsSuspended = false;
-                    var unityAnim = moonAnim.UnityAnimator;
-                    if (unityAnim != null && unityAnim.Pointer != IntPtr.Zero && unityAnim.speed == 0f)
-                        unityAnim.speed = 1f;
-                }
-            }
-            catch (Exception e) { ViewError("standby-restore", e); }
         }
 
         private static void SimError(string stage, Exception error)
