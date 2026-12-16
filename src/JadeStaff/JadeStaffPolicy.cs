@@ -191,7 +191,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t199.1";
+        internal const string Version = "0.1.0-t199.2";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -555,8 +555,8 @@ namespace NRFWJadeStaff
         internal const double HoldMinActionSeconds = 0.15; // >= 0.15s continuous ActionCtx.Time hold before Razor-Rang branch
         internal const int ChargeHoldBranchFrame = 11; // Before the first light contact.
         internal const int ChargeFullFrame = 36; // Additional 0.60 s on the hold action's clock.
-        internal const double ChargeHoldMinActionSeconds = 0.15; // >= 0.15s continuous hold (~192.3ms at 0.78x B2 windup)
-        internal const double ChargeWindupBaseTimeScale = 0.78; // 235.0ms wall-clock hold window prevents Gamepad light-tap misfires
+        internal const double ChargeHoldMinActionSeconds = 0.15; // Measured on the action clock. Studio B1 and B2 use their own pacing.
+        internal const double ChargeWindupBaseTimeScale = 0.78; // Legacy non-Studio windup only (~235 ms to F11).
         internal const double ChargeWindupMaxTimeScale = 0.85; // cap non-Studio f0..f11 windup <= 0.85x even at max attack_speed_scale
         internal const double ChargeWindupMinTimeScale = 0.70;
         internal const double StudioB1WindupBaseTimeScale = 1.15; // ~159ms wall-clock to F11 (immune to 60-110ms taps, crisp opener)

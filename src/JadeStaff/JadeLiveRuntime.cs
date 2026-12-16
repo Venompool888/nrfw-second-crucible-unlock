@@ -617,18 +617,17 @@ namespace NRFWJadeStaff
                 // A legacy single-kick override must not stretch the 5 m cap, move the
                 // foot collider or retime just half of the two-part Studio take.
                 bool studioRun = spec.Studio != null && JadeRun187.IsRun(actionGuid);
-                if (!JadeLiveTuning.TryGetActionKeyForGuid(actionGuid, out string actionKey) && !studioRun) continue;
+                if (!JadeLiveTuning.TryGetRuntimeActionKey(actionGuid, out string actionKey, out bool speedOnly) && !studioRun) continue;
 
                 JadeLiveActionConfig? actCfg = null;
                 if (!studioRun && tuningEnabled && cfg!.TryGetAction(actionKey, out var foundAct))
                     actCfg = foundAct;
 
-                string motionClipId = studioRun ? spec.ClipId : JadeLiveTuning.GetMotionClipIdForActionKey(actionKey);
-                JadeStaffAssets.TryGetMotionClip(motionClipId, out var clip);
-
                 var td = action.TimelineData;
-                if (td != null)
+                if (td != null && !speedOnly)
                 {
+                    string motionClipId = studioRun ? spec.ClipId : JadeLiveTuning.GetMotionClipIdForActionKey(actionKey);
+                    JadeStaffAssets.TryGetMotionClip(motionClipId, out var clip);
                     FP totalDuration = JadeStaffRegistry.FrameFP(spec.TotalFrames);
 
                     // 5a. Root Motion Curve (rmForwardScale + clampBackwardRm + Hermite extraForwardMeters).
@@ -638,7 +637,10 @@ namespace NRFWJadeStaff
                     double totalDeltaZ = JadeStaffRegistry.RebuildRootMotionCurveWithLive(
                         td, spec, clip, totalDuration, rmScale, clampBack, extraFwd);
                     session.LastAppliedRootDeltaZ[actionGuid] = totalDeltaZ;
+                }
 
+                if (td != null)
+                {
                     // 5b. TimeScaleRegions (global * action * character speed; preserves ChargeHold/Parry/RazorRang safety).
                     var feel = JadeStaffPolicy.GetMoveFeelSpec(actionGuid);
                     double actSpeed = actCfg != null ? actCfg.SpeedScale : 1.0;
@@ -649,7 +651,7 @@ namespace NRFWJadeStaff
                     JadeHeavyAndParryMoves.ApplyResolvedTimeScaleRegions(action, td, spec, regions, logDiagnostic: false);
                 }
 
-                if (studioRun) continue;
+                if (studioRun || speedOnly) continue;
                 // 5c. MeleeAttackDataBase.Movement (reference class — mutate in-place or restore exact template baseline).
                 ApplyActionMovement(session, actionGuid, action, actCfg);
 

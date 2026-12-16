@@ -342,6 +342,41 @@ internal static class LiveTuningTests
             check(JadeStaffPolicy.ThrustTipColliderIdGuid == 623318829370360859L,
                 "3rd WeaponColliderID GUID matches verified QDB extendedBlade");
 
+            // A hold has its own deadline. Only release pacing is shared across the two D2 outcomes.
+            var hold = JadeStaffPolicy.ChargeHoldSpec;
+            var early = JadeStaffPolicy.ChargeEarlySpec;
+            var full = JadeStaffPolicy.DefaultChargeD2Spec;
+            check(!JadeLiveTuning.TryGetActionKeyForGuid(early.ActionGuid, out _) &&
+                  !JadeLiveTuning.TryGetRuntimeActionKey(hold.ActionGuid, out _, out _),
+                "early release is no extra editor entry and hold accepts no live override");
+            check(JadeLiveTuning.TryGetRuntimeActionKey(early.ActionGuid, out var earlyKey, out var onlySpeed) &&
+                  earlyKey == JadeLiveTuning.KeyChargeD2 && onlySpeed,
+                "idle reapply routes early release to D2 speed only, never D2 movement, hits or damage");
+            check(JadeLiveTuning.TryGetRuntimeActionKey(full.ActionGuid, out var fullKey, out var fullSpeedOnly) &&
+                  fullKey == JadeLiveTuning.KeyChargeD2 && !fullSpeedOnly,
+                "full D2 retains its own movement and hit settings");
+            var fixedHold = JadeLiveTuning.ResolveLiveTimeScaleRegions(hold,
+                JadeStaffPolicy.GetMoveFeelSpec(hold.ActionGuid), 1.5, 1.3, 1.10);
+            check(fixedHold.Length == 1 && fixedHold[0].StartFrame == 0 && fixedHold[0].EndFrame == hold.TotalFrames &&
+                  Near(fixedHold[0].BaseLine, 1), "live speed cannot shorten the charge clock");
+            foreach (var (global, action, character) in new[] { (1.0, 1.0, 1.10), (1.3, 0.9, 1.2), (0.8, 0.9, 0.85), (1.0, 1.0, 1.0) })
+            {
+                JadeTimeScaleRegionSpec[] Reapply(JadeActionTimingSpec move)
+                {
+                    var feel = JadeStaffPolicy.GetMoveFeelSpec(move.ActionGuid);
+                    return JadeLiveTuning.TryGetRuntimeActionKey(move.ActionGuid, out var key, out _)
+                        ? JadeLiveTuning.ResolveLiveTimeScaleRegions(move, feel, global,
+                            key == JadeLiveTuning.KeyChargeD2 ? action : 1.0, character)
+                        : JadeStaffPolicy.ResolveTimeScaleRegions(move, feel);
+                }
+                var release = Reapply(early);
+                check(release.SequenceEqual(Reapply(full)) && release.Length == 3 &&
+                      Near(release[0].BaseLine, 1.25 * global * action * character) &&
+                      Near(release[1].BaseLine, global * action * character) &&
+                      Near(release[2].BaseLine, 1.28 * global * action * character),
+                    $"D2 release speed matches in all phases at {global} x {action} x {character}");
+            }
+
             // ChargeHold windup protection on non-Studio B2
             var b2Feel = JadeStaffPolicy.GetMoveFeelSpec(JadeStaffPolicy.ActionJadeB2Guid);
             var b2FastRegions = JadeLiveTuning.ResolveLiveTimeScaleRegions(JadeStaffPolicy.DefaultB2Spec, b2Feel, 1.5, 1.3, 1.2);

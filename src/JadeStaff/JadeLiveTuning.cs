@@ -354,6 +354,13 @@ namespace NRFWJadeStaff
         internal static bool IsKnownActionKey(string? key) =>
             !string.IsNullOrEmpty(key) && KnownActionKeySet.Contains(key);
 
+        internal static bool TryGetRuntimeActionKey(long actionGuid, out string actionKey, out bool speedOnly)
+        {
+            // One pace control for the shared D2 take. Never alias its hit profile in the editor.
+            speedOnly = actionGuid == JadeStaffPolicy.ActionChargeEarlyGuid;
+            return TryGetActionKeyForGuid(speedOnly ? JadeStaffPolicy.ActionChargeD2Guid : actionGuid, out actionKey);
+        }
+
         internal static bool TryGetActionKeyForGuid(long actionGuid, out string actionKey)
         {
             switch (actionGuid)
@@ -1283,6 +1290,9 @@ namespace NRFWJadeStaff
             double actionSpeedScale,
             double characterSpeedExtraMult = 1.0)
         {
+            if (spec.ActionGuid == JadeStaffPolicy.ActionChargeHoldGuid)
+                return JadeStaffPolicy.ResolveTimeScaleRegions(spec, feel);
+
             double gScale = ClampFinite(globalSpeedScale, MinSpeedScale, MaxSpeedScale, 1.0);
             double aScale = ClampFinite(actionSpeedScale, MinSpeedScale, MaxSpeedScale, 1.0);
             double cMult = ClampFinite(characterSpeedExtraMult, 0.40, 2.50, 1.0);
