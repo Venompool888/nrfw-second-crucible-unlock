@@ -1,5 +1,9 @@
 # Version history
 
+## Playtest installation tools — 2026-12-17
+
+- **T-208** ([PR #387](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/387), merge `b670a12`) prepares Release plugins before playtest handoff on both lines. The installer reuses matching builds, supports pinning the requested commit and batches fresh builds. Plugin versions are unchanged.
+
 ## Knowledge base and wiki sync — 2026-12-16
 
 - **T-204** ([PR #380](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/380), merge `cc87ca9`) added the cross-line engineering knowledge base (`docs/kb/`, 7 topics), refreshed `docs/wiki/` and `README*` against `main @ 1fe3dd0` and `excavation @ 2336fa9` (`NRFW Jade Staff 0.1.1`), and integrated `tests/NrfwKnowledgeBase.Tests.ps1` into `verify-local.ps1`. Plugin versions are unchanged.
