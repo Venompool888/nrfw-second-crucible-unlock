@@ -1,5 +1,9 @@
 # Version history
 
+## Excavation action handbook expansion — 2026-12-16 (excavation line)
+
+- **T-205** ([PR #381](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/381), merge `4724ffc`) added [projectiles, orbit steering & terrain clearance](docs/actions/projectiles.md), expanded [the player action handbook](docs/actions/README.md) and [move cases](docs/actions/cases.md) with multi-bone soft-physics / bowgun / projectile references and links to `main`'s cross-line technical KB, and aligned [EXCAVATION-BRANCH.md](docs/EXCAVATION-BRANCH.md) with `NRFW Jade Staff 0.1.1`, `T-135` reachability notes, and CI test counts. Plugin versions are unchanged.
+
 ## NRFW Jade Staff 0.1.1 — 2026-12-16 (excavation line)
 
 - **T-197** ([PR #365](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/365), merge `20248df`): Polished Razor-Rang (`ActionRazorRang1Guid` / `ActionRazorRang2Guid` split across `RazorRangProjectileGuid` & `RazorRangSecondProjectileGuid`) two-throw target acquisition, steering arcs, slope-following terrain clearance, climb/ledge lift curves, and mobile-cast retention (`JadeRazorRangFlight.cs` / `JadeRazorRangSim.cs` + `RazorRangFlightTests`); verified with `JadeStaffTests` (`1564/1564`), `JadeStaffHookAudit` (`126/126`), `ExcavationIcfAudit` (`0` violations), and `combo/excavation-20261216-5` live playtest `26-12-16_23-7-22.log` (`climb=True`, `horizontal=0.07/0.16`, `vertical=-0.09/0.12`).
