@@ -346,7 +346,11 @@ namespace NRFWJadeStaff
                 Marshal.OffsetOf<ActionComponent>(nameof(ActionComponent.ActionCtx)).ToInt32() != JadeStaffPolicy.ActionComponentActionCtxOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.StateIndex)).ToInt32() != JadeStaffPolicy.ActionRuntimeStateIndexOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.HoldingInput)).ToInt32() != JadeStaffPolicy.ActionRuntimeHoldingInputOffset ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.IsChargeAttack)).ToInt32() != JadeStaffPolicy.ActionRuntimeIsChargeAttackOffset ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.TargetHit)).ToInt32() != JadeStaffPolicy.ActionRuntimeTargetHitOffset ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.SpeedScalar)).ToInt32() != JadeStaffPolicy.ActionRuntimeSpeedScalarOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Target)).ToInt32() != JadeStaffPolicy.ActionRuntimeTargetOffset ||
+                Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Weapon)).ToInt32() != JadeStaffPolicy.ActionRuntimeWeaponOffset ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Time)).ToInt32() != JadeStaffPolicy.ActionRuntimeTimeOffset ||
                 Marshal.OffsetOf<FocusComponent>(nameof(FocusComponent.m_amount)).ToInt32() != JadeStaffPolicy.FocusComponentAmountOffset ||
                 Marshal.OffsetOf<FocusComponent>(nameof(FocusComponent.m_maxAmount)).ToInt32() != JadeStaffPolicy.FocusComponentMaxAmountOffset ||
@@ -367,6 +371,7 @@ namespace NRFWJadeStaff
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.DamageId)).ToInt32() != JadeStaffPolicy.ProjectileDamageIdOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.State)).ToInt32() != JadeStaffPolicy.ProjectileStateOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.Data)).ToInt32() != JadeStaffPolicy.ProjectileDataOffset ||
+                Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.DisableHoming)).ToInt32() != JadeStaffPolicy.ProjectileDisableHomingOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.FiringWeaponData)).ToInt32() != JadeStaffPolicy.ProjectileFiringWeaponOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.InstigatorRef)).ToInt32() != JadeStaffPolicy.ProjectileInstigatorOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.StateTime)).ToInt32() != JadeStaffPolicy.ProjectileStateTimeOffset ||

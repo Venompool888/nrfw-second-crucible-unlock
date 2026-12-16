@@ -354,6 +354,13 @@ namespace NRFWJadeStaff
         internal static bool IsKnownActionKey(string? key) =>
             !string.IsNullOrEmpty(key) && KnownActionKeySet.Contains(key);
 
+        internal static bool TryGetRuntimeActionKey(long actionGuid, out string actionKey, out bool speedOnly)
+        {
+            // One pace control for the shared D2 take. Never alias its hit profile in the editor.
+            speedOnly = actionGuid == JadeStaffPolicy.ActionChargeEarlyGuid;
+            return TryGetActionKeyForGuid(speedOnly ? JadeStaffPolicy.ActionChargeD2Guid : actionGuid, out actionKey);
+        }
+
         internal static bool TryGetActionKeyForGuid(long actionGuid, out string actionKey)
         {
             switch (actionGuid)
@@ -517,6 +524,8 @@ namespace NRFWJadeStaff
             // Untouched action matching baseline verbatim preserves exact built-in ResolveHitImpactTuning,
             // mobility AttackDirections, and SeismicCrushCascade anti-double-damage caps.
             if (IsActionUnchangedFromBaseline(actionKey, actCfg)) return false;
+            if (actionKey == KeyChargeD2 && IsHitEqual(liveHit, GetBaselineHit(actionKey, liveHit.SubDamageId)))
+                return false;
             // In non-Studio 4-hit B2124 mode, subDamageId=3 is the full knockdown finisher rather than a legacy
             // 5-hit RightFoot entry; if hit 3 carries legacy RightFoot baseline values, preserve the 4-hit finisher.
             if (!isStudioInclusive &&
@@ -528,6 +537,20 @@ namespace NRFWJadeStaff
                 return false;
             }
             return true;
+        }
+
+        // The serialized generic hit has Right/26 where D2 registers Overhead/36.
+        // Preserve the actual strike when a user only moves the window or changes the collider.
+        internal static bool PreserveChargeStrike(string actionKey, JadeLiveHitConfig hit)
+        {
+            if (actionKey != KeyChargeD2 || GetBaselineHit(actionKey, hit.SubDamageId) is not { } original)
+                return false;
+            return IsHitEqual(original, hit with
+            {
+                StartFrameOffset = original.StartFrameOffset,
+                EndFrameOffset = original.EndFrameOffset,
+                UseThrustTipCollider = original.UseThrustTipCollider,
+            });
         }
 
         internal static bool ShouldPreserveCascadeDamageCap(string actionKey, JadeLiveHitConfig liveHit)
@@ -1283,6 +1306,9 @@ namespace NRFWJadeStaff
             double actionSpeedScale,
             double characterSpeedExtraMult = 1.0)
         {
+            if (spec.ActionGuid == JadeStaffPolicy.ActionChargeHoldGuid)
+                return JadeStaffPolicy.ResolveTimeScaleRegions(spec, feel);
+
             double gScale = ClampFinite(globalSpeedScale, MinSpeedScale, MaxSpeedScale, 1.0);
             double aScale = ClampFinite(actionSpeedScale, MinSpeedScale, MaxSpeedScale, 1.0);
             double cMult = ClampFinite(characterSpeedExtraMult, 0.40, 2.50, 1.0);

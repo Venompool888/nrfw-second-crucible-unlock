@@ -161,9 +161,9 @@ internal static class SpinRecoveryTests
         float time = spin.DurationSeconds;
         var release = new JadePoseBlend();
         release.BeginRelease(spin.WeaponTrack[^1], 1, JadePoseBlend.GripRelease);
-        check(release.CanResumeSpin(spin, false, (total - 6f) / 60, (total - 3f) / 60) &&
-            !release.CanResumeSpin(spin, true, (total - 6f) / 60, (total - 3f) / 60) &&
-            !release.CanResumeSpin(spin, false, (total - 6f) / 60, 0),
+        check(release.CanResumeGrip(spin, false, (total - 6f) / 60, (total - 3f) / 60) &&
+            !release.CanResumeGrip(spin, true, (total - 6f) / 60, (total - 3f) / 60) &&
+            !release.CanResumeGrip(spin, false, (total - 6f) / 60, 0),
             "A one-tick empty layer near the Spin tail resumes only the original Spin execution");
         check(release.AdvanceRelease(.35f, spin, ref time) > .9f, "Spin stop cannot spend the entire handoff on a render hitch");
         time = (plant - 4f) / 60f;

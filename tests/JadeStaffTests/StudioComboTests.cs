@@ -227,7 +227,8 @@ internal static class StudioComboTests
         times[200] = times[199];
         rejects(() => Import(), "Studio rejects damaged sample times");
 
-        if (Environment.GetEnvironmentVariable("NRFW_TEST_JADE_STUDIO254") == "1")
+        bool charge = Environment.GetEnvironmentVariable("NRFW_TEST_JADE_CHARGE") == "1";
+        if (charge || Environment.GetEnvironmentVariable("NRFW_TEST_JADE_STUDIO254") == "1")
         {
             string local = Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData);
             string assetsDir = Path.Combine(local, "NRFW", "JadeStaffAssets");
@@ -239,6 +240,7 @@ internal static class StudioComboTests
             var realCombo = JadeStudioCombo.Load(JadeStudioCombo.DirectoryFor(local), realB1, realB2, realB2124);
             CheckRecovery(realCombo, check);
             SpinRecoveryTests.Replay(realCombo[2], JadeStudioCombo.DirectoryFor(local), check);
+            if (charge) ChargeGripTests.Replay(realCombo, realB1, realB2, assetsDir, JadeStudioCombo.DirectoryFor(local), check);
             check(realCombo.Length == 4 && realCombo.All(c => c.StudioTiming?.Studio?.UseComboCadence == true),
                 "Local real Studio 254F export loads cleanly into 4 stages with cadence active");
             for (int i = 0; i < 4; i++)
