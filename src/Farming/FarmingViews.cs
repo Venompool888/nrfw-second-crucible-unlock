@@ -14,9 +14,12 @@ namespace Farming
     {
         private sealed class PlotVisualInstance
         {
+            internal readonly List<UnityObject> Owned = new();
+            internal T Own<T>(T obj) where T : UnityObject { Owned.Add(obj); return obj; }
+            internal int[] CropAttempts, CropDelay;
+            internal int UpdateFailures;
             internal SpawnedPlotRecord Record;
             internal GameObject Root;
-            internal UnityMesh SharedQuadMesh;
             internal Material UntilledMat;
             internal Material DryTilledMat;
             internal Material WetTilledMat;
@@ -29,62 +32,103 @@ namespace Farming
 
         private static readonly List<PlotVisualInstance> ActivePlotViews = new();
 
+        private static FarmingSession _plotViewSession;
+
+        private static void ReleasePlot(PlotVisualInstance v)
+        {
+            for (int i = v.Owned.Count - 1; i >= 0; --i)
+            {
+                var obj = v.Owned[i];
+                try { UnityObject.Destroy(obj); }
+                catch (Exception e)
+                {
+                    Error("plot-release", e);
+                    Releases.Retire(new Nrfw.ViewOwnership(), () => UnityObject.Destroy(obj));
+                }
+            }
+            v.Owned.Clear();
+        }
+
         private static void RetirePlotViews()
         {
-            while (PendingPlotViews.TryDequeue(out _)) { }
-            foreach (var v in ActivePlotViews)
-            {
-                try
-                {
-                    if (v.Root != null) UnityObject.Destroy(v.Root);
-                    if (v.SharedQuadMesh != null) UnityObject.Destroy(v.SharedQuadMesh);
-                    if (v.UntilledMat != null) UnityObject.Destroy(v.UntilledMat);
-                    if (v.DryTilledMat != null) UnityObject.Destroy(v.DryTilledMat);
-                    if (v.WetTilledMat != null) UnityObject.Destroy(v.WetTilledMat);
-                }
-                catch { }
-            }
+            foreach (var v in ActivePlotViews) ReleasePlot(v);
+            if (ActivePlotViews.Count != 0) Write("plot views retired count=" + ActivePlotViews.Count);
             ActivePlotViews.Clear();
+            _plotViewSession = null;
         }
 
         private static void PumpPlotViews()
         {
             try
             {
-                while (PendingPlotViews.TryDequeue(out var notice))
+                var session = _session;
+                if (_plotViewSession != session) RetirePlotViews();
+                if (session == null) return;
+                int previous = ActivePlotViews.Count, dropped = 0;
+                for (int i = previous - 1; i >= 0; --i)
+                    if (ActivePlotViews[i].Record.Retired) { ReleasePlot(ActivePlotViews[i]); ActivePlotViews.RemoveAt(i); }
+                bool stopped = Blocked("pump-plot-views");
+                if (stopped || Blocked("plot-snapshot"))
                 {
-                    if (notice?.Record != null)
-                        CreatePlotVisual(notice.Record);
+                    while (session.Notices.TryDequeue(out _)) ++dropped;
+                    if (dropped != 0 || previous != ActivePlotViews.Count)
+                        Write($"plot fuse cleanup released={previous-ActivePlotViews.Count} dropped={dropped} views={ActivePlotViews.Count} notices={session.Notices.Count}");
+                }
+                var live = Releases.LiveStorage();
+                if (!live.HasValue) return;
+                if (live.Value != session.Storage) { RetirePlotViews(); return; }
+                if (stopped) return;
+                _plotViewSession = session;
+                while (session.Notices.TryDequeue(out var record))
+                {
+                    if (record.Retired || _session != session) continue;
+                    try { CreatePlotVisual(record); } catch (Exception e) { Error("build-plot-view", e, record.InstanceGuid); }
                 }
 
                 if (ActivePlotViews.Count == 0) return;
-                var ctx = _toolViewContext ?? Il2CppMoon.Forsaken.Core.AssetCtx?.TryCast<RuntimeAssetResolutionContext>();
-                for (int i = 0; i < ActivePlotViews.Count; ++i)
-                    UpdatePlotVisual(ActivePlotViews[i], ctx);
+                var ctx = Il2CppMoon.Forsaken.Core.AssetCtx?.TryCast<RuntimeAssetResolutionContext>();
+                for (int i = ActivePlotViews.Count - 1; i >= 0; --i)
+                {
+                    var v = ActivePlotViews[i];
+                    if (!v.Record.Retired && v.UpdateFailures < 3)
+                    {
+                        try { UpdatePlotVisual(v, ctx); }
+                        catch (Exception e) { ++v.UpdateFailures; Error("plot-view", e, v.Record.InstanceGuid); }
+                    }
+                }
             }
             catch (Exception e) { Error("pump-plot-views", e); }
         }
 
         private static void CreatePlotVisual(SpawnedPlotRecord rec)
         {
-            var root = new GameObject("NRFWFarmPlotView_" + rec.InstanceGuid);
+            var v = new PlotVisualInstance { Record = rec };
+            try { BuildPlotVisual(v, rec); ActivePlotViews.Add(v); }
+            catch { ReleasePlot(v); throw; }
+            Write("plot visual created for id=" + rec.InstanceGuid + " tiles=" + rec.Offsets.Length);
+        }
+
+        private static void BuildPlotVisual(PlotVisualInstance v, SpawnedPlotRecord rec)
+        {
+            var root = v.Root = v.Own(new GameObject("NRFWFarmPlotView_" + rec.InstanceGuid));
             root.transform.position = new Vector3(rec.CenterX, rec.CenterY + 0.03f, rec.CenterZ);
             root.transform.rotation = Quaternion.Euler(0f, rec.YawRadians * (180f / MathF.PI), 0f);
             UnityObject.DontDestroyOnLoad(root);
 
             float tileHalf = (float)(FarmingPolicy.DefaultPatchSize * 0.44);
-            var quad = BuildHorizontalQuadMesh(tileHalf);
+            var quad = BuildHorizontalQuadMesh(v, tileHalf);
             var shader = FindSoilShader();
-            var untilled = CreateSoilMaterial(shader, new Color(0.45f, 0.36f, 0.25f, 0.55f));
-            var dryTilled = CreateSoilMaterial(shader, new Color(0.32f, 0.20f, 0.11f, 0.95f));
-            var wetTilled = CreateSoilMaterial(shader, new Color(0.16f, 0.09f, 0.05f, 0.98f));
+            var untilled = v.UntilledMat = CreateSoilMaterial(v, shader, new Color(0.45f, 0.36f, 0.25f, 0.55f));
+            v.DryTilledMat = CreateSoilMaterial(v, shader, new Color(0.32f, 0.20f, 0.11f, 0.95f));
+            v.WetTilledMat = CreateSoilMaterial(v, shader, new Color(0.16f, 0.09f, 0.05f, 0.98f));
 
             int count = rec.Offsets.Length;
             var renderers = new MeshRenderer[count];
             for (int i = 0; i < count; ++i)
             {
-                var tileGo = new GameObject("Tile_" + i);
+                var tileGo = v.Own(new GameObject("Tile_" + i));
                 tileGo.transform.parent = root.transform;
+                v.Owned.RemoveAt(v.Owned.Count - 1); // root now owns the child
                 tileGo.transform.localPosition = new Vector3((float)rec.Offsets[i].X, 0f, (float)rec.Offsets[i].Z);
                 tileGo.transform.localRotation = Quaternion.identity;
                 tileGo.transform.localScale = Vector3.one;
@@ -96,21 +140,13 @@ namespace Farming
                 renderers[i] = mr;
             }
 
-            ActivePlotViews.Add(new PlotVisualInstance
-            {
-                Record = rec,
-                Root = root,
-                SharedQuadMesh = quad,
-                UntilledMat = untilled,
-                DryTilledMat = dryTilled,
-                WetTilledMat = wetTilled,
-                TileRenderers = renderers,
-                ObservedStates = new FarmableTileState[count],
-                ObservedWet = new bool[count],
-                ObservedCropGuids = new long[count],
-                CropViews = new FarmableCropView[count],
-            });
-            Write("plot visual created for id=" + rec.InstanceGuid + " tiles=" + count);
+            v.TileRenderers = renderers;
+            v.ObservedStates = new FarmableTileState[count];
+            v.ObservedWet = new bool[count];
+            v.ObservedCropGuids = new long[count];
+            v.CropViews = new FarmableCropView[count];
+            v.CropAttempts = new int[count];
+            v.CropDelay = new int[count];
         }
 
         private static void UpdatePlotVisual(PlotVisualInstance vis, RuntimeAssetResolutionContext ctx)
@@ -144,6 +180,8 @@ namespace Farming
                 bool shouldHaveCrop = tile.State >= FarmableTileState.Seed && tile.CropGuid != 0;
                 if (!shouldHaveCrop)
                 {
+                    vis.CropAttempts[i] = vis.CropDelay[i] = 0;
+                    vis.ObservedCropGuids[i] = 0;
                     if (vis.CropViews[i] != null)
                     {
                         if (prevState == FarmableTileState.Harvestable)
@@ -162,6 +200,10 @@ namespace Farming
                             UnityObject.Destroy(vis.CropViews[i].gameObject);
                             vis.CropViews[i] = null;
                         }
+                        if (prevCrop != tile.CropGuid) vis.CropAttempts[i] = vis.CropDelay[i] = 0;
+                        if (ctx == null || vis.CropAttempts[i] >= 3 || vis.CropDelay[i]-- > 0) continue;
+                        ++vis.CropAttempts[i];
+                        vis.CropDelay[i] = 59;
                         vis.CropViews[i] = TrySpawnCropView(ctx, tile.CropGuid, vis.TileRenderers[i]?.transform);
                         vis.ObservedCropGuids[i] = tile.CropGuid;
                         if (vis.CropViews[i] != null)
@@ -180,13 +222,14 @@ namespace Farming
         private static FarmableCropView TrySpawnCropView(RuntimeAssetResolutionContext ctx, long cropGuid, Transform parent)
         {
             if (ctx == null || parent == null || cropGuid == 0) return null;
+            FarmableCropView instance = null;
             try
             {
                 if (!ctx.TryFindWrapperImpl(MakeGuid(cropGuid), out var assetBase, true)) return null;
                 var cropAsset = assetBase?.TryCast<FarmableCropDataAsset>();
                 var prefab = cropAsset?.CropView;
                 if (prefab == null) return null;
-                var instance = UnityObject.Instantiate(prefab, parent);
+                instance = UnityObject.Instantiate(prefab, parent);
                 if (instance != null)
                 {
                     instance.transform.localPosition = Vector3.zero;
@@ -196,14 +239,16 @@ namespace Farming
             }
             catch (Exception e)
             {
+                if (instance != null) UnityObject.Destroy(instance.gameObject);
                 Error("spawn-crop-view", e);
                 return null;
             }
         }
 
-        private static UnityMesh BuildHorizontalQuadMesh(float halfSize)
+        private static UnityMesh BuildHorizontalQuadMesh(PlotVisualInstance v, float halfSize)
         {
-            var mesh = new UnityMesh { name = "NRFWFarmTileQuad" };
+            var mesh = v.Own(new UnityMesh());
+            mesh.name = "NRFWFarmTileQuad";
             var verts = new Il2CppStructArray<Vector3>(4);
             verts[0] = new Vector3(-halfSize, 0f, -halfSize);
             verts[1] = new Vector3(-halfSize, 0f, halfSize);
@@ -236,14 +281,14 @@ namespace Farming
                 ?? Shader.Find("Unlit/Color");
         }
 
-        private static Material CreateSoilMaterial(Shader shader, Color color)
+        private static Material CreateSoilMaterial(PlotVisualInstance v, Shader shader, Color color)
         {
             if (shader == null)
             {
                 Write("plot visual WARN: no fallback soil shader found; skipping soil material assignment");
                 return null;
             }
-            var mat = new Material(shader);
+            var mat = v.Own(new Material(shader));
             if (mat.HasProperty("_BaseColor"))
                 mat.SetColor("_BaseColor", color);
             if (mat.HasProperty("_Color"))

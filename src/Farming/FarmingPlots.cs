@@ -1,6 +1,4 @@
 using System;
-using System.Collections.Concurrent;
-using System.Threading;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
@@ -9,8 +7,7 @@ namespace Farming
 {
     public sealed partial class FarmingMod
     {
-        private static int _pendingPlotSpawns;
-        private static readonly ConcurrentQueue<PlotSpawnNotice> PendingPlotViews = new();
+        private static int _linkedCompIdx = -1;
 
         private static int _farmableGroundIdx = -1;
         private static int _heroCompIdx = -1;
@@ -52,27 +49,22 @@ namespace Farming
         {
             internal EntityRef Entity;
             internal long InstanceGuid;
-            internal FarmableGroundStaticInstanceData StaticData;
             internal TileOffset[] Offsets;
             internal float CenterX, CenterY, CenterZ;
             internal float YawRadians;
             internal volatile TileVisualSnapshot[] LatestTiles;
             internal int SnapshotTick;
+            internal volatile bool Retired;
         }
 
-        private sealed class PlotSpawnNotice
-        {
-            internal SpawnedPlotRecord Record;
-        }
 
         // Prefix on FarmableGroundData.OnUpdateEntityInstance: enforces configured growth_rate_multiplier
         // on every FarmableGroundComponent before native growth simulation advances tiles.
         private static unsafe void BeforeFarmableGroundUpdate(Frame __0, FP __1, EntityRef __2)
         {
-            if (!_enabled || __0 == null || !__2.IsValid) return;
             try
             {
-                if (!Nrfw.FrameWriteGate.Allows(__0)) return;
+                if (!_enabled || _definitionsOnly || Blocked("growth-rate") || __0 == null || !__0.IsVerified || !__2.IsValid || SessionFor(__0) == null || !Nrfw.FrameWriteGate.Allows(__0)) return;
                 var fg = TryGetCompPtr<FarmableGroundComponent>(__0, __2, ref _farmableGroundIdx, "FarmableGroundComponent");
                 if (fg == null) return;
                 long desired = FarmingPolicy.GrowthMultiplierToFpRaw(_growthMultiplier);
@@ -82,30 +74,45 @@ namespace Farming
             catch (Exception e) { Error("growth-rate", e); }
         }
 
+        // At maximum grid size this budgets 2,304 tile models per session.
+        private const int MaxPlotRows = 64;
+
+        private static bool PlotConsumerBlocked()
+        {
+            if (!Blocked("plot-snapshot") && !Blocked("pump-plot-views") && !Blocked("plot-retire")) return false;
+            _lastHubFeedback = "开地已拒绝：本局农田快照、视图或清理已停用。";
+            return true;
+        }
+
         private static unsafe void ProcessPendingPlotSpawns(Frame f, EntityRef hero, FarmingSession session, bool? isOffline)
         {
-            if (Interlocked.CompareExchange(ref _pendingPlotSpawns, 0, 0) <= 0) return;
-            int requested = Interlocked.Exchange(ref _pendingPlotSpawns, 0);
-            if (requested <= 0) return;
-
-            bool inCrucible = false;
-            bool inCombat = false;
+            if (PlotConsumerBlocked()) return;
+            if (session.Notices.Count >= MaxPlotRows || session.PublishedRows >= MaxPlotRows)
+            {
+                _lastHubFeedback = $"开地已拒绝：本局农田已达 {MaxPlotRows} 行上限，请在新会话再试。";
+                if (!session.BudgetLogged) Write($"plot budget limit={MaxPlotRows} rows={session.PublishedRows} notices={session.Notices.Count}");
+                session.BudgetLogged = true;
+                return;
+            }
+            if (session.Rollback != null || Blocked("spawn-plot")) return;
+            bool? inCrucible = null, inCombat = null;
             try
             {
-                if (RuntimeCharacterDataAPI.TryGetCharacterRef(f, hero, out RuntimeCharacterReference ch))
+                if (!Blocked("trial-query") && RuntimeCharacterDataAPI.TryGetCharacterRef(f, hero, out RuntimeCharacterReference ch))
                     inCrucible = InfiniteDungeonAPI.IsPlayerInsideCrucibleArea(f, ch) || InfiniteDungeonAPI.IsPlayerInActiveRun(f, ch);
             }
-            catch { }
+            catch (Exception e) { Error("trial-query", e); }
             try
             {
-                var hc = TryGetCompPtr<HeroComponent>(f, hero, ref _heroCompIdx, "HeroComponent");
+                var hc = Blocked("combat-query") ? null : TryGetCompPtr<HeroComponent>(f, hero, ref _heroCompIdx, "HeroComponent");
                 if (hc != null) inCombat = hc->IsInCombat();
             }
-            catch { }
+            catch (Exception e) { Error("combat-query", e); }
 
             if (!FarmingPolicy.CanSpawnPlotNow(_singleplayerOnly, isOffline, inCrucible, inCombat, hero.IsValid))
             {
-                Write("plot spawn blocked by safety gate (inCrucible=" + inCrucible + " inCombat=" + inCombat + " offline=" + isOffline + ")");
+                _lastHubFeedback = "开地已拒绝：战斗或试炼检查未通过。";
+                Write("plot spawn blocked inCrucible=" + (inCrucible?.ToString() ?? "unknown") + " inCombat=" + (inCombat?.ToString() ?? "unknown") + " offline=" + isOffline);
                 return;
             }
 
@@ -167,23 +174,30 @@ namespace Farming
 
             int seq = ++session.NextPlotSequence;
             long instanceGuid = FarmingPolicy.DynamicPlotInstanceGuidBase + seq;
-
-            // DisableSerialization = true guarantees dynamic mod plots are never written into the player's world save.
             var staticData = new FarmableGroundStaticInstanceData
             {
                 EntityDataLink = new AssetRefEntityData { Id = MakeGuid(FarmingPolicy.FarmableGroundDataGuid) },
                 Settings = new AssetRefFarmableGroundData { Id = MakeGuid(FarmingPolicy.FarmableGroundDataGuid) },
                 InstanceGuid = instanceGuid,
                 Name = "NRFWFarmPlot_" + seq,
+                DisableSerialization = true,
+                ToolDurabilityDamagePerUse = 1,
                 Position = spawnPos,
                 Rotation = yaw,
-                DisableSerialization = true,
                 TileLocationsByIndex = tileLocs,
-                ToolDurabilityDamagePerUse = 1,
             };
 
+            var hosts = storage.m_storageEntityData;
+            if (!hosts.m_lookup.TryGetValue(fgData.Guid.Value, out int idx) || idx <= 0 || idx > hosts.m_storage.Count || hosts.m_storage[idx-1]?.Pointer != fgData.Pointer)
+                throw new InvalidOperationException("farmable entity definition unavailable");
+            var lease = new FarmPlotLease(Write);
+            session.Rollback = lease;
+            try
+            {
+            lease.Row.BeforeRow(storage.m_storageLinkedEntityInstanceData, instanceGuid, staticData);
             var dataRef = storage.Add(staticData);
-            var entity = InstantiationAPI.Create(
+            if (dataRef.Get(f)?.Pointer != staticData.Pointer) throw new InvalidOperationException("plot static readback");
+            var entity = lease.Entity = InstantiationAPI.Create(
                 f,
                 default,
                 fgData,
@@ -197,18 +211,27 @@ namespace Farming
             // Bind LinkedEntityComponent so FarmableGroundData.PointToFarmTileIndex / Interact resolve TileLocationsByIndex.
             var linked = new LinkedEntityComponent { DataIndex = dataRef, Id = instanceGuid };
             f.Set(entity, linked);
+            var bound = TryGetCompPtr<LinkedEntityComponent>(f, entity, ref _linkedCompIdx, "LinkedEntityComponent");
+            if (bound == null || bound->Id != instanceGuid || bound->DataIndex.Get(f)?.Pointer != staticData.Pointer)
+                throw new InvalidOperationException("plot link readback");
 
             // Allocate FarmableTile array in the Quantum frame heap (matching FarmableGroundData.InitializeInstance).
             var fgComp = TryGetCompPtr<FarmableGroundComponent>(f, entity, ref _farmableGroundIdx, "FarmableGroundComponent");
             if (fgComp == null) throw new InvalidOperationException("FarmableGroundComponent missing on created plot");
-            Ptr tilesPtr = f.HeapAllocateAndClear(offsets.Length * FarmingPolicy.FarmableTileNativeSize);
-            fgComp->TilesLength = offsets.Length;
-            fgComp->TilesMemory = tilesPtr;
+            if (fgComp->TilesMemory.Offset == 0 && fgComp->TilesLength == 0)
+            {
+                Ptr tilesPtr = f.HeapAllocateAndClear(checked(offsets.Length * FarmingPolicy.FarmableTileNativeSize));
+                if (tilesPtr.Offset == 0) throw new InvalidOperationException("plot heap allocation failed");
+                fgComp->TilesMemory = tilesPtr;
+                fgComp->TilesLength = offsets.Length;
+            }
+            if (fgComp->TilesLength != offsets.Length || fgComp->TilesMemory.Offset == 0)
+                throw new InvalidOperationException("unexpected native plot tile allocation");
             fgComp->GrowthRateMultiplier.RawValue = FarmingPolicy.GrowthMultiplierToFpRaw(_growthMultiplier);
 
             // Configure Box interaction trigger covering the entire farmable grid.
             var interactable = TryGetCompPtr<InteractableComponent>(f, entity, ref _interactableCompIdx, "InteractableComponent");
-            if (interactable != null)
+            if (interactable == null) throw new InvalidOperationException("plot InteractableComponent missing");
             {
                 interactable->IsInteractable = true;
                 interactable->SyncTriggerPosition(f);
@@ -237,7 +260,6 @@ namespace Farming
             {
                 Entity = entity,
                 InstanceGuid = instanceGuid,
-                StaticData = staticData,
                 Offsets = offsets,
                 CenterX = (float)px,
                 CenterY = (float)py,
@@ -245,13 +267,47 @@ namespace Farming
                 YawRadians = (float)(yaw.RawValue / 65536.0),
                 LatestTiles = new TileVisualSnapshot[offsets.Length],
             };
-            session.Plots[entity.Raw] = rec;
-            PendingPlotViews.Enqueue(new PlotSpawnNotice { Record = rec });
+            session.Plots.Add(entity.Raw, rec);
+            try { session.Notices.Enqueue(rec); }
+            catch { session.Plots.Remove(entity.Raw); throw; }
+            session.PlotCount = session.Plots.Count;
+            lease.Row.Commit();
+            ++session.PublishedRows;
+            session.Rollback = null;
+            _lastHubFeedback = "地块已生成。";
 
-            Write("spawned FarmableGround entity=" + entity.Raw + " id=" + instanceGuid +
+            Write("spawned FarmableGround generation=" + _generation + " entity=" + entity.Raw + " id=" + instanceGuid +
                   " tiles=" + offsets.Length + " (" + _gridWidth + "x" + _gridHeight + ")" +
                   " pos=(" + px.ToString("0.0") + "," + py.ToString("0.0") + "," + pz.ToString("0.0") + ")" +
-                  " growth_x=" + _growthMultiplier.ToString("0.##"));
+                  " rows=" + session.PublishedRows + " growth_x=" + _growthMultiplier.ToString("0.##"));
+            }
+            finally { DrainPlotRollback(f, session); }
+        }
+
+        private static void DrainPlotRollback(Frame f, FarmingSession s)
+        {
+            var lease = s.Rollback;
+            if (lease == null || Blocked("plot-rollback")) return;
+            try
+            {
+                if (lease.Rollback(f))
+                {
+                    s.Rollback = null;
+                    Write("plot rollback complete entity=" + lease.Entity.Raw);
+                }
+            }
+            catch (Exception e) { Error("plot-rollback", e); }
+        }
+
+        private static void RetireMissingPlots(Frame f, FarmingSession session)
+        {
+            foreach (var rec in session.Plots.Values)
+            {
+                if (f.Exists(rec.Entity)) continue;
+                rec.Retired = true;
+                session.Plots.Remove(rec.Entity.Raw);
+                session.PlotCount = session.Plots.Count;
+            }
         }
 
         // Periodically snapshots each active FarmableGroundComponent's native FarmableTile[] array
@@ -266,7 +322,8 @@ namespace Farming
             foreach (var rec in session.Plots.Values)
             {
                 if (++rec.SnapshotTick % 4 != 0) continue;
-                if (!EntityRefExtensions.ExistsAndNotPendingDestruction(rec.Entity, f)) continue;
+                if (!EntityRefExtensions.ExistsAndNotPendingDestruction(rec.Entity, f))
+                    continue;
                 var fg = TryGetCompPtr<FarmableGroundComponent>(f, rec.Entity, ref _farmableGroundIdx, "FarmableGroundComponent");
                 if (fg == null || fg->TilesLength <= 0 || fg->TilesMemory.Offset == 0) continue;
 
@@ -274,13 +331,17 @@ namespace Farming
                 if (rawPtr == null) continue;
                 var tiles = (FarmableTile*)rawPtr;
                 int count = Math.Min(fg->TilesLength, rec.Offsets.Length);
-                var snap = new TileVisualSnapshot[count];
+                var prev = rec.LatestTiles;
+                TileVisualSnapshot[] snap = prev.Length == count ? null : new TileVisualSnapshot[count];
                 for (int i = 0; i < count; ++i)
                 {
                     var t = tiles[i];
-                    snap[i] = new TileVisualSnapshot(t.State, t.CropData.Id.Value, t.WaterLevel.RawValue > 0);
+                    bool wet = t.WaterLevel.RawValue > 0;
+                    if (snap == null && prev[i].State == t.State && prev[i].CropGuid == t.CropData.Id.Value && prev[i].IsWet == wet) continue;
+                    snap ??= (TileVisualSnapshot[])prev.Clone();
+                    snap[i] = new TileVisualSnapshot(t.State, t.CropData.Id.Value, wet);
                 }
-                rec.LatestTiles = snap;
+                if (snap != null) rec.LatestTiles = snap;
             }
         }
     }

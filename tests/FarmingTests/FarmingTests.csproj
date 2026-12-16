@@ -7,6 +7,7 @@
     <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
   </PropertyGroup>
   <ItemGroup>
+    <ProjectReference Include="../FarmingRuntimeTests/FarmingRuntimeTests.csproj" />
     <Compile Include="../../src/Farming/FarmingPolicy.cs" Link="FarmingPolicy.cs" />
   </ItemGroup>
 </Project>
