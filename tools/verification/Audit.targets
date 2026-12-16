@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="$([System.String]::Copy('$(MSBuildProjectName)').EndsWith('Audit'))">
+    <Compile Include="$(MSBuildThisFileDirectory)PrefetchedReader.cs" />
+  </ItemGroup>
+</Project>

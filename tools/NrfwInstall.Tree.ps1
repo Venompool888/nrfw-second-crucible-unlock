@@ -5,7 +5,23 @@ $NrfwTreeTicketPattern = 'T-\d{3,}(?!\d)'
 $script:NrfwEncodingWarned = $false
 $script:NrfwBranchLineCache = @{}
 
+# Scope repeated tree reads to a caller-owned, immutable repository snapshot.
+# Normal status and install calls do not opt in. Never cache a test result.
 function Invoke-NrfwGitLines([string]$Repo, [string[]]$Arguments, [switch]$Optional) {
+    if (Test-Path variable:NrfwTreeReadSnapshot) {
+        if ($NrfwTreeReadSnapshot.Root -ceq $Repo) {
+            $key = ($Arguments + [string]$Optional.IsPresent) -join [char]0
+            if (!$NrfwTreeReadSnapshot.Reads.ContainsKey($key)) {
+                $NrfwTreeReadSnapshot.Reads[$key] = Read-NrfwGitLines $Repo $Arguments -Optional:$Optional
+            }
+            $global:LASTEXITCODE = 0
+            return ,$NrfwTreeReadSnapshot.Reads[$key]
+        }
+    }
+    Read-NrfwGitLines $Repo $Arguments -Optional:$Optional
+}
+
+function Read-NrfwGitLines([string]$Repo, [string[]]$Arguments, [switch]$Optional) {
     $previous = $null
     try { $previous = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false) }
     catch {
@@ -30,6 +46,18 @@ function Invoke-NrfwGitLines([string]$Repo, [string[]]$Arguments, [switch]$Optio
 }
 
 function Test-NrfwGitAncestor([string]$Repo, [string]$Ancestor, [string]$Descendant) {
+    if ((Test-Path variable:NrfwTreeReadSnapshot) -and $NrfwTreeReadSnapshot.Root -ceq $Repo) {
+        $key = "ancestor:$Ancestor $Descendant"
+        if (!$NrfwTreeReadSnapshot.Reads.ContainsKey($key)) {
+            $NrfwTreeReadSnapshot.Reads[$key] = Test-NrfwGitAncestorDirect $Repo $Ancestor $Descendant
+        }
+        $global:LASTEXITCODE = 0
+        return $NrfwTreeReadSnapshot.Reads[$key]
+    }
+    Test-NrfwGitAncestorDirect $Repo $Ancestor $Descendant
+}
+
+function Test-NrfwGitAncestorDirect([string]$Repo, [string]$Ancestor, [string]$Descendant) {
     & git -C $Repo merge-base --is-ancestor $Ancestor $Descendant 2>$null
     $code = $LASTEXITCODE
     # Exit code 1 means "not an ancestor"; don't leave it behind for callers that check LASTEXITCODE.
@@ -280,15 +308,50 @@ function Get-NrfwDependencyChecks([string]$Repo, [string]$TrunkCommit, $Refs, [s
     @(Test-NrfwDependencies $Tickets $map $baseBoard $tipBoard $inBuild $inTrunk)
 }
 
+function Get-NrfwTicketGraph([string]$Repo, [string]$TrunkCommit, $Refs) {
+    # One walk for all ticket tips. A missing node is on trunk only if the
+    # complete walk succeeded. Large or nonstandard histories use direct Git.
+    $tips = @($Refs.Values | Where-Object name -CMatch '^[tx]/' | ForEach-Object commit | Sort-Object -Unique)
+    if (!$TrunkCommit -or !$tips.Count -or $tips.Count -gt 400) { return }
+    $rows = Invoke-NrfwGitLines $Repo (@('rev-list','--parents','--topo-order','--reverse','--max-count=5001') + $tips + "^$TrunkCommit") -Optional
+    if (!$rows -or $rows.Count -gt 5000) { return }
+    $parents = [ordered]@{}
+    foreach ($row in $rows) {
+        if ($row -notmatch '^[0-9a-f]{40}( [0-9a-f]{40})*$') { return }
+        $id, $rest = $row.Split(' ')
+        $parents[$id] = @($rest | Where-Object { $_ })
+    }
+    $parents
+}
+
 function Get-NrfwComboMembers([string]$Repo, [string]$ComboCommit, [string]$TrunkCommit, $Refs, [hashtable]$Cache = @{}) {
     # Open ticket branches the combo contains commits of, even if the branch moved on after the combo was built.
     # Branches the trunk board lists as merged or verified are not open, even when old rewritten history makes git disagree.
     $board = Get-NrfwBoardAt $Repo $TrunkCommit $Cache
+    $graph = Get-NrfwTicketGraph $Repo $TrunkCommit $Refs
+    if ($graph) {
+        $inCombo = Get-NrfwCommitSet $Repo @('rev-list',$ComboCommit,"^$TrunkCommit") "build:${TrunkCommit}:${ComboCommit}" $Cache
+        # Parents precede their children. No common commit outside trunk
+        # means no possible ticket contribution, even from a stacked branch.
+        $overlap = @{}
+        foreach ($node in $graph.Keys) {
+            $overlap[$node] = $inCombo.Contains($node) -or ($graph[$node] | Where-Object { $overlap[$_] })
+        }
+    }
     @(foreach ($r in $Refs.Values) {
         if ($r.name -cnotmatch '^[tx]/') { continue }
-        if ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $r.commit $TrunkCommit)) { continue }
         $id = @(Get-NrfwTicketIds @($r.name))[0]
         if ($id -and $board[$id].category -in 'merged', 'verified') { continue }
+        if ($graph) {
+            if (!$overlap[$r.commit]) { continue }
+            # A single non-merge commit above trunk is its branch's only
+            # possible own commit. Stacked branches still need the full rules.
+            $parents = $graph[$r.commit]
+            if ($parents.Count -eq 0 -or ($parents.Count -eq 1 -and !$graph.Contains($parents[0]))) {
+                if ($inCombo.Contains($r.commit)) { $r.name }
+                continue
+            }
+        } elseif ($TrunkCommit -and (Test-NrfwGitAncestor $Repo $r.commit $TrunkCommit)) { continue }
         if (Test-NrfwOwnCommitsIn $Repo $r $ComboCommit $TrunkCommit $Refs $Cache) { $r.name }
     }) | Sort-Object
 }

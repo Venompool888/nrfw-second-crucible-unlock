@@ -24,8 +24,8 @@ function Api($path,$payload) {
     Invoke-RestMethod "$origin/$path" -Headers $headers -NoProxy -ContentType application/json -Method Post -Body ($payload | ConvertTo-Json)
 }
 function AwaitJob {
-    for ($i=0; $i -lt 300; $i++) {
-        Start-Sleep -Milliseconds 200
+    for ($i=0; $i -lt 1200; $i++) {
+        Start-Sleep -Milliseconds 50
         $state = Api state
         if (!$state.job.running) { return $state }
     }
@@ -46,6 +46,8 @@ try {
     PutFile "$repo/.dotnet/placeholder" ''
     PutFile "$repo/verify-local.ps1" 'if (Test-Path "$env:LOCALAPPDATA/reject") { exit 1 }; exit 0'
     FixtureGit @('init','-q','-b','main')
+    # No background repository maintenance in this disposable fixture.
+    FixtureGit @('config','maintenance.auto','false')
     FixtureGit @('config','user.name','Fixture')
     FixtureGit @('config','user.email','fixture@users.noreply.github.com')
     FixtureGit @('config','commit.gpgsign','false')
