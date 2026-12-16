@@ -12,34 +12,35 @@
 
 | 文档与说明 | 内容 |
 | --- | --- |
-| [玩家动作知识库](actions/README.md) | 新招式的输入、连段、蓄力、位移、命中与反馈，附设计单和验收矩阵 |
+| [玩家动作知识库](actions/README.md) | 新招式的输入、连段、蓄力、位移、投射物与反馈，附设计单和验收矩阵 |
+| [跨线技术知识库（`main`）](https://github.com/Venompool888/nrfw-second-crucible-unlock/blob/main/docs/kb/README.md) | IL2CPP/钩子、Quantum/资产注入、联机与存档隔离、多 Boss 与演播室管线 |
 | [第四试炼外部配置说明](FOURTH-TRIAL-CONFIG.md) | `UserData/NRFWFourthTrial.json` 自定义开局 Boss 与 `FourthTrialBossApi` 扩展接口 |
 
 ## 全部模块清单（3 核心 + 模式检查 + 18 挖掘扩展）
-> 说明：本分支共包含 **22 个插件**（3 个核心插件、18 个独立挖掘叠加插件和隔离检查 `NRFWExcavationMode.dll` `0.1.4`）。自 **T-135** 起移除 `F2` 总控台（`NRFWExcavationHub.dll`）与各插件按 `F` 键呼出的独立面板，仅保留 `NRFWExcavationMode.dll` 左下角 uGUI 隔离状态角标与失败告警；自 **T-127** 起移除越肩相机插件（`NRFWThirdPerson.dll` / T-044）。离线验证包含纯托管测试、PE 元数据 Hook 审计和 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性及 IL2CPP 安全门禁）。
+> 说明：本分支共包含 **22 个插件**（3 个核心插件 `CrucibleUnlock.dll` `0.11.6` / `NRFWNecromancy.dll` `0.26.8` / `NRFWBowgunAudioSync.dll` `0.3.3`、隔离检查 `NRFWExcavationMode.dll` `0.1.4`，以及 18 个独立挖掘叠加插件）。自 **T-135** 起移除 `F2` 总控台（`NRFWExcavationHub.dll`）与各插件按 `F` 键呼出的独立面板，仅保留 `NRFWExcavationMode.dll` 左下角 uGUI 隔离状态角标与失败告警；自 **T-127** 起移除越肩相机插件（`NRFWThirdPerson.dll` / T-044）。离线验证包含纯托管测试、PE 元数据 Hook 审计和 **`ExcavationIcfAudit`**（MSVC `/OPT:ICF` RVA 唯一性及 IL2CPP 安全门禁）。
 
 | 工单 | 模块简介 | 插件 DLL | 版本号 | 入口 / 配置 | 对应单测 / PE 审计 |
 |---|---|---|---|---|---|
 | [T-045](tickets/T-045.md) | 世界系统补完（低语台多级升级 + 隐藏物品图鉴） | `NRFWWorldExtras.dll` | `0.1.0` | 配置文件 | `WorldExtrasTests` / `WorldExtrasHookAudit` |
 | [T-046](tickets/T-046.md) | 潜行刺客流派（隐身、幽灵术、贴墙潜行/听觉联防、全武器弹反处决） | `NRFWStealth.dll` | `0.1.3` | 符文商人与战斗触发 | `StealthTests` / `StealthHookAudit` |
-| [T-047](tickets/T-047.md) | 未放出装备、战盾符文与流血体系扩展 | `NRFWArsenal.dll` | `0.1.2` | 城镇商人商店 | `ArsenalTests` / `ArsenalHookAudit` |
+| [T-047](tickets/T-047.md) | 未放出装备、战盾符文与流血体系扩展（含 T-195 稀有度修复） | `NRFWArsenal.dll` | `0.1.5` | 城镇商人商店 | `ArsenalTests` / `ArsenalHookAudit` |
 | [T-049](tickets/T-049.md) | 三大未实装武器大类复原（双节棍 / 双手重弩 / 太刀） | `NRFWWeapons.dll` | `0.1.1` | 城镇商人商店 | `WeaponsTests` / `WeaponsHookAudit` |
-| [T-186](tickets/T-186.md) | 第四试炼守誓者议会、背誓人、奖励房 | `CrucibleUnlock.dll` | `0.11.2` | 第四尊雕像，`enable_fourth_keepers` 默认开启 | `FourthKeepersCombatTests` / `RuntimePolicyTests` / `ThirdTrialRuntimeTests` |
-| [T-050](tickets/T-050.md) | 试炼深度扩展（隐藏房 ArenaF1 + Weight=0 真实回声 + 第五试炼 BossHorde） | `CrucibleUnlock.dll`（扩展核心插件） | `0.11.0-t050.1` | 试炼祭坛 | `CrucibleExpansionTests` / `CrucibleExpansionHookAudit` |
-| [T-051](tickets/T-051.md) | 官方硬核生存模式（饥饿/口渴/体温，默认安全待机） | `NRFWSurvival.dll` | `0.1.0-t051.2` | 配置文件 | `SurvivalTests` / `SurvivalHookAudit` |
+| [T-186](tickets/T-186.md) / [T-185](tickets/T-185.md) | 试炼核心扩展（第二/三试炼复原 + 第四试炼外置配置与守誓者议会 + T-180/T-181 原体 + T-195 视图重入） | `CrucibleUnlock.dll` | `0.11.6` | 第四尊雕像、`UserData/NRFWFourthTrial.json` | `FourthKeepersCombatTests` / `RuntimePolicyTests` / `ThirdTrialRuntimeTests` |
+| [T-050](tickets/T-050.md) | 试炼深度扩展（隐藏房 ArenaF1 + Weight=0 真实回声 + 第五试炼 BossHorde） | `CrucibleUnlock.dll`（并入核心） | `0.11.6` | 试炼祭坛 | `CrucibleExpansionTests` / `CrucibleExpansionHookAudit` |
+| [T-051](tickets/T-051.md) | 官方硬核生存模式（饥饿/口渴/体温，默认安全待机） | `NRFWSurvival.dll` | `0.1.0-t051.2` | 配置文件（T-135 已移除饥饿条 HUD） | `SurvivalTests` / `SurvivalHookAudit` |
 | [T-052](tickets/T-052.md) | 家园种田系统复原（可耕种农田地块与作物生长） | `NRFWFarming.dll` | `0.1.0` | `F9`（摆放农田） | `FarmingTests` / `FarmingHookAudit` |
-| [T-053](tickets/T-053.md) | 官方 PvP 决斗、圣城绞刑架 FFA 与回合制竞技场复原 | `NRFWPvpArena.dll` | `0.1.0-t053.3` | 配置文件与场景触发 | `PvpArenaTests` / `PvpArenaHookAudit` |
-| [T-054](tickets/T-054.md) | 佣兵随行、VIP 护送、宠物领路与怪群互殴 | `NRFWAllies.dll` | `0.1.0` | 配置文件 | `AlliesTests` / `AlliesHookAudit` |
-| [T-055](tickets/T-055.md) | 大世界 Boss 无限重战与删减 Boss 招式/处决恢复 | `NRFWBossRematch.dll` | `0.1.0-t055.1` | 配置文件 | `BossRematchTests` / `BossRematchHookAudit` |
-| [T-056](tickets/T-056.md) | 官方录片拍照、隐藏景点漫游（含建造师室内与丘陵洞穴 C）、木桩与刷怪器 | `NRFWSandboxTools.dll` | `0.1.1` | `F11`（纯净拍照） | `SandboxToolsTests` / `SandboxToolsHookAudit` |
-| [T-057](tickets/T-057.md) | 城镇高阶商人 L4–L6、未用金色独特词条、8 高阶指环与 ORCA 避障 | `NRFWTownEconomy.dll` | `0.1.3` | 城镇商人商店 | `TownEconomyTests` / `TownEconomyHookAudit` |
-| [T-058](tickets/T-058.md) | 职业与特质系统自研后端复原（20 职业 / 60 特质） | `NRFWClasses.dll` | `0.1.0-t058.1` | 配置文件 | `ClassesTests` / `ClassesHookAudit` |
-| [T-059](tickets/T-059.md) | 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完 | `NRFWExotics.dll` | `0.1.2` | 城镇商人商店 | `ExoticsTests` / `ExoticsHookAudit` |
-| [T-060](tickets/T-060.md) | 世界导演（活动日历倍率、自定义难度、昼夜天气与模块化硬核开关） | `NRFWWorldEvents.dll` | `0.1.0-t060.1` | 配置文件 | `WorldEventsTests` / `WorldEventsHookAudit` |
-| [T-061](tickets/T-061.md) | 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem | `NRFWBountiesWillem.dll` | `0.1.0-t061.1` | 配置文件 | `BountiesWillemTests` / `BountiesWillemHookAudit` |
+| [T-053](tickets/T-053.md) | 官方 PvP 决斗、圣城绞刑架 FFA 与回合制竞技场复原 | `NRFWPvpArena.dll` | `0.1.0-t053.3` | 配置文件与护甲上架（T-135 已移除召唤竞技场大师/本地比赛面板） | `PvpArenaTests` / `PvpArenaHookAudit` |
+| [T-054](tickets/T-054.md) | 佣兵随行、VIP 护送、宠物领路与怪群互殴 | `NRFWAllies.dll` | `0.1.0` | 仅配置文件「敌人互殴」（T-135 已移除召唤/宠物面板入口） | `AlliesTests` / `AlliesHookAudit` |
+| [T-055](tickets/T-055.md) | 大世界 Boss 无限重战与删减 Boss 招式/处决恢复 | `NRFWBossRematch.dll` | `0.1.0-t055.1` | 配置文件自动重战（T-135 已移除手动重置面板） | `BossRematchTests` / `BossRematchHookAudit` |
+| [T-056](tickets/T-056.md) | 官方录片拍照、隐藏景点漫游（含建造师室内与丘陵洞穴 C）、木桩与刷怪器 | `NRFWSandboxTools.dll` | `0.1.1` | `F11` 纯净拍照（T-135 已移除传送/木桩/刷怪器/自由镜头/慢动作/画质预设面板） | `SandboxToolsTests` / `SandboxToolsHookAudit` |
+| [T-057](tickets/T-057.md) | 城镇高阶商人 L4–L6、未用金色独特词条、8 高阶指环与 ORCA 避障 | `NRFWTownEconomy.dll` | `0.1.4` | 城镇商人商店 | `TownEconomyTests` / `TownEconomyHookAudit` |
+| [T-058](tickets/T-058.md) | 职业与特质系统自研后端复原（20 职业 / 60 特质） | `NRFWClasses.dll` | `0.1.0-t058.1` | 仅手改 `UserData/NRFWClasses_profiles.json`（T-135 已移除选职面板） | `ClassesTests` / `ClassesHookAudit` |
+| [T-059](tickets/T-059.md) | 异域副手武器（烟斗/钩爪/头骨/鞭）、捕兽夹与原型法术补完（含 T-195 重入修复） | `NRFWExotics.dll` | `0.1.3` | 城镇商人商店 | `ExoticsTests` / `ExoticsHookAudit` |
+| [T-060](tickets/T-060.md) | 世界导演（活动日历倍率、自定义难度、昼夜天气与模块化硬核开关） | `NRFWWorldEvents.dll` | `0.1.0-t060.1` | 配置文件（T-135 已移除时间跳转/一键重置天气与区域面板） | `WorldEventsTests` / `WorldEventsHookAudit` |
+| [T-061](tickets/T-061.md) | 未投放悬赏精英狩猎、6 档家园舒适度面板与农民 Willem | `NRFWBountiesWillem.dll` | `0.1.0-t061.1` | 仅保留后台钩子与数据读取，当前无可见效果或交互入口（T-135 已移除面板） | `BountiesWillemTests` / `BountiesWillemHookAudit` |
 | [T-183](tickets/T-183.md) | 达拉克二阶段残肢双 Boss 战还原（残肢 AI / 毒洼 / 双血条 / 狂暴） | `NRFWDarakDualBoss.dll` | `0.1.1` | 配置文件 | `DarakDualBossTests` / `DarakDualBossHookAudit` |
 | [T-175](tickets/T-175.md) | 飞翼母虫（The Winged Mother）Boss 战复原（产卵、尖啸召援、寄生蝠与落石） | `NRFWWingedMother.dll` | `0.1.0` | `F7` / `Shift+F7`（焦点/安全区门控）与配置文件 | `WingedMotherTests` / `WingedMotherHookAudit` |
-| [T-190](tickets/T-190.md) | 捷德长棍基础框架与 254F 四连普攻（阶段性收口；其余动作与符文留待后续工单） | `NRFWJadeStaff.dll` | `0.1.0` | 菲尔莫尔/埃莉诺商店、默认首次入包与 `%LOCALAPPDATA%/NRFW/JadeStaffAssets/` | `JadeStaffTests` / `JadeStaffHookAudit` |
+| [T-190](tickets/T-190.md) / [T-202](tickets/T-202.md) | 捷德长棍与动作手感（三段默认普攻、`T-197` 回旋刃、`T-199` 蓄力交接、`T-202` 手感与 `DB4` 招架；`T-207` 跟进第三段命中） | `NRFWJadeStaff.dll` | `0.1.1` | 菲尔莫尔商店、默认首次入包与 `%LOCALAPPDATA%/NRFW/JadeStaffAssets/` | `JadeStaffTests` / `JadeStaffHookAudit` |
 
 ---
 
@@ -100,4 +101,4 @@ powershell -ExecutionPolicy Bypass -File .\verify-third-trial.ps1
 
 全量 ICF 审计需要离线 `MethodAddressToToken.db`：放入 `vendor/generated/`，或将 `NRFW_METHOD_DB` 指向独立离线副本。验证脚本不会从 Steam 安装目录查找它。
 
-无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 44 套纯托管测试（入口见 `.github/workflows/ci.yml`）。
+无 `vendor/` 环境（如 GitHub Actions）可直接运行全部 41 套纯托管测试（入口见 `.github/workflows/ci.yml`）。
