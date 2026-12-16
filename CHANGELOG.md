@@ -1,5 +1,9 @@
 # Version history
 
+## Player action handbook — 2026-12-16 (excavation line)
+
+- **T-198** ([PR #369](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/369), merge 85ebfbf) added the [player action handbook](docs/actions/README.md) for build 22928553. It includes a move design worksheet, examples and acceptance checks for input timing, contact and recovery. Plugin versions are unchanged.
+
 ## NRFW Jade Staff 0.1.0, NRFW Excavation Mode 0.1.4 — 2026-12-16 (excavation line)
 
 - **T-190** ([PR #354](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/354), merge `50bb4d0`, milestone narrowed & closed on `0.1.0`): Added standalone offline overlay plugin `NRFWJadeStaff.dll` (`0.1.0`) on the `excavation` line delivering the **foundational framework, external asset loader/packer, native two-handed halberd locomotion hold/return, and completed Studio 254F 4-stage normal combo milestone** (closed at this milestone per maintainer approval):
