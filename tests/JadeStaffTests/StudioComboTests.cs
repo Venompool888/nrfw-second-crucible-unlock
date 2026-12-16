@@ -372,7 +372,7 @@ internal static class StudioComboTests
         check(b1Ms is > 500 and < 600, $"Studio B1 responsive cadence (~554ms, actual={b1Ms:F1}ms)");
         check(b2Ms is > 600 and < 700, $"Studio B2 responsive cadence (~649ms, actual={b2Ms:F1}ms)");
         check(spinMs is > 610 and < 710, $"Studio Spin responsive cadence (~658ms, actual={spinMs:F1}ms)");
-        check(kicksMs is > 625 and < 725, $"Studio Kicks responsive cadence (~675ms, actual={kicksMs:F1}ms)");
+        check(kicksMs is > 625 and < 725, $"Studio Kicks responsive cadence (~699ms, actual={kicksMs:F1}ms)");
 
         // No sawtooth spikes (>= 2.0x) or hard dips (<= 1.0x) at 1.0x neutral speed; smooth InOutSine easing
         for (int i = 0; i < specs.Length; i++)
@@ -623,20 +623,26 @@ internal static class StudioComboTests
             return Vector3.Dot(diff, diff);
         }
 
+        const float heroRadius = 0.30f;
         const float enemyRadius = 0.35f;
         const float enemyHeight = 1.70f;
+        static float LerpTrackZ(float a, float b, float t) => a + (b - a) * t;
+        static Vector3 SamplePos(WeaponPose6DoF[] tr, int i0, int i1, float t) => new(
+            LerpTrackZ(tr[i0].LocalPosition.X, tr[i1].LocalPosition.X, t),
+            LerpTrackZ(tr[i0].LocalPosition.Y, tr[i1].LocalPosition.Y, t),
+            LerpTrackZ(tr[i0].LocalPosition.Z, tr[i1].LocalPosition.Z, t));
         foreach (double speedMult in new[] { 1.0, 1.10 })
         {
             var sched = JadeStudioCombo.ApplyCadence(spec,
                 JadeStaffPolicy.ResolveTimeScaleRegions(spec, JadeStaffPolicy.GetMoveFeelSpec(spec.ActionGuid), speedMult),
                 b2IsOpener: true);
-            foreach (float enemyDist in new[] { 0.75f, 1.05f, 1.25f })
+            foreach (float enemyDist in new[] { 0.95f, 1.25f, 1.55f })
             {
                 foreach (float latX in new[] { -0.20f, 0.0f, 0.20f })
                 {
                     var e0 = new Vector3(latX, 0.0f, enemyDist);
                     var e1 = new Vector3(latX, enemyHeight, enemyDist);
-                    float maxRootZ = Math.Max(0f, enemyDist - ((float)mv.OptimalDistanceToTarget + enemyRadius));
+                    float maxRootZ = Math.Max(0f, enemyDist - ((float)mv.OptimalDistanceToTarget + heroRadius + enemyRadius));
 
                     var hitMinClearance = new[] { float.PositiveInfinity, float.PositiveInfinity, float.PositiveInfinity };
                     double timeSec = 0.0;
@@ -645,12 +651,12 @@ internal static class StudioComboTests
                         double frame = timeSec * 60.0;
                         if (frame >= spec.NextAttackStartFrame) break;
                         int fi = Math.Clamp((int)Math.Floor(frame), 0, rm.Length - 2);
+                        int fNext = Math.Min(fi + 1, kicksClip.FrameCount - 1);
                         float frac = (float)(frame - fi);
-                        float rawRootZ = MathF.Min(maxRootZ, (rm[fi].Z + (rm[fi + 1].Z - rm[fi].Z) * frac) * (float)mv.RootMotionScale);
-                        float rawRootY = (rm[fi].Y + (rm[fi + 1].Y - rm[fi].Y) * frac) * (float)mv.RootMotionScale;
+                        float rawRootZ = MathF.Min(maxRootZ, LerpTrackZ(rm[fi].Z, rm[fi + 1].Z, frac) * (float)mv.RootMotionScale);
+                        float rawRootY = LerpTrackZ(rm[fi].Y, rm[fi + 1].Y, frac);
                         var rootPos = new Vector3(0f, rawRootY, rawRootZ);
 
-                        int idx = Math.Clamp((int)Math.Round(frame), 0, kicksClip.FrameCount - 1);
                         for (int h = 0; h < spec.HitWindows.Length; h++)
                         {
                             var hw = spec.HitWindows[h];
@@ -659,17 +665,21 @@ internal static class StudioComboTests
                             float combinedRadius;
                             if (hw.Part == JadeHitPart.Staff)
                             {
-                                var wp = kicksClip.WeaponTrack[idx];
-                                var c = rootPos + new Vector3(wp.LocalPosition.X, wp.LocalPosition.Y, wp.LocalPosition.Z);
-                                var q = new Quaternion(wp.LocalRotation.X, wp.LocalRotation.Y, wp.LocalRotation.Z, wp.LocalRotation.W);
-                                var axis = Vector3.Transform(Vector3.UnitZ, Quaternion.Normalize(q)) * (float)JadeStaffPolicy.StaffColliderExtentY;
+                                var c = rootPos + SamplePos(kicksClip.WeaponTrack, fi, fNext, frac);
+                                var r0 = kicksClip.WeaponTrack[fi].LocalRotation;
+                                var r1 = kicksClip.WeaponTrack[fNext].LocalRotation;
+                                var q = Quaternion.Slerp(
+                                    Quaternion.Normalize(new Quaternion(r0.X, r0.Y, r0.Z, r0.W)),
+                                    Quaternion.Normalize(new Quaternion(r1.X, r1.Y, r1.Z, r1.W)),
+                                    frac);
+                                var axis = Vector3.Transform(Vector3.UnitZ, q) * (float)JadeStaffPolicy.StaffColliderExtentY;
                                 dist = MathF.Sqrt(DistSqSegSeg(c - axis, c + axis, e0, e1));
                                 combinedRadius = (float)JadeStaffPolicy.StaffColliderExtentX + enemyRadius;
                             }
                             else
                             {
-                                var fp = hw.Part == JadeHitPart.RightFoot ? st.RightFoot[idx] : st.LeftFoot[idx];
-                                var footPos = rootPos + new Vector3(fp.LocalPosition.X, fp.LocalPosition.Y, fp.LocalPosition.Z);
+                                var tr = hw.Part == JadeHitPart.RightFoot ? st.RightFoot : st.LeftFoot;
+                                var footPos = rootPos + SamplePos(tr, fi, fNext, frac);
                                 dist = MathF.Sqrt(DistSqSegSeg(footPos, footPos, e0, e1));
                                 combinedRadius = (float)JadeStaffPolicy.FootColliderRadius + enemyRadius;
                             }
