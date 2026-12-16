@@ -106,7 +106,7 @@ namespace NRFWJadeStaff
             {
                 new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB1Guid, JadeStaffPolicy.ClipJadeB1, "翡翠长棍 · 后1", "Jade Staff: B1", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2Guid, "jade_b2", "翡翠长棍 · 后2", "Jade Staff: B2", false, "", false),
-                new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2124Guid, "jade_b2124", "翡翠长棍 · 旋棍三连", "Jade Staff: B2124 Spin", false, "", false),
+                new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2124Guid, "jade_b2124", "翡翠长棍 · 旋棍横扫", "Jade Staff: B2124 Spin", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionJadeB2124KicksGuid, JadeStaffPolicy.ClipJadeB2124Kicks, "翡翠长棍 · 撑棍飞踢", "Jade Staff: Vault Kicks", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRunShadowKickGuid, "jade_run_shadow_kick", "暗影飞踢", "Shadow Kick", false, "", false),
                 new ActionViewDescriptor(JadeStaffPolicy.ActionRunFlowerGuid, JadeStaffPolicy.ClipRunFlower, "突刺续招", "Running Flurry", false, "", false),

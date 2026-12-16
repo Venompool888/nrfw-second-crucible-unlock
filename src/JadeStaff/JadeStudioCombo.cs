@@ -8,8 +8,8 @@ using System.Text.Json;
 namespace NRFWJadeStaff
 {
     // Import one complete, already retimed, 60 Hz Studio take and split it into 4 controllable
-    // taps: B1 (1 hit) -> B2 (3 hits) -> B2124_Spin (3 spins + grounded tail) -> B2124_Kicks
-    // (pole-vault right + left foot knockdown finisher). Never publish a partial take.
+    // taps: B1 (1 hit) -> B2 (3 hits) -> B2124_Spin (1st sweep + overhead spin, 2 hits + grounded tail)
+    // -> B2124_Kicks (2nd sweep + pole-vault right + left foot knockdown finisher, 3 hits). Never publish a partial take.
     internal static class JadeStudioCombo
     {
         private const int Last = 254;
@@ -40,18 +40,19 @@ namespace NRFWJadeStaff
         };
         private const double FlurryTailRate = 1.35;
 
-        // Stage 3 (3 staff spins, F101..191) accelerates cleanly into spin 1 and plants smoothly for Kicks.
+        // Stage 3 (1st sweep + overhead spin, F101..167) paces cleanly into the F167 upright valley.
         private static readonly CadenceSpan[] Spin =
         {
             new(130, 1.75),
             new(157, 1.60),
-            new(191, 1.70),
+            new(167, 1.65),
         };
         private const double SpinTailRate = 1.40;
 
-        // Stage 4 (pole-vault rightFoot + leftFoot knockdown finisher, F191..224 + 30F recovery tail).
+        // Stage 4 (2nd low sweep + pole-vault rightFoot + leftFoot knockdown finisher, F167..224 + 30F tail).
         private static readonly CadenceSpan[] Kicks =
         {
+            new(191, 1.70),
             new(197, 1.25),
             new(211, 1.30),
             new(224, 1.20),
@@ -148,11 +149,11 @@ namespace NRFWJadeStaff
                 localFrame = (int)Math.Floor((timeRaw + 0.5) * JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
                 if (action == JadeStaffPolicy.ActionJadeB2124Guid && third >= 0)
                 {
-                    lastPose = 101 + Math.Min(localFrame, 90);
+                    lastPose = 101 + Math.Min(localFrame, 66);
                 }
                 else if (action == JadeStaffPolicy.ActionJadeB2124KicksGuid && fourth >= 0)
                 {
-                    lastPose = 191 + localFrame;
+                    lastPose = 167 + localFrame;
                     if (lastPose >= 224 && recovery < 0) recovery = nowMs - startMs;
                 }
                 return result;
@@ -231,12 +232,12 @@ namespace NRFWJadeStaff
                 }
                 else if (a == 2)
                 {
-                    // Stage 3 branches at the plant. Only an unqueued tap sees the 28F recovery.
+                    // Stage 3 branches at F167 upright valley. Only an unqueued tap sees the 28F recovery.
                     count = length + SpinRecoveryTailFrames + 1;
                 }
                 else
                 {
-                    // Stage 4 (Kicks) runs F191..254 directly; F224..254 is its built-in 30F recovery tail.
+                    // Stage 4 (Kicks) runs F167..254 directly; F224..254 is its built-in 30F recovery tail.
                     count = length + 1;
                 }
 
@@ -431,25 +432,25 @@ namespace NRFWJadeStaff
                     Require(hits[i].First <= hits[i].Last && (i == 0 || hits[i-1].Last < hits[i].First), "Studio hit order");
                 }
 
-                // F94 is a pose boundary inside a live strike; F190 is the last inclusive frame of Spin 3.
-                // Cut strictly after hits[3].Last (F101) and hits[6].Last (F191) so no swing spans two actions.
+                // F94 is a pose boundary inside a live strike; F166 is the last inclusive frame of Spin hit #2.
+                // Cut strictly after hits[3].Last (F101) and hits[5].Last (F167) so no swing spans two actions.
                 Cuts = new[]
                 {
                     0,
                     (int)Math.Round(Project(29)),
                     Math.Max((int)Math.Round(Project(71)), hits[3].Last + 1),
-                    hits[6].Last + 1,
+                    hits[5].Last + 1,
                     Last,
                 };
                 // A different Studio export may still be 254F. Never impose these cadence curves
                 // on a differently authored layout, even for just one action.
-                UseComboCadence = Cuts[1] == 47 && Cuts[2] == 101 && Cuts[3] == 191 && hits.SequenceEqual(new[]
+                UseComboCadence = Cuts[1] == 47 && Cuts[2] == 101 && Cuts[3] == 167 && hits.SequenceEqual(new[]
                 {
                     (22, 35), (63, 69), (71, 80), (83, 100), (130, 146), (157, 166), (176, 190), (197, 206), (211, 223)
                 });
                 Require(hits[0].First > JadeStaffPolicy.ChargeHoldBranchFrame && hits[0].Last < Cuts[1] &&
                     hits[1].First - Cuts[1] > JadeStaffPolicy.ChargeHoldBranchFrame && hits[4].First > Cuts[2] &&
-                    hits[6].Last < Cuts[3] && hits[7].First > Cuts[3] &&
+                    hits[5].Last < Cuts[3] && hits[6].First > Cuts[3] &&
                     hits[^1].Last + 14 < Last, "Studio handoff");
             }
 
@@ -474,8 +475,8 @@ namespace NRFWJadeStaff
                         .Select(s => Math.Clamp(Local(s), 0, length))
                         .ToArray();
 
-                int hitCount = a == 0 ? 1 : a == 1 ? 3 : a == 2 ? 3 : 2;
-                int hitOffset = a == 0 ? 0 : a == 1 ? 1 : a == 2 ? 4 : 7;
+                int hitCount = a == 0 ? 1 : a == 1 ? 3 : a == 2 ? 2 : 3;
+                int hitOffset = a == 0 ? 0 : a == 1 ? 1 : a == 2 ? 4 : 6;
                 var windows = new JadeHitWindowSpec[hitCount];
                 for (int i = 0; i < hitCount; i++)
                 {
@@ -497,10 +498,10 @@ namespace NRFWJadeStaff
                 {
                     0 => windows[0].EndFrame + 1,
                     1 => windows[1].EndFrame + 1,
-                    2 => windows[1].EndFrame + 1,
+                    2 => windows[0].EndFrame + 1,
                     _ => windows[^1].EndFrame + 1,
                 };
-                int staminaCost = a == 2 ? 14 : basis.StaminaCost;
+                int staminaCost = a == 2 ? 8 : a == 3 ? 10 : basis.StaminaCost;
 
                 // Continuous steering windows across all active swings and both kicks (zero dead gaps).
                 JadeSteeringWindowSpec[] steering = a switch
@@ -520,13 +521,14 @@ namespace NRFWJadeStaff
                     2 => new[]
                     {
                         new JadeSteeringWindowSpec(0, Math.Max(1, first - 1), 1.25),
-                        new JadeSteeringWindowSpec(first, windows[1].EndFrame, 0.95),
-                        new JadeSteeringWindowSpec(windows[1].EndFrame + 1, next, 0.90),
+                        new JadeSteeringWindowSpec(first, windows[0].EndFrame, 0.95),
+                        new JadeSteeringWindowSpec(windows[0].EndFrame + 1, next, 0.90),
                     },
                     _ => new[]
                     {
-                        new JadeSteeringWindowSpec(0, Math.Min(next - 1, windows[0].EndFrame + 1), 1.10),
-                        new JadeSteeringWindowSpec(Math.Min(next, windows[0].EndFrame + 2), next, 0.85),
+                        new JadeSteeringWindowSpec(0, Math.Max(1, first - 1), 1.25),
+                        new JadeSteeringWindowSpec(first, Math.Min(next - 1, windows[1].EndFrame + 1), 1.05),
+                        new JadeSteeringWindowSpec(Math.Min(next, windows[1].EndFrame + 2), next, 0.85),
                     },
                 };
 

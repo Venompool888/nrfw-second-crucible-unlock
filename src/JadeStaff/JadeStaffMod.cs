@@ -351,6 +351,14 @@ namespace NRFWJadeStaff
                 Marshal.OffsetOf<PlayerControllerComponent>(nameof(PlayerControllerComponent.LockedTargetInternal)).ToInt32() != JadeStaffPolicy.PlayerControllerLockedTargetOffset ||
                 Marshal.OffsetOf<PlayerControllerComponent>(nameof(PlayerControllerComponent.SoftLockTargetInternal)).ToInt32() != JadeStaffPolicy.PlayerControllerSoftLockTargetOffset ||
                 Marshal.OffsetOf<PlayerControllerComponent>(nameof(PlayerControllerComponent.CurrentActionInfo)).ToInt32() != JadeStaffPolicy.PlayerControllerCurrentActionInfoOffset ||
+                Marshal.OffsetOf<PlayerControllerComponent>(nameof(PlayerControllerComponent.QueuedPluginIndex)).ToInt32() != JadeStaffPolicy.PlayerControllerQueuedPluginIndexOffset ||
+                Marshal.OffsetOf<PlayerControllerComponent>(nameof(PlayerControllerComponent.PluginInstanceData)).ToInt32() != JadeStaffPolicy.PlayerControllerPluginInstanceDataOffset ||
+                Marshal.OffsetOf<PlayerControllerPluginInstanceData>(nameof(PlayerControllerPluginInstanceData.Mainhand)).ToInt32() != JadeStaffPolicy.PluginInstanceDataMainhandOffset ||
+                Marshal.OffsetOf<MainhandPlayerControllerPluginInstanceData>(nameof(MainhandPlayerControllerPluginInstanceData.HeroAttackType)).ToInt32() != JadeStaffPolicy.MainhandHeroAttackTypeOffset ||
+                Marshal.OffsetOf<MainhandPlayerControllerPluginInstanceData>(nameof(MainhandPlayerControllerPluginInstanceData.AttackType)).ToInt32() != JadeStaffPolicy.MainhandAttackTypeOffset ||
+                Marshal.OffsetOf<MainhandPlayerControllerPluginInstanceData>(nameof(MainhandPlayerControllerPluginInstanceData.ShouldUpdateCombo)).ToInt32() != JadeStaffPolicy.MainhandShouldUpdateComboOffset ||
+                Marshal.OffsetOf<MainhandPlayerControllerPluginInstanceData>(nameof(MainhandPlayerControllerPluginInstanceData.WasAttackReleased)).ToInt32() != JadeStaffPolicy.MainhandWasAttackReleasedOffset ||
+                Marshal.OffsetOf<ComboComponent>(nameof(ComboComponent.CurrentLength)).ToInt32() != JadeStaffPolicy.ComboComponentCurrentLengthOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.DamageFlags)).ToInt32() != JadeStaffPolicy.ProjectileDamageFlagsOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.DamageId)).ToInt32() != JadeStaffPolicy.ProjectileDamageIdOffset ||
                 Marshal.OffsetOf<ProjectileComponent>(nameof(ProjectileComponent.State)).ToInt32() != JadeStaffPolicy.ProjectileStateOffset ||

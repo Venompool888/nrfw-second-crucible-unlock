@@ -92,7 +92,7 @@ namespace NRFWJadeStaff
                 float t = step / (float)(last - plant);
                 float ease = t * t * (3 - 2 * t);
                 // Continue the incoming swing briefly, then damp it. Never borrow a
-                // frame from the airborne portion or change the F191 handoff.
+                // frame from the airborne portion or change the F167 handoff.
                 float carry = step * MathF.Pow(.5f, step);
                 hips[i] = Vec3.Lerp(Vec3.Lerp(hips[plant], hips[plant - 1], -carry), hips[last], ease);
                 Quat Turn(Quat from, Quat previous, Quat target) =>

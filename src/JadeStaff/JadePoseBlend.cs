@@ -40,17 +40,17 @@ namespace NRFWJadeStaff
                 first = Math.Min(first, hit.StartFrame);
                 end = Math.Max(end, hit.EndFrame + 1);
             }
-            // Stage 4 Kicks has zero staff hits, yet owns the planted pole-vault handoff at F0..7
-            // and the mid-air fold at F7..14 -> 0.115x (feeding B1's fromFolded loop at F33).
+            // Stage 4 Kicks owns Sweep #2 (F9..23, End=24), the planted pole-vault handoff at F24..31 (abs 191..198),
+            // and the mid-air fold at F31..38 -> 0.115x (feeding B1's fromFolded loop at Handoff=F57).
             if (spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid)
-                return new(spec.ActionGuid, 0, 0, spec.NextAttackStartFrame, spec.TotalFrames, HasFootHits: true);
+                return new(spec.ActionGuid, first == int.MaxValue ? 0 : first, end, spec.NextAttackStartFrame, spec.TotalFrames, HasFootHits: true);
             return end == 0 ? default : new(spec.ActionGuid, first, end, spec.NextAttackStartFrame, spec.TotalFrames, hasFootHits);
         }
 
         // A live edit may lengthen a contact. Never shorten the full-reach interval.
         internal JadeStaffReach Include(float start, float stop) =>
             Action == JadeStaffPolicy.ActionJadeB2124KicksGuid
-                ? this
+                ? this with { End = MathF.Max(End, stop) }
                 : this with { First = MathF.Min(First, start), End = MathF.Max(End, stop) };
 
         private static float Ease(float frame, float from, float to)
@@ -64,13 +64,14 @@ namespace NRFWJadeStaff
             if (Action == 0 || !pose.Visible) return pose;
             if (Action == JadeStaffPolicy.ActionJadeB2124KicksGuid)
             {
-                // Keep the pole planted at full 1.0x length across F0..7 (exact match with Stage 3 F90),
-                // fold as the first leg swings clear (F7..14 -> 0.115x), stay folded through B1 loop (F33),
-                // then finish unfolding across F38..52, before the final handoff to native locomotion.
-                if (frame <= 7f) return pose;
+                // Keep shaft full 1.0x across Sweep #2 (F9..23, End=24) and pole plant (End..End+7 = F24..31, abs 191..198),
+                // fold across +7..+14 -> 0.115x (abs 205), stay folded through B1 loop (Handoff=57, abs 224),
+                // then finish unfolding by Total-11 (F76, abs 243).
+                float foldStart = End + 7f;
+                if (frame <= foldStart) return pose;
                 float unfoldStart = Handoff + 5;
                 float unfoldEnd = MathF.Max(unfoldStart + 1f, Total - 11);
-                float kickCollapse = 0.885f * Ease(frame, 7f, 14f) * (1f - Ease(frame, unfoldStart, unfoldEnd));
+                float kickCollapse = 0.885f * Ease(frame, foldStart, foldStart + 7f) * (1f - Ease(frame, unfoldStart, unfoldEnd));
                 return ApplyCollapse(pose, kickCollapse, -0.04f);
             }
             // Guard interpolation on either side. Rapid consecutive hits stay fully extended.

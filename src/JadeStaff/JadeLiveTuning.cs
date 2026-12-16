@@ -653,8 +653,8 @@ namespace NRFWJadeStaff
         private static JadeLiveTuningConfig BuildBaselinePreset()
         {
             var b2124Base = JadeStaffPolicy.DefaultB2124Spec;
-            // Stage 3 Spin owns the 3 staff spins (0..2); Stage 4 Kicks owns RightFoot + LeftFoot (0..1).
-            // In non-Studio 4-hit fallback, subDamageId=3 has no entry here so ApplyActionHits preserves its built-in finisher.
+            // Stage 3 Spin owns the 1st sweep + overhead spin (0..1); Stage 4 Kicks owns 2nd sweep + RightFoot + LeftFoot (0..2).
+            // In non-Studio fallback, subDamageId=2..3 have no entry here so ApplyActionHits preserves built-in hits.
             var b2124Hits = new[]
             {
                 new JadeLiveHitConfig
@@ -681,16 +681,44 @@ namespace NRFWJadeStaff
                     VisualType = MapIntToVisualType(b2124Base.HitWindows[1].DamageVisualType),
                     UseThrustTipCollider = false,
                 },
+            };
+
+            var kicksHits = new[]
+            {
+                new JadeLiveHitConfig
+                {
+                    SubDamageId = 0,
+                    KickbackMulti = 0.42,
+                    BasePoiseOffset = 20.0,
+                    BaseStaggerOffset = 12.5,
+                    DamageCompoundingMod = -0.32,
+                    KnockDown = false,
+                    AttackDirection = DirLeft,
+                    VisualType = VisCrushLight,
+                    UseThrustTipCollider = false,
+                },
+                new JadeLiveHitConfig
+                {
+                    SubDamageId = 1,
+                    KickbackMulti = 0.40,
+                    BasePoiseOffset = 20.0,
+                    BaseStaggerOffset = 12.5,
+                    DamageCompoundingMod = -0.55,
+                    KnockDown = false,
+                    AttackDirection = DirThrust,
+                    VisualType = VisCrushLight,
+                    UseThrustTipCollider = false,
+                },
                 new JadeLiveHitConfig
                 {
                     SubDamageId = 2,
-                    KickbackMulti = b2124Base.HitWindows[2].KickbackMulti,
-                    BasePoiseOffset = b2124Base.HitWindows[2].BasePoiseOffset,
-                    BaseStaggerOffset = b2124Base.HitWindows[2].BasePoiseOffset * 0.5,
-                    DamageCompoundingMod = b2124Base.HitWindows[2].DamageCompoundingMod,
-                    KnockDown = b2124Base.HitWindows[2].KnockDown,
-                    AttackDirection = DirThrust,
-                    VisualType = MapIntToVisualType(b2124Base.HitWindows[2].DamageVisualType),
+                    KickbackMulti = 1.45,
+                    BasePoiseOffset = 38.0,
+                    BaseStaggerOffset = 26.0,
+                    DamageCompoundingMod = -0.30,
+                    KnockDown = true,
+                    AttackDirection = DirOverhead,
+                    VisualType = VisCrushHeavy,
                     UseThrustTipCollider = false,
                 },
             };
@@ -709,7 +737,16 @@ namespace NRFWJadeStaff
                     Movement = JadeLiveMovementConfig.Default,
                     Hits = b2124Hits,
                 },
-                [KeyJadeB2124Kicks] = ActionFromPolicySpec(JadeStaffPolicy.DefaultB2124KicksSpec),
+                [KeyJadeB2124Kicks] = new JadeLiveActionConfig
+                {
+                    SpeedScale = 1.0,
+                    RmForwardScale = 1.0,
+                    ClampBackwardRm = true,
+                    ExtraForwardMeters = JadeStaffPolicy.DefaultExtraForwardMeters(JadeStaffPolicy.ActionJadeB2124KicksGuid),
+                    ThrustAudio = false,
+                    Movement = JadeLiveMovementConfig.Default,
+                    Hits = kicksHits,
+                },
                 [KeyChargeD2] = ActionFromPolicySpec(JadeStaffPolicy.DefaultChargeD2Spec),
                 [KeyRunShadowKick] = ActionFromPolicySpec(JadeStaffPolicy.DefaultRunShadowKickSpec),
                 [KeyRollTrip] = ActionFromPolicySpec(JadeStaffPolicy.DefaultRollTripSpec),
@@ -893,7 +930,7 @@ namespace NRFWJadeStaff
                 SpeedScale = 1.10,
                 RmForwardScale = 1.20,
                 ClampBackwardRm = true,
-                ExtraForwardMeters = 0.30,
+                ExtraForwardMeters = 0.45,
             };
 
             actions[KeyJadeB2124Kicks] = actions[KeyJadeB2124Kicks] with

@@ -140,6 +140,8 @@ internal static class SpinRecoveryTests
 
     internal static void CheckClock(JadeMotionClip spin, Action<bool, string> check)
     {
+        int plant = spin.StudioTiming!.NextAttackStartFrame;
+        int total = spin.StudioTiming.TotalFrames;
         // The recorded 1.10 multiplier advances the recovery by 1.54 keys per tick.
         // A one-key interpolation cap skips 0.54 keys on every tick boundary.
         foreach (int hz in new[] { 30, 60, 80, 120, 165 })
@@ -150,7 +152,7 @@ internal static class SpinRecoveryTests
             {
                 float t = 60f * i / hz;
                 int tick = (int)t;
-                float pose = 60 * blend.SampleTime(tick, (91 + 1.54f * tick) / 60, t - tick, spin);
+                float pose = 60 * blend.SampleTime(tick, (plant + 1 + 1.54f * tick) / 60, t - tick, spin);
                 if (i > 0) worst = MathF.Max(worst, pose - last);
                 last = pose;
             }
@@ -159,20 +161,20 @@ internal static class SpinRecoveryTests
         float time = spin.DurationSeconds;
         var release = new JadePoseBlend();
         release.BeginRelease(spin.WeaponTrack[^1], 1, JadePoseBlend.GripRelease);
-        check(release.CanResumeSpin(spin, false, 112f / 60, 115f / 60) &&
-            !release.CanResumeSpin(spin, true, 112f / 60, 115f / 60) &&
-            !release.CanResumeSpin(spin, false, 112f / 60, 0),
-            "A one-tick empty layer near F115 resumes only the original Spin execution");
+        check(release.CanResumeSpin(spin, false, (total - 6f) / 60, (total - 3f) / 60) &&
+            !release.CanResumeSpin(spin, true, (total - 6f) / 60, (total - 3f) / 60) &&
+            !release.CanResumeSpin(spin, false, (total - 6f) / 60, 0),
+            "A one-tick empty layer near the Spin tail resumes only the original Spin execution");
         check(release.AdvanceRelease(.35f, spin, ref time) > .9f, "Spin stop cannot spend the entire handoff on a render hitch");
-        time = 86 / 60f;
-        release.BeginRelease(spin.WeaponTrack[86], 1, JadePoseBlend.IdleRelease);
+        time = (plant - 4f) / 60f;
+        release.BeginRelease(spin.WeaponTrack[plant - 4], 1, JadePoseBlend.IdleRelease);
         float early = release.AdvanceRelease(.4f, spin, ref time);
         check(early > .8f && early < 1 && release.AdvanceRelease(1 / 60f, spin, ref time) < early,
             "Spin stop does not snap or revive when an early release straddles the plant");
         var stalled = new JadePoseBlend();
-        stalled.SampleTime(1, 89 / 60f, 1, spin);
-        float resumed = stalled.SampleTime(17, 114 / 60f, 1, spin);
-        check(resumed > 90 / 60f && resumed <= 94 / 60f,
+        stalled.SampleTime(1, (plant - 1f) / 60f, 1, spin);
+        float resumed = stalled.SampleTime(17, (total - 4f) / 60f, 1, spin);
+        check(resumed > plant / 60f && resumed <= plant / 60f + 4f / 60f + 1e-5f,
             "Spin stop does not skip the recovery when predicted time advances across a stall");
     }
 

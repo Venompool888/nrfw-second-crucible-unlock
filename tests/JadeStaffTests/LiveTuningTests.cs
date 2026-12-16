@@ -52,8 +52,8 @@ internal static class LiveTuningTests
                 double expectedDefaultOffsetY = name == "baseline" ? 0.0 : -1.42;
                 check(cfg.Collider != null && Near(cfg.Collider.DefaultOffsetY, expectedDefaultOffsetY),
                     $"{name} defaultOffsetY == {expectedDefaultOffsetY}");
-                check(cfg.Actions!["jade_b2124"].Hits?.Length == 3, $"{name} jade_b2124 has 3 Studio-254F Spin hits");
-                check(cfg.Actions!["jade_b2124_kicks"].Hits?.Length == 2, $"{name} jade_b2124_kicks has 2 Studio-254F foot hits");
+                check(cfg.Actions!["jade_b2124"].Hits?.Length == 2, $"{name} jade_b2124 has 2 Studio-254F Spin hits");
+                check(cfg.Actions!["jade_b2124_kicks"].Hits?.Length == 3, $"{name} jade_b2124_kicks has 3 Studio-254F sweep+foot hits");
                 check(cfg.Actions!["jade_b1"].ClampBackwardRm && cfg.Actions!["jade_b2"].ClampBackwardRm &&
                       cfg.Actions!["jade_b2124"].ClampBackwardRm && cfg.Actions!["jade_b2124_kicks"].ClampBackwardRm,
                     $"{name} enables ClampBackwardRm on all 4 normal combo stages by default");
@@ -518,6 +518,14 @@ internal static class LiveTuningTests
             check(JadeLiveTuning.CanApplyStudioReloadClips(fourStageActions.Contains, studioClips, out string? okErr) &&
                   okErr == null,
                 "Studio reload allows 4-stage hot-reload when all four normal combo actions are registered");
+
+            // Baseline kicksHits match ResolveHitImpactTuning directions (Left/Thrust/Overhead) and stagger (12.5/12.5/26.0)
+            var kh = baseline.Actions!["jade_b2124_kicks"].Hits!;
+            check(kh.Length == 3 &&
+                  kh[0].AttackDirection == "Left" && Near(kh[0].BaseStaggerOffset, 12.5) && !kh[0].KnockDown &&
+                  kh[1].AttackDirection == "Thrust" && Near(kh[1].BaseStaggerOffset, 12.5) && !kh[1].KnockDown &&
+                  kh[2].AttackDirection == "Overhead" && Near(kh[2].BaseStaggerOffset, 26.0) && kh[2].KnockDown,
+                "baseline jade_b2124_kicks matches ResolveHitImpactTuning directions and stagger");
         }
     }
 }
