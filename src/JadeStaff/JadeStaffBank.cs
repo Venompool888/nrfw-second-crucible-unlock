@@ -1,5 +1,6 @@
 #nullable enable
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Buffers.Binary;
 
@@ -76,6 +77,16 @@ namespace NRFWJadeStaff
         internal short[] Motion(JadeTone tone, int variant) => Select(_motion[(int)tone], variant);
         internal short[] Hit(JadeImpact sound, int variant) =>
             !HasHits || sound == JadeImpact.None ? Array.Empty<short>() : Select(_hits[(int)sound], variant);
+
+        internal IEnumerable<(short[] Pcm, JadeImpact Impact)> Voices()
+        {
+            foreach (var takes in _motion)
+                foreach (var pcm in takes)
+                    if (pcm.Length != 0) yield return (pcm, JadeImpact.None);
+            for (int i = 1; i < _hits.Length; i++)
+                foreach (var pcm in _hits[i])
+                    yield return (pcm, (JadeImpact)i);
+        }
 
         private static short[] Select(short[][] set, int variant) =>
             set.Length == 0 ? Array.Empty<short>() : set[(uint)variant % (uint)set.Length];
