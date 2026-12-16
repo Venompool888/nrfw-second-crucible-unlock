@@ -11,13 +11,15 @@ internal static class EmeraldTests
         var p = new Vec3[] {
             new(0,0,0), new(.02f,0,.44f), new(.02f,0,-.44f),
             new(-.021f,.001f,.445f), new(-.04f,.002f,1.44f), new(-.04f,-.002f,1.44f),
-            new(-.021f,.001f,-.445f), new(-.04f,.002f,-1.44f), new(-.04f,-.002f,-1.44f)
+            new(-.021f,.001f,-.445f), new(-.04f,.002f,-1.44f), new(-.04f,-.002f,-1.44f),
+            new(.022f,.002f,-.134f), new(.022f,-.002f,-.134f), new(.022f,-.002f,.134f), new(.022f,.002f,.134f)
         };
-        JadeMeshData Fixture(string slot, bool both) => new()
+        JadeMeshData Fixture(string slot, bool both, bool bridge = false) => new()
         {
             Positions = p, Name = "JAD_GEAR_C_005", Bounds = Bounds3.FromPositions(p),
             Submeshes = new JadeSubmeshData[] {
-                new() { MaterialSlot = slot, Indices = both ? new[]{ 0,1,2, 3,4,5, 6,7,8 } : new[]{0,1,2, 3,4,5} },
+                new() { MaterialSlot = slot, Indices = bridge ? new[]{ 3,4,5, 9,10,11, 0,1,2, 9,11,12, 6,7,8 }
+                    : both ? new[]{ 0,1,2, 3,4,5, 6,7,8 } : new[]{0,1,2, 3,4,5} },
                 new() { MaterialSlot = "metal", Indices = new[]{ 1,3,4 } }
             }
         };
@@ -25,12 +27,18 @@ internal static class EmeraldTests
         var sample = Fixture(staff, true);
         var layout = JadeEmerald.Split(sample);
         check(layout != null && layout.Grip.Submeshes[0].Indices.SequenceEqual(new[]{0,1,2}) &&
-            layout.Grip.Submeshes[1] == sample.Submeshes[1] && layout.Glass.Positions.SequenceEqual(p.Skip(3)) &&
+            layout.Grip.Submeshes[1] == sample.Submeshes[1] && layout.Glass.Positions.SequenceEqual(p.Skip(3).Take(6)) &&
             sample.Submeshes[0].Indices.Length == 9, "Retain winding and metal even inside the same material slot");
         check(JadeEmerald.Split(Fixture(staff, false)) == null && JadeEmerald.Split(Fixture("custom", true)) == null,
             "Unknown or incomplete external staff falls back intact");
         if (layout == null) return;
         AssertLayout(sample, layout, check);
+        var three = Fixture(staff, true, bridge: true);
+        var full = JadeEmerald.Split(three);
+        check(layout.Sections == 2 && layout.Count == 144 && full != null && full.Sections == 3 &&
+            full.Section(0) == (.445f, 1.44f) && full.Section(1) == (-.445f, -1.44f) &&
+            full.Section(2) == (-.134f, .134f) && full.Count == 164, "Independent end and bridge anchors without external assets");
+        if (full != null) AssertLayout(three, full, check);
         var pixels = JadeEmerald.GlassMap();
         int low = 255, high = 0;
         bool emerald = true;
@@ -82,8 +90,11 @@ internal static class EmeraldTests
             bool opaque = inner + 2 < preserved.Indices.Length &&
                 original.Indices.AsSpan(i, 3).SequenceEqual(preserved.Indices.AsSpan(inner, 3));
             if (opaque) inner += 3;
-            else for (int j = 0; j < 3; ++j)
-                unchanged &= outer < shell.Positions.Length && shell.Positions[outer++] == model.Positions[original.Indices[i+j]];
+            else
+            {
+                for (int j = 0; j < 3; ++j)
+                    unchanged &= outer < shell.Positions.Length && shell.Positions[outer++] == model.Positions[original.Indices[i+j]];
+            }
         }
         check(unchanged && inner == preserved.Indices.Length && outer == shell.Positions.Length &&
             shell.Submeshes.Single().Indices.SequenceEqual(Enumerable.Range(0, outer)), "No transformed, reordered or duplicated triangles");
