@@ -191,7 +191,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.0-t190.22";
+        internal const string Version = "0.1.0-t196.1";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -518,6 +518,14 @@ namespace NRFWJadeStaff
         internal const int PlayerControllerLockedTargetOffset = 0x40;
         internal const int PlayerControllerSoftLockTargetOffset = 0x48;
         internal const int PlayerControllerCurrentActionInfoOffset = 0x80;
+        internal const int PlayerControllerQueuedPluginIndexOffset = 0x0C;
+        internal const int PlayerControllerPluginInstanceDataOffset = 0xA0;
+        internal const int PluginInstanceDataMainhandOffset = 0xD0;
+        internal const int MainhandHeroAttackTypeOffset = 0x00;
+        internal const int MainhandAttackTypeOffset = 0x08;
+        internal const int MainhandShouldUpdateComboOffset = 0x10;
+        internal const int MainhandWasAttackReleasedOffset = 0x14;
+        internal const int ComboComponentCurrentLengthOffset = 0x00;
         internal const int ProjectileDamageFlagsOffset = 0x00;
         internal const int ProjectileDamageIdOffset = 0x0C;
         internal const int ProjectileStateOffset = 0x14;

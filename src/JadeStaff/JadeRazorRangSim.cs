@@ -32,6 +32,7 @@ namespace NRFWJadeStaff
         private static readonly Dictionary<ulong, long> Quarantine = new();
         private static readonly HashSet<long> LoggedFirstActions = new();
         private static readonly Dictionary<ulong, JadeStudioCombo.CadenceTrace> ComboTraces = new();
+        private static readonly Dictionary<ulong, JadeComboChainTrace> ComboChainTraces = new();
         private static readonly List<EntityRef> TrackedHeroes = new();
         private static readonly List<RazorRangSoftLockCandidate> SoftLockCandidateBuffer = new(32);
         private static Il2CppSystem.Collections.Generic.List<EntityRef>? _entityScanBuffer;
@@ -50,10 +51,12 @@ namespace NRFWJadeStaff
         private static int _pawnIdx = -1;
         private static int _playerCtrlIdx = -1;
         private static int _weaponIdx = -1;
+        private static int _comboIdx = -1;
         private static int _projectileIdx = -1;
         private static int _transformIdx = -1;
         private static bool _indicesResolved;
         private static int _guardFallbackLogs;
+        private static int _comboDiagErrors;
 
         /// <summary>
         /// Thread-safe query for JadeRazorRangVisual so the projectile SoundHost can fire the
@@ -89,6 +92,7 @@ namespace NRFWJadeStaff
             Quarantine.Clear();
             LoggedFirstActions.Clear();
             ComboTraces.Clear();
+            ComboChainTraces.Clear();
             JadeRunSimulation.Reset();
             TrackedHeroes.Clear();
             SoftLockCandidateBuffer.Clear();
@@ -96,6 +100,7 @@ namespace NRFWJadeStaff
             _softLockScanBuffer?.Clear();
             _lastHeroScanFrame = -999;
             _guardFallbackLogs = 0;
+            _comboDiagErrors = 0;
             _quarantineTicks = 0;
             _flightDisabled = false;
             _loggedFirstProjSpawn = false;
@@ -114,6 +119,7 @@ namespace NRFWJadeStaff
             _pawnIdx = ComponentTypeId.GetComponentIndex("PawnComponent");
             _playerCtrlIdx = ComponentTypeId.GetComponentIndex("PlayerControllerComponent");
             _weaponIdx = ComponentTypeId.GetComponentIndex("WeaponComponent");
+            _comboIdx = ComponentTypeId.GetComponentIndex("ComboComponent");
             _projectileIdx = ComponentTypeId.GetComponentIndex("ProjectileComponent");
             _transformIdx = ComponentTypeId.GetComponentIndex("TransformComponent");
             _indicesResolved = true;
@@ -191,6 +197,8 @@ namespace NRFWJadeStaff
                     var row = trace.Observe(activeActionGuid, ac->ActionCtx.Time.RawValue, f.Number, Environment.TickCount64, staminaRaw);
                     if (row != null) JadeStaffMod.Write(row);
                 }
+
+                ObserveComboChainDiag(f, session, hero, ac, activeActionGuid);
             }
 
             // Throttled first-occurrence diagnostic telemetry (1 line per custom action/rune per world).
@@ -267,6 +275,160 @@ namespace NRFWJadeStaff
             {
                 JadeStaffMod.Write("razorRang hold-chain skipped (insufficient focus) hero=" + hero.Raw +
                                    " need=" + secondCost);
+            }
+        }
+
+        // T-196 Phase 1: strictly read-only continuous-combo diagnostic observer on EndOfFrameSystem.Update.
+        private static void ObserveComboChainDiag(
+            Frame f,
+            JadeStaffRegistry.RegistrySession session,
+            EntityRef hero,
+            ActionComponent* ac,
+            long activeActionGuid)
+        {
+            try
+            {
+                if (!ComboChainTraces.TryGetValue(hero.Raw, out var trace))
+                {
+                    if (activeActionGuid != JadeStaffPolicy.ActionJadeB1Guid)
+                        return;
+                    ComboChainTraces[hero.Raw] = trace = new JadeComboChainTrace();
+                }
+
+                if (trace.Finished)
+                    return;
+
+                if (!trace.IsTracking && activeActionGuid != JadeStaffPolicy.ActionJadeB1Guid)
+                    return;
+
+                int reqId = ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer];
+                int localFrame = (int)Math.Floor((ac->ActionCtx.Time.RawValue + 0.5) * JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
+                long? staminaRaw = JadeHeavyAndParryMoves.ReadStaminaRaw(f, hero);
+
+                bool hasController = false;
+                bool attackDown = false;
+                bool attackWasPressed = false;
+                bool attackWasReleased = false;
+                int inputModifiers = 0;
+                bool hasMoveInput = false;
+                int queuedPluginIndex = -1;
+                bool wasAttackReleased = false;
+                bool shouldUpdateCombo = false;
+                int mhAtkType = 0;
+                int mhHeroAtkType = 0;
+
+                if (_pawnIdx > 0 && _playerCtrlIdx > 0 && f.Has(hero, _pawnIdx))
+                {
+                    var pawn = (PawnComponent*)f.GetPointer(hero, _pawnIdx);
+                    if (pawn != null && pawn->ControllerRef.IsValid && f.Has(pawn->ControllerRef, _playerCtrlIdx))
+                    {
+                        var pc = (PlayerControllerComponent*)f.GetPointer(pawn->ControllerRef, _playerCtrlIdx);
+                        if (pc != null)
+                        {
+                            hasController = true;
+                            queuedPluginIndex = pc->QueuedPluginIndex;
+                            var mh = pc->PluginInstanceData.Mainhand;
+                            wasAttackReleased = mh.WasAttackReleased.Value != 0;
+                            shouldUpdateCombo = mh.ShouldUpdateCombo.Value != 0;
+                            mhAtkType = (int)mh.AttackType;
+                            mhHeroAtkType = (int)mh.HeroAttackType;
+
+                            Input* inp = f.GetPlayerInput(pc->Player);
+                            if (inp != null)
+                            {
+                                attackDown = inp->Attack.IsDown;
+                                attackWasPressed = inp->Attack.WasPressed;
+                                attackWasReleased = inp->Attack.WasReleased;
+                                inputModifiers = (int)inp->Modifiers;
+                                hasMoveInput = inp->IsMovementValid();
+                            }
+                        }
+                    }
+                }
+
+                int comboLength = -1;
+                if (_comboIdx > 0 && f.Has(hero, _comboIdx))
+                {
+                    var cc = (ComboComponent*)f.GetPointer(hero, _comboIdx);
+                    if (cc != null)
+                        comboLength = cc->CurrentLength;
+                }
+
+                long comboNextGuid = 0;
+                bool? allowsQueue = null;
+                bool? interruptibleNext = null;
+                bool? canAffordKicks = null;
+                bool? interruptibleByKicks = null;
+
+                bool isNormalCombo = JadeComboChainTrace.IsNormalComboAction(activeActionGuid);
+                bool queueChanged = queuedPluginIndex != trace.LastQueuedPluginIndex;
+                bool queueDropped = trace.LastQueuedPluginIndex >= 0 && queuedPluginIndex < 0;
+
+                if (isNormalCombo && session.Actions.TryGetValue(activeActionGuid, out var curAction) && curAction != null)
+                {
+                    if (attackWasPressed || attackDown || queueChanged ||
+                        (activeActionGuid == JadeStaffPolicy.ActionJadeB2124Guid && localFrame is >= 88 and <= 95))
+                    {
+                        allowsQueue = curAction.AllowsActionQueueing(f, hero, ActionType.Melee);
+                    }
+
+                    if (activeActionGuid == JadeStaffPolicy.ActionJadeB2124Guid)
+                    {
+                        if (localFrame <= 2 || !trace.HasSpinComboNext || queueDropped)
+                        {
+                            var nextInfo = ActionUtils.GetNextActionRefInCombo(f, hero, curAction);
+                            if (nextInfo is { IsValid: true })
+                                comboNextGuid = nextInfo.Action.Id.Value;
+                        }
+
+                        if (session.Actions.TryGetValue(JadeStaffPolicy.ActionJadeB2124KicksGuid, out var kicksAction) && kicksAction != null)
+                        {
+                            if (localFrame <= 2 || queueChanged || localFrame is >= 89 and <= 95 || localFrame >= 115)
+                                canAffordKicks = kicksAction.CanAffordAction(f, hero, Il2Cpp.CostWarnMode.Suppress);
+
+                            if (localFrame is >= 89 and <= 95 || queueDropped)
+                            {
+                                interruptibleNext = curAction.IsInterruptibleByNextAttack(f, hero);
+                                interruptibleByKicks = ac->IsExecutingActionInterruptibleByAction(f, kicksAction, ActionComponent.ActionLayer);
+                            }
+                        }
+                    }
+                }
+
+                var sample = new JadeComboChainSample(
+                    ActionGuid: activeActionGuid,
+                    RequestId: reqId,
+                    LocalFrame: localFrame,
+                    SimTick: f.Number,
+                    WallMs: Environment.TickCount64,
+                    StaminaRaw: staminaRaw,
+                    HasController: hasController,
+                    AttackDown: attackDown,
+                    AttackWasPressed: attackWasPressed,
+                    AttackWasReleased: attackWasReleased,
+                    InputModifiers: inputModifiers,
+                    HasMoveInput: hasMoveInput,
+                    QueuedPluginIndex: queuedPluginIndex,
+                    WasAttackReleased: wasAttackReleased,
+                    ShouldUpdateCombo: shouldUpdateCombo,
+                    MainhandAttackType: mhAtkType,
+                    MainhandHeroAttackType: mhHeroAtkType,
+                    HoldingInput: ac->ActionCtx.HoldingInput.Value != 0,
+                    ComboLength: comboLength,
+                    ComboNextGuid: comboNextGuid,
+                    AllowsQueue: allowsQueue,
+                    InterruptibleNext: interruptibleNext,
+                    CanAffordKicks: canAffordKicks,
+                    InterruptibleByKicks: interruptibleByKicks);
+
+                var lines = trace.Observe(in sample);
+                for (int i = 0; i < lines.Count; i++)
+                    JadeStaffMod.Write(lines[i]);
+            }
+            catch (Exception e)
+            {
+                if (++_comboDiagErrors <= 3)
+                    JadeStaffMod.Write("WARN combo-diag: " + e.GetType().Name + ": " + e.Message);
             }
         }
 

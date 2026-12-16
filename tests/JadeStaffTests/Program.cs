@@ -1250,5 +1250,6 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 
 StudioComboTests.Run(Assert, AssertThrows<InvalidDataException>);
 LiveTuningTests.Run(Assert);
+ComboChainTraceTests.Run(Assert);
 Console.WriteLine($"JadeStaffTests: passed={passed} failed={failed}");
 return failed == 0 ? 0 : 1;
