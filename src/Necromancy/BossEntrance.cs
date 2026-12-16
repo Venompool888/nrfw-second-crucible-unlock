@@ -79,20 +79,13 @@ namespace Necromancy
             {
                 if (session.Entrances.ContainsKey(entity.Raw) || !AiUtils.ExistsAlive(f, entity)) return;
                 var spec = rule.Entrance;
-                var actions = new ActionData[spec.MinionActions.Length];
-                void Missing(long guid) => Write("entrance SKIP entity=" + entity.Raw + " rune=" + rule.Key + " unresolved action=" + guid);
-                for (int i = 0; i < actions.Length; ++i)
-                {
-                    long guid = spec.MinionActions[i];
-                    actions[i] = Asset<ActionData>(f, guid);
-                    if (actions[i] == null) { Missing(guid); return; }
-                }
-                var player = spec.PlayerAction == 0 ? null : Asset<ActionData>(f, spec.PlayerAction);
-                if (spec.PlayerAction != 0 && player == null) { Missing(spec.PlayerAction); return; }
+                var actions = Rules.Resolve(f, rule, rule.Key, spec.MinionActions, spec.PlayerAction, Write, out var player, MinionNpcGuid(f, entity));
+                if (actions == null) return;
 
                 long now = f.TimeSinceStart.RawValue;
                 var active = new ActiveEntrance { Entity = entity, Run = new EntranceRun(spec, now), Actions = actions, Start = now };
                 session.Entrances.Add(entity.Raw, active);
+                session.EntranceDirty = true;
                 Write("entrance start entity=" + entity.Raw + " rune=" + rule.Key + " owner=" + owner.Raw + " actions=[" +
                     string.Join(",", spec.MinionActions) + "] player=" + spec.PlayerAction + " cut=" + EntranceSeconds(spec.PlayerCutRaw) +
                     "s delay=" + EntranceSeconds(spec.MinionDelayRaw) + "s minionStart=" + EntranceSeconds(spec.MinionStartRaw) + "s");
@@ -128,7 +121,7 @@ namespace Necromancy
                 // T-032: in safe mode the pose plays for whoever summoned, on every peer; offline keeps the local-hero gate.
                 bool anyOwner = !CoopSyncPolicy.Allows(CoopFeature.LocalHeroGate, CoopSafe(f));
                 if (player != null && !session.EntrancePlayerFailed && owner.IsValid &&
-                    (anyOwner || owner.Raw == unchecked((ulong)Interlocked.Read(ref _heroRaw))))
+                    (anyOwner || owner.Raw == BoundHero(f)))
                     try
                     {
                         var hero = EntranceActions(f, owner);
@@ -184,7 +177,13 @@ namespace Necromancy
             {
                 if (BossSessionFor(f) != session) return;
                 long now = f.TimeSinceStart.RawValue;
-                foreach (var active in System.Linq.Enumerable.ToArray(session.Entrances.Values))   // EndEntrance removes entries
+                if (session.EntranceDirty)
+                {
+                    session.EntranceSteps.Clear();
+                    session.EntranceSteps.AddRange(session.Entrances.Values);
+                    session.EntranceDirty = false;
+                }
+                foreach (var active in session.EntranceSteps)
                 {
                     var entity = active.Entity;
                     bool alive = EntityRefExtensions.Has<RaisedMinionComponent>(entity, f) && AiUtils.ExistsAlive(f, entity);
@@ -206,7 +205,7 @@ namespace Necromancy
                     try
                     {
                         bool bound = !CoopSyncPolicy.Allows(CoopFeature.LocalHeroGate, CoopSafe(f)) ||
-                            cut.Hero.Raw == unchecked((ulong)Interlocked.Read(ref _heroRaw));
+                            cut.Hero.Raw == BoundHero(f);
                         var actions = bound ? EntranceActions(f, cut.Hero) : null;
                         var action = actions == null ? null : Asset<ActionData>(f, cut.Action);
                         bool abort = action != null && actions->IsExecutingAction(f, action);
@@ -223,6 +222,7 @@ namespace Necromancy
         {
             RestoreEntrance(f, active);
             session.Entrances.Remove(active.Entity.Raw);
+            session.EntranceDirty = true;
             Write("entrance end entity=" + active.Entity.Raw + " reason=" + reason + " elapsed=" + EntranceSeconds(now - active.Start) + "s");
         }
 

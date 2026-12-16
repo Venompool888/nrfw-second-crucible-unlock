@@ -22,7 +22,7 @@ namespace Necromancy
             try
             {
                 // Same scope as the T-035 landing writes: a local game, where every frame runs this same code.
-                if (f.Game?.IsOffline != true) return;
+                if (!Nrfw.FrameWriteGate.Allows(f)) return;
                 foreach (var pair in f.GetComponentIterator<RaisedMinionComponent>())
                 {
                     var minion = pair.Entity;

@@ -93,7 +93,8 @@ namespace Necromancy
 
             var codex = CloneBossAsset(f, Asset<WeaponStaticData>(f, NecromancyPolicy.TomeOfHealing), "NRFW/Necromancy/Codex/Item");
             codex.CraftingIngredients = new Il2CppReferenceArray<ItemReagentData>(0);
-            f.AddAsset(codex, codexGuid);
+            using var tx = new Nrfw.ArmamentPublication(Write);
+            tx.Publish(f, codex, codexGuid);
             if (f.DynamicAssetDB.FindAsset(codexGuid)?.Pointer != codex.Pointer || codex.Guid.Value != codexGuid.Value ||
                 codex.CraftingIngredients == null || codex.CraftingIngredients.Length != 0)
                 throw new InvalidOperationException("codex WeaponStaticData AddAsset readback failed");
@@ -105,28 +106,33 @@ namespace Necromancy
             var commodity = CloneCommodityData(codexGuid, origCommodity);
             var attachments = new ItemAttachments { Guid = codexGuid, OldItemId = oldItem };
 
+            tx.BeforeRow(storage.m_storageWeaponData, codexGuid.Value, weaponData);
             attachments.WeaponData = storage.Add(weaponData);
             if (storage.Resolve(new WeaponDataId { InternalId = codexGuid.Value }).Get(f)?.Pointer != weaponData.Pointer ||
                 attachments.WeaponData.Get(f)?.Pointer != weaponData.Pointer)
                 throw new InvalidOperationException("codex WeaponData Add readback failed");
 
+            tx.BeforeRow(storage.m_storageEquipmentData, codexGuid.Value, equipData);
             attachments.EquipmentData = storage.Add(equipData);
             if (storage.Resolve(new EquipmentDataId { InternalId = codexGuid.Value }).Get(f)?.Pointer != equipData.Pointer ||
                 attachments.EquipmentData.Get(f)?.Pointer != equipData.Pointer)
                 throw new InvalidOperationException("codex EquipmentData Add readback failed");
 
+            tx.BeforeRow(storage.m_storageItemData, codexItemDataGuid.Value, itemData);
             attachments.ItemData = storage.Add(itemData);
             var itemRead = storage.Resolve(new ItemDataId { InternalId = codexItemDataGuid.Value }).Get(f);
             if (itemRead?.Pointer != itemData.Pointer || itemRead.Guid.Value != codexItemDataGuid.Value ||
                 itemRead.OldItemData.Id.Value != codexGuid.Value || attachments.ItemData.Get(f)?.Pointer != itemData.Pointer)
                 throw new InvalidOperationException("codex ItemData Add readback failed");
 
+            tx.BeforeRow(storage.m_storageCommodityData, codexGuid.Value, commodity);
             attachments.CommodityData = storage.Add(commodity);
             var commodityRead = storage.Resolve(new CommodityDataId { InternalId = codexGuid.Value }).Get(f);
             if (commodityRead?.Pointer != commodity.Pointer || commodityRead.Guid.Value != codexGuid.Value ||
                 attachments.CommodityData.Get(f)?.Pointer != commodity.Pointer)
                 throw new InvalidOperationException("codex CommodityData Add readback failed");
 
+            tx.BeforeRow(storage.m_storageItemAttachments, codexGuid.Value, attachments);
             var attached = storage.Add(attachments).Get(f);
             if (attached?.Pointer != attachments.Pointer || attached.Guid.Value != codexGuid.Value ||
                 attached.OldItemId.Id.Value != codexGuid.Value ||
@@ -164,6 +170,7 @@ namespace Necromancy
                 if (hasHeal) throw new InvalidOperationException("codex RuntimeActionSelection contains heal.action");
             }
 
+            tx.BeforeRow(storage.m_storageRuntimeArmament, codexArmGuid.Value, codexArmament);
             var armRef = storage.Add(codexArmament);
             if (storage.Resolve(new RuntimeArmamentId { InternalId = codexArmGuid.Value }).Get(f)?.Pointer != codexArmament.Pointer ||
                 armRef.Get(f)?.Pointer != codexArmament.Pointer)
@@ -172,9 +179,13 @@ namespace Necromancy
             var grownArmaments = new Il2CppReferenceArray<RuntimeArmament>(existingArmaments.Length + 1);
             for (int idx = 0; idx < existingArmaments.Length; ++idx) grownArmaments[idx] = existingArmaments[idx];
             grownArmaments[existingArmaments.Length] = codexArmament;
+            bool rebuild = armamentSystem.m_weaponToArmamentRef?.Count > 0;
+            tx.Undo(() => { armamentSystem.Armaments = existingArmaments; if (rebuild) armamentSystem.RebuildWeaponToArmamentLookup(f); });
             armamentSystem.Armaments = grownArmaments;
+            if (armamentSystem.Armaments?[existingArmaments.Length]?.Pointer != codexArmament.Pointer)
+                throw new InvalidOperationException("codex armament array readback failed");
 
-            if (armamentSystem.m_weaponToArmamentRef?.Count > 0)
+            if (rebuild)
             {
                 armamentSystem.RebuildWeaponToArmamentLookup(f);
                 if (!armamentSystem.TryGetArmamentRef(new AssetRefWeaponStaticData { Id = codexGuid }, out var mappedRef) ||
@@ -182,6 +193,7 @@ namespace Necromancy
                     throw new InvalidOperationException("codex TryGetArmamentRef readback failed");
             }
 
+            tx.Commit();
             session.Codex = new BossCodexState { Item = codex, Armament = codexArmament };
             Write("codex I=" + BossId(NecromancyPolicy.CodexItemGuid) + " SIM READY arm=" + BossId(NecromancyPolicy.CodexArmamentGuid));
         }
