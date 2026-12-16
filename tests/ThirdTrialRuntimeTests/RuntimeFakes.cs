@@ -93,8 +93,10 @@ namespace Il2CppQuantum
         public RuntimeRef<NpcData> Resolve(NpcDataId id)=>m_storageNpcData.m_lookup.TryGetValue(id.InternalId,out int i)?new RuntimeRef<NpcData>{Guid=id.InternalId,Index=i}:new();
         public RuntimeRef<RuntimeNpcAttachments> Resolve(RuntimeNpcAttachmentsId id)=>m_storageRuntimeNpcAttachments.m_lookup.TryGetValue(id.InternalId,out int i)?new RuntimeRef<RuntimeNpcAttachments>{Guid=id.InternalId,Index=i}:new();
     }
+    class FakeGame : Il2CppObjectBase { public bool IsOffline = true; }
     partial class Frame
     {
+        public FakeGame Game = new();
         public readonly FakeDynamicDB DynamicAssetDB=new();public readonly FakeContext Context=new();
         public long SourcePlaylist;public bool FailPlaylistAdd,FailPlaylistAfterAdd,WrongPlaylistReadback,DifferentPointerReadback;
         public int PlaylistAdds,PrivateAssetsPrepared;
@@ -138,7 +140,7 @@ namespace CrucibleUnlock
     {
         internal sealed record Hook(Type TargetType,string Method,Type PatchType,string Prefix,string Postfix);
         internal static readonly List<Hook> Hooks=new();
-        internal static void Patch(HarmonyLib.Harmony owner,Type type,string name,Type[] args,Type patchType,string prefix=null,string postfix=null)
+        internal static void Patch(HarmonyLib.Harmony owner,Type type,string name,Type[] args,Type patchType,string prefix=null,string postfix=null,int priority=-1)
         {
             if(type.GetMethod(name,args)==null)throw new MissingMethodException(name);
             Hooks.Add(new Hook(type,name,patchType,prefix,postfix));
@@ -149,6 +151,28 @@ namespace CrucibleUnlock
             foreach(var hook in Hooks.Where(h=>h.TargetType==type&&h.Method==method&&h.Postfix!=null))
                 hook.PatchType.GetMethod(hook.Postfix,System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic).Invoke(null,new object[]{frame});
         }
+    }
+    // Stub only the native coordinator. Exercise the live playlist and permission checks.
+    static class FourthKeepersRuntime
+    {
+        public static bool Installed;
+        public static bool RouteActive;
+        public static void ResetGame() => RouteActive = false;
+        public static bool PrepareGame(Frame frame) => RouteActive = FourthKeepersPolicy.UseKeepersRoute(
+            Installed, frame.Game?.IsOffline, ThirdTrialRuntime.IsStorageReady(frame)) &&
+            frame.FindAsset<NuggetData>(new AssetGuid { Value = FourthKeepersPolicy.BossRoomNuggetGuid }) != null;
+    }
+    static class BossRoomEncounterRuntime
+    {
+        public static BossRoomEncounterSpec[] PreparedSpecs;
+        public static void ResetGame() => PreparedSpecs = null;
+        public static void PrepareGame(Frame frame, BossRoomEncounterSpec[] specs) => PreparedSpecs = specs;
+    }
+    static class FourthTrialConfigRuntime
+    {
+        public static FourthTrialOpeningConfig OverrideConfig;
+        public static FourthTrialOpeningConfig GetCurrentOrReload(Action<string> log, Action<string> warn) =>
+            OverrideConfig ?? FourthTrialOpeningConfigPolicy.CreateDefault(defaultToKeepers: true);
     }
     static class EnemyRestorationRuntime
     {

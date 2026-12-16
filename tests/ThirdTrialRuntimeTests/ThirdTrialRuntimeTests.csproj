@@ -2,6 +2,14 @@
   <PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net6.0</TargetFramework><ImplicitUsings>enable</ImplicitUsings><Nullable>disable</Nullable></PropertyGroup>
   <PropertyGroup><RuntimeSource Condition="'$(RuntimeSource)' == ''">../../src/CrucibleUnlock/ThirdTrialRuntime.cs</RuntimeSource></PropertyGroup>
   <ItemGroup>
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialRuntime.cs" Link="FourthTrialRuntime.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialPolicy.cs" Link="FourthTrialPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialOpeningConfig.cs" Link="FourthTrialOpeningConfig.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthTrialBossApi.cs" Link="FourthTrialBossApi.cs" />
+    <Compile Include="../../src/CrucibleUnlock/TrialRepairPolicy.cs" Link="TrialRepairPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/FourthKeepersPolicy.cs" Link="FourthKeepersPolicy.cs" />
+    <Compile Include="../../src/CrucibleUnlock/BossRoomEncounterPolicy.cs" Link="BossRoomEncounterPolicy.cs" />
+    <Compile Include="../../src/Shared/ExcavationModeGate.cs" Link="ExcavationModeGate.cs" />
     <Compile Include="$(RuntimeSource)" Link="ThirdTrialRuntime.cs" />
     <Compile Include="../../src/CrucibleUnlock/ThirdTrialStorageBackend.cs" Link="ThirdTrialStorageBackend.cs" />
     <Compile Include="../../src/CrucibleUnlock/ThirdTrialStoragePolicy.cs" Link="ThirdTrialStoragePolicy.cs" />
