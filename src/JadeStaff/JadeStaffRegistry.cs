@@ -107,7 +107,6 @@ namespace NRFWJadeStaff
             return false;
         }
 
-
         // Snapshot contact bounds once per execution. Live edits are published between actions.
         internal static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec, out JadeStaffBeats beats, out JadeChargeContact contact)
         {

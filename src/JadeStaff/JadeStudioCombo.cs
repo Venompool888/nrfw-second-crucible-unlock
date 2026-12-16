@@ -309,6 +309,9 @@ namespace NRFWJadeStaff
                         bones[i * names.Length + j] = Rotation(joints[j], f);
                 }
 
+                if (a == 1 && map.UseComboCadence)
+                    JadeJabMotion.TryBake(rig, names, bones, weapon);
+
                 // A queued action takes over at length. Only an unqueued tap sees the tail.
                 if (a < 2)
                 {

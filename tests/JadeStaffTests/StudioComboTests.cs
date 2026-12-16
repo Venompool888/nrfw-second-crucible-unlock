@@ -212,6 +212,7 @@ internal static class StudioComboTests
             specs[2].Studio!.RightFoot.Length == 0 && specs[2].Studio!.LeftFoot.Length == 0,
             "Stage 3 Spin owns 2 staff spins and zero foot tracks");
         var kickHits = specs[3].HitWindows;
+        StudioContactTests.CheckDraws(check);
         CheckContactTrace(specs[3], check);
         StaffBeatsTests.Check(specs, check);
         check(kickHits.Length == 3 &&
@@ -301,6 +302,7 @@ internal static class StudioComboTests
                     $"Local Studio 254F stage {i} advances strictly through lunge with zero extra recovery drift (unscaled={deltaZ:F3}m, scaled={scaledZ:F3}m)");
             }
             CheckKicks3DOverlap(realCombo[3], check);
+            StudioContactTests.CheckJabs(realCombo[1], JadeStudioCombo.DirectoryFor(local), check);
             foreach (var stage in realCombo.Skip(1)) StudioContactTests.Replay(stage, check);
             StaffTrailTests.Replay(realCombo, check);
             Console.WriteLine("Studio 254F local export validated across all 4 stages.");

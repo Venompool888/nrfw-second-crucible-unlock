@@ -1,11 +1,97 @@
 #nullable enable
 using System;
+using System.IO;
 using System.Linq;
 using System.Numerics;
+using System.Text.Json;
 using NRFWJadeStaff;
 
 internal static class StudioContactTests
 {
+    internal static void CheckDraws(Action<bool, string> check)
+    {
+        var names = new[] { "hip", "armL1_mainJoint1_JNT", "armL1_mainJoint2_JNT", "armL1_mainJoint3_JNT",
+            "armR1_mainJoint1_JNT", "armR1_mainJoint2_JNT", "armR1_mainJoint3_JNT" };
+        var rig = JsonSerializer.SerializeToElement(new { bones = names.Select((name, i) => new {
+            name, parent = names[i is 0 or 1 or 4 ? 0 : i - 1], scale = new[] { 1, 1, 1 },
+            position = new[] { i < 4 ? -.35f : .35f, 0, 0 }
+        }) });
+        const float s = .70710678f;
+        var bones = Enumerable.Range(0, 55).SelectMany(_ => new[] { Quat.Identity, Quat.Identity,
+            new Quat(0, -s, 0, s), Quat.Identity, Quat.Identity, new Quat(0, s, 0, s), Quat.Identity }).ToArray();
+        var poses = Enumerable.Repeat(new WeaponPose6DoF(Vec3.Zero, Quat.Identity, Vec3.One, true), 55).ToArray();
+        var source = bones.ToArray();
+        poses[39] = poses[39] with { LocalRotation = new(0, s, 0, s) };
+        check(!JadeJabMotion.TryBake(rig, names, bones, poses) && bones.SequenceEqual(source) && poses[25].LocalPosition == Vec3.Zero,
+            "A late incompatible pose leaves all earlier arm and weapon keys untouched");
+        poses[39] = poses[0];
+        check(JadeJabMotion.TryBake(rig, names, bones, poses), "Both arms accept the two retractions");
+        static Quaternion R(Quat q) => new(q.X, q.Y, q.Z, q.W);
+        bool aligned = true;
+        for (int i = 0; i < poses.Length; ++i)
+        {
+            bool unchanged = i <= 20 || i == 30 || i >= 41;
+            if (unchanged) aligned &= poses[i] == poses[0] && bones.AsSpan(i * 7, 7).SequenceEqual(source.AsSpan(i * 7, 7));
+            foreach (int first in new[] { 1, 4 })
+            {
+                var arm = R(bones[i * 7 + first]);
+                var elbow = arm * R(bones[i * 7 + first + 1]);
+                var offset = Vector3.UnitX * (first == 1 ? .35f : -.35f);
+                var hand = Vector3.Transform(offset, arm) + Vector3.Transform(offset, elbow);
+                aligned &= Vector3.Distance(hand, offset + Vector3.UnitZ * .35f + V(poses[i].LocalPosition)) < .0001f &&
+                    Math.Abs(Quaternion.Dot(elbow * R(bones[i * 7 + first + 2]), R(source[first + 1]))) > .9999f;
+            }
+        }
+        check(aligned && Math.Abs(poses[25].LocalPosition.Z + .145f) < .0001f &&
+            Math.Abs(poses[35].LocalPosition.Z + .16f) < .0001f,
+            "Each hand follows the whole shaft without twisting the wrist or changing strike peaks or handoffs");
+    }
+
+    internal static void CheckJabs(JadeMotionClip clip, string folder, Action<bool, string> check)
+    {
+        using var doc = JadeStudioCombo.Read(Path.Combine(folder, "bindings.json"));
+        var rig = doc.RootElement.GetProperty("bones").EnumerateArray().ToDictionary(n => n.GetProperty("name").GetString()!);
+        var rotations = new Quat[clip.BoneNames.Length];
+        Vec3 hips = default;
+        static Quaternion Rotation(Quat q) => new(q.X, q.Y, q.Z, q.W);
+        Vector3 Point(string name, Vector3 p = default)
+        {
+            for (int i = 0; name != clip.BoneNames[0]; i++)
+            {
+                if (i >= rig.Count) throw new InvalidDataException("Cycle in arm bindings");
+                var node = rig[name];
+                int index = Array.IndexOf(clip.BoneNames, name);
+                Quat q = index < 0 ? JadeStudioCombo.Rotation(node.GetProperty("rotation").Deserialize<float[]>()!, 0) : rotations[index];
+                p = V(JadeStudioCombo.Position(node.GetProperty("position").Deserialize<float[]>()!, 0)) + Vector3.Transform(p, Rotation(q));
+                name = node.GetProperty("parent").GetString()!;
+            }
+            return V(hips) + Vector3.Transform(p, Rotation(rotations[0]));
+        }
+        float Z(int i)
+        {
+            var p = clip.WeaponTrack[i];
+            return p.LocalPosition.Z + 1.42f * Vector3.Transform(Vector3.UnitZ, Rotation(p.LocalRotation)).Z;
+        }
+        float gap = 0, step = 0;
+        Vector3 lastLeft = default, lastRight = default;
+        for (int k = 40; k <= 82; ++k)
+        {
+            clip.Sample(k * .5f / clip.FrameRate, rotations, out hips, out _, out _, out var pose);
+            var axis = Vector3.Transform(Vector3.UnitZ, Rotation(pose.LocalRotation));
+            var left = Point("armL1_hand_weapon_socket");
+            var right = Point("armR1_mainJoint3_JNT", new(.1223f, .0225f, -.0176f));
+            float Gap(Vector3 hand) => Vector3.Cross(hand - V(pose.LocalPosition), axis).Length();
+            gap = Math.Max(gap, Math.Max(Gap(left), Gap(right)));
+            if (k > 40) step = Math.Max(step, Math.Max(Vector3.Distance(left, lastLeft), Vector3.Distance(right, lastRight)));
+            lastLeft = left;
+            lastRight = right;
+        }
+        float second = Z(30) - Z(25), third = Z(41) - Z(35);
+        string report = $"Studio jabs travel={second:F3}/{third:F3}m palm gap={gap:F3}m max half-step={step:F3}m";
+        check(second is > .22f and < .30f && third is > .33f and < .42f && gap < .02f && step < .105f, report);
+        Console.WriteLine(report);
+    }
+
     // A geometric regression replay, deliberately independent of simulated damage. The target's
     // total height includes BOTH round ends. Movement blocked by spacing is lost, never banked.
     internal static void Replay(JadeMotionClip clip, Action<bool, string> check)
