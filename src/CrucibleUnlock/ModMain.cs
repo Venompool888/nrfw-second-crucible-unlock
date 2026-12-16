@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Text.Json;
 using MelonLoader;
 
-[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.4", "NRFW research", "")]
+[assembly: MelonInfo(typeof(CrucibleUnlock.ModMain), "Crucible Unlock", "0.11.6", "NRFW research", "")]
 [assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
 [assembly: MelonAdditionalDependencies("0Harmony")]
 
@@ -133,6 +133,9 @@ namespace CrucibleUnlock
             _restoreDeadTideBruiserBody = category.CreateEntry("restore_dead_tide_bruiser_body", true,
                 "复原 7-1 巨斧死潮壮汉渔夫原身", "运行时从官方武器预览引用只读提取 bruiserDeadTideVariantBase 并做同骨架蒙皮重定向；关闭或异常时局部回退原貌");
             _baseDirectory = Path.GetDirectoryName(typeof(ModMain).Assembly.Location) ?? AppDomain.CurrentDomain.BaseDirectory;
+            FourthTrialConfigRuntime.Initialize(_baseDirectory, defaultToKeepers: _enableFourthKeepers.Value,
+                message => LoggerInstance.Msg(message),
+                message => LoggerInstance.Warning(message));
 
             LoggerInstance.Msg("=====================================================");
             var metadata = typeof(ModMain).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>().ToArray();
@@ -227,6 +230,17 @@ namespace CrucibleUnlock
                     FourthTrialEntry.Install(FourthTrialRuntime.ResolveReadyPlaylist,
                         message => LoggerInstance.Msg(message), message => LoggerInstance.Error(message));
                     FourthTrialRuntime.Install();
+                    try
+                    {
+                        BossRoomEncounterRuntime.Install();
+                        FourthTrialCustomBossRepair.Install();
+                    }
+                    catch (Exception bossRoomError)
+                    {
+                        BossRoomEncounterRuntime.StopWithoutNativeReads();
+                        FourthTrialCustomBossRepair.StopWithoutNativeReads();
+                        LoggerInstance.Error("[fourth-custom-boss] installation failed; custom boss-room replacement disabled: " + bossRoomError);
+                    }
                     if (_enableFourthKeepers.Value)
                     {
                         try
@@ -360,6 +374,8 @@ namespace CrucibleUnlock
             FourthTrialEntry.StopWithoutUnityReads();
             FourthTrialRuntime.StopWithoutNativeReads();
             FourthKeepersRuntime.StopWithoutNativeReads();
+            FourthTrialCustomBossRepair.StopWithoutNativeReads();
+            BossRoomEncounterRuntime.StopWithoutNativeReads();
             FifthTrialEntry.StopWithoutUnityReads();
             CrucibleExpansionRuntime.StopWithoutNativeReads();
             ThirdTrialEntry.Flush();

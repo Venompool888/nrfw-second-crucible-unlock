@@ -14,6 +14,7 @@ namespace CrucibleUnlock
         private static readonly HashSet<IntPtr> ReadyStorages = new HashSet<IntPtr>();
         private static readonly Dictionary<IntPtr, InfiniteDungeonPlaylist> OwnedPlaylists =
             new Dictionary<IntPtr, InfiniteDungeonPlaylist>();
+        private static FourthTrialResolvedPlan _activePlan;
 
         internal static bool Enabled => _enabled;
 
@@ -22,8 +23,10 @@ namespace CrucibleUnlock
             var owner = new PatchOwner("NRFW.CrucibleUnlock.FourthTrialRuntime");
             try
             {
+                // Priority.Low (200) runs after ThirdTrialRuntime and overlay plugins (e.g., WingedMother)
+                // so custom dynamic NPCs are already registered when the opening boss is resolved.
                 TrialRepairLog.Patch(owner, typeof(InitializeContentSystem), "OnInit",
-                    new[] { typeof(Frame) }, typeof(FourthTrialRuntime), postfix: nameof(AfterInit));
+                    new[] { typeof(Frame) }, typeof(FourthTrialRuntime), postfix: nameof(AfterInit), priority: 200);
                 _enabled = true;
             }
             catch
@@ -37,13 +40,14 @@ namespace CrucibleUnlock
         private static void AfterInit(Frame __0)
         {
             if (!_enabled || __0 == null) return;
+            FourthKeepersRuntime.ResetGame();
+            BossRoomEncounterRuntime.ResetGame();
             try
             {
-                bool keepers = FourthKeepersRuntime.PrepareGame(__0);
-                EnsurePlaylist(__0, keepers);
+                _activePlan = ResolvePlanForGame(__0);
+                EnsurePlaylist(__0);
                 ReadyStorages.Add(__0.InstanceDataStorage.Pointer);
-                TrialRepairLog.Write("[fourth-trial] SIMULATION READY: " +
-                    (keepers ? "Keepers council + " : "") + "Broken Vow + native reward; source=" +
+                TrialRepairLog.Write("[fourth-trial] SIMULATION READY: " + DescribeActiveRoute() + "; source=" +
                     FourthTrialPolicy.PrivatePlaylistGuid);
             }
             catch (Exception error)
@@ -52,12 +56,116 @@ namespace CrucibleUnlock
             }
         }
 
-        private static void EnsurePlaylist(Frame f, bool keepers)
+        private static FourthTrialResolvedPlan ResolvePlanForGame(Frame f)
         {
+            bool isOffline = false;
+            try { isOffline = f.Game != null && f.Game.IsOffline; }
+            catch (Exception) { }
+
+            if (!isOffline)
+            {
+                var onlinePlan = FourthTrialOpeningConfigPolicy.ResolvePlan(
+                    null, isOffline: false, keepersAvailable: false, null, out string onlineNote);
+                TrialRepairLog.Write("[fourth-trial] route=classic (" + onlineNote + ")");
+                return onlinePlan;
+            }
+
+            var config = FourthTrialConfigRuntime.GetCurrentOrReload(
+                msg => TrialRepairLog.Write(msg),
+                warn => TrialRepairLog.Write("[fourth-config] WARN " + warn));
+
+            var plan = FourthTrialOpeningConfigPolicy.ResolvePlan(
+                config,
+                isOffline: true,
+                keepersAvailable: FourthKeepersRuntime.Installed,
+                FourthTrialBossApi.TryCreateRegisteredPreset,
+                out string note);
+
+            if (!string.IsNullOrEmpty(note))
+                TrialRepairLog.Write("[fourth-trial] config note: " + note);
+
+            if (plan.RouteKind == FourthTrialRouteKind.KeepersCouncil)
+            {
+                if (FourthKeepersRuntime.PrepareGame(f))
+                {
+                    TrialRepairLog.Write("[fourth-trial] route=keepers preset=keepers includeBrokenVow=" + plan.IncludeBrokenVow);
+                    return plan;
+                }
+                FourthKeepersRuntime.ResetGame();
+                BossRoomEncounterRuntime.ResetGame();
+                TrialRepairLog.Write("[fourth-trial] keepers route unavailable for this game; falling back to classic Broken Vow");
+                return FourthTrialOpeningConfigPolicy.ResolvePlan(
+                    new FourthTrialOpeningConfig { Enabled = true, Preset = "broken_vow", IncludeBrokenVow = false },
+                    isOffline: true, keepersAvailable: false, null, out _);
+            }
+
+            if (plan.RouteKind == FourthTrialRouteKind.CustomBossRoom && plan.CustomEncounterSpec != null)
+            {
+                try
+                {
+                    RequireAsset<InfiniteDungeonFloorData>(f, plan.OpeningFloorGuid);
+                    if (plan.OpeningNuggetGuids != null)
+                        foreach (long n in plan.OpeningNuggetGuids) RequireAsset<NuggetData>(f, n);
+                    BossRoomEncounterRuntime.PrepareGame(f, new[] { plan.CustomEncounterSpec });
+                    TrialRepairLog.Write("[fourth-trial] route=custom preset=" + plan.PresetKey +
+                        " id=" + plan.CustomEncounterSpec.Id +
+                        " members=" + (plan.CustomEncounterSpec.Members?.Length ?? 0) +
+                        " includeBrokenVow=" + plan.IncludeBrokenVow);
+                    return plan;
+                }
+                catch (Exception ex)
+                {
+                    BossRoomEncounterRuntime.ResetGame();
+                    TrialRepairLog.Write("[fourth-trial] custom preset '" + plan.PresetKey + "' unavailable (" +
+                        ex.Message + "); falling back to classic Broken Vow");
+                    return FourthTrialOpeningConfigPolicy.ResolvePlan(
+                        new FourthTrialOpeningConfig { Enabled = true, Preset = "broken_vow", IncludeBrokenVow = false },
+                        isOffline: true, keepersAvailable: false, null, out _);
+                }
+            }
+
+            if (plan.RouteKind == FourthTrialRouteKind.NativeBossNugget)
+            {
+                try
+                {
+                    RequireAsset<InfiniteDungeonFloorData>(f, plan.OpeningFloorGuid);
+                    if (plan.OpeningNuggetGuids != null)
+                        foreach (long n in plan.OpeningNuggetGuids) RequireAsset<NuggetData>(f, n);
+                    TrialRepairLog.Write("[fourth-trial] route=native-boss preset=" + plan.PresetKey +
+                        " includeBrokenVow=" + plan.IncludeBrokenVow);
+                    return plan;
+                }
+                catch (Exception ex)
+                {
+                    TrialRepairLog.Write("[fourth-trial] native preset '" + plan.PresetKey + "' missing dependency (" +
+                        ex.Message + "); falling back to classic Broken Vow");
+                    return FourthTrialOpeningConfigPolicy.ResolvePlan(
+                        new FourthTrialOpeningConfig { Enabled = true, Preset = "broken_vow", IncludeBrokenVow = false },
+                        isOffline: true, keepersAvailable: false, null, out _);
+                }
+            }
+
+            return plan;
+        }
+
+        private static string DescribeActiveRoute()
+        {
+            var plan = _activePlan;
+            if (plan == null || plan.RouteKind == FourthTrialRouteKind.ClassicBrokenVow)
+                return "Broken Vow 1-boss direct BossRush + native reward";
+            if (plan.RouteKind == FourthTrialRouteKind.KeepersCouncil)
+                return "Keepers council" + (plan.IncludeBrokenVow ? " + Broken Vow" : "") + " + native reward";
+            return "Custom opening boss (" + plan.PresetKey + "/" + plan.EncounterId + ")" +
+                (plan.IncludeBrokenVow ? " + Broken Vow" : "") + " BossRush + native reward";
+        }
+
+        private static void EnsurePlaylist(Frame f)
+        {
+            var plan = _activePlan ?? FourthTrialOpeningConfigPolicy.ResolvePlan(null, false, false, null, out _);
             var found = f.DynamicAssetDB.FindAsset(new AssetGuid { Value = FourthTrialPolicy.PrivatePlaylistGuid });
             if (found != null)
             {
-                if (!OwnedPlaylists.ContainsKey(found.Pointer) || !MatchesPlaylist(found.TryCast<InfiniteDungeonPlaylist>(), keepers))
+                if (!OwnedPlaylists.ContainsKey(found.Pointer) || !MatchesPlaylist(found.TryCast<InfiniteDungeonPlaylist>()))
                     throw new InvalidOperationException("Fourth trial private playlist GUID collision.");
                 return;
             }
@@ -77,26 +185,47 @@ namespace CrucibleUnlock
             if (!reward.RandomizedFromType || (int)reward.FloorType != 4)
                 throw new InvalidOperationException("Second trial reward entry changed.");
 
-            RequireAsset<InfiniteDungeonFloorData>(f, FourthTrialPolicy.BossFloorGuid);
-            RequireAsset<NuggetData>(f, FourthTrialPolicy.ExecutionerNuggetGuid);
             RequireAsset<WorldSpawnPointData>(f, FourthTrialPolicy.SpawnPointGuid);
 
             var entries = new Il2CppSystem.Collections.Generic.List<InfiniteDungeonPlaylistEntry>();
-            if (keepers)
+            if (plan.RouteKind != FourthTrialRouteKind.ClassicBrokenVow &&
+                plan.OpeningNuggetGuids != null && plan.OpeningNuggetGuids.Length > 0)
             {
-                RequireAsset<NuggetData>(f, FourthKeepersPolicy.BossRoomNuggetGuid);
-                entries.Add(BossEntry(FourthKeepersPolicy.BossRoomNuggetGuid));
+                long openingFloor = plan.OpeningFloorGuid != 0 ? plan.OpeningFloorGuid : FourthTrialPolicy.BossFloorGuid;
+                RequireAsset<InfiniteDungeonFloorData>(f, openingFloor);
+                var openingNuggets = new Il2CppStructArray<AssetRefNuggetData>(plan.OpeningNuggetGuids.Length);
+                for (int i = 0; i < plan.OpeningNuggetGuids.Length; ++i)
+                {
+                    RequireAsset<NuggetData>(f, plan.OpeningNuggetGuids[i]);
+                    openingNuggets[i] = new AssetRefNuggetData { Id = new AssetGuid { Value = plan.OpeningNuggetGuids[i] } };
+                }
+                entries.Add(new InfiniteDungeonPlaylistEntry
+                {
+                    RandomizedFromType = false,
+                    FloorType = (InfiniteDungeonFloorType)FourthKeepersPolicy.BossRoomFloorType,
+                    SpecificFloor = new AssetRefInfiniteDungeonFloorData
+                    {
+                        Id = new AssetGuid { Value = openingFloor }
+                    },
+                    Nuggets = openingNuggets
+                });
             }
-            entries.Add(BossEntry(FourthTrialPolicy.ExecutionerNuggetGuid));
+
+            if (plan.RouteKind == FourthTrialRouteKind.ClassicBrokenVow || plan.IncludeBrokenVow)
+            {
+                RequireAsset<InfiniteDungeonFloorData>(f, FourthTrialPolicy.BossFloorGuid);
+                RequireAsset<NuggetData>(f, FourthTrialPolicy.ExecutionerNuggetGuid);
+                entries.Add(BossEntry(FourthTrialPolicy.ExecutionerNuggetGuid));
+            }
             entries.Add(reward);
 
             copy.Entries = entries;
             copy.PlaylistType = (InfiniteDungeonPlaylistType)2; // BossRush
             copy.SpawnPoint = new AssetRefWorldSpawnPointData { Id = new AssetGuid { Value = FourthTrialPolicy.SpawnPointGuid } };
             copy.RespiteRoomRange = default;
-            copy.Path = keepers ? FourthKeepersPolicy.Path : FourthTrialPolicy.Path;
+            copy.Path = string.IsNullOrWhiteSpace(plan.PlaylistPath) ? FourthTrialPolicy.Path : plan.PlaylistPath;
             copy.Guid = new AssetGuid { Value = FourthTrialPolicy.PrivatePlaylistGuid };
-            if (!MatchesPlaylist(copy, keepers))
+            if (!MatchesPlaylist(copy))
                 throw new InvalidOperationException("Prepared fourth trial private playlist mismatch.");
 
             copy.Guid = default;
@@ -104,7 +233,7 @@ namespace CrucibleUnlock
             f.AddAsset(copy, new AssetGuid { Value = FourthTrialPolicy.PrivatePlaylistGuid });
             var readback = f.DynamicAssetDB.FindAsset(new AssetGuid { Value = FourthTrialPolicy.PrivatePlaylistGuid })
                 ?.TryCast<InfiniteDungeonPlaylist>();
-            if (readback?.Pointer != copy.Pointer || !MatchesPlaylist(readback, keepers))
+            if (readback?.Pointer != copy.Pointer || !MatchesPlaylist(readback))
                 throw new InvalidOperationException("Fourth trial private playlist readback failed.");
         }
 
@@ -133,20 +262,40 @@ namespace CrucibleUnlock
             entry.SpecificFloor.Id.Value == FourthTrialPolicy.BossFloorGuid &&
             entry.Nuggets?.Length == 1 && entry.Nuggets[0].Id.Value == nugget;
 
-        private static bool MatchesPlaylist(InfiniteDungeonPlaylist p, bool keepers)
+        private static bool MatchesPlaylist(InfiniteDungeonPlaylist p)
         {
+            var plan = _activePlan ?? FourthTrialOpeningConfigPolicy.ResolvePlan(null, false, false, null, out _);
+            string expectedPath = string.IsNullOrWhiteSpace(plan.PlaylistPath) ? FourthTrialPolicy.Path : plan.PlaylistPath;
+            int expectedEntries = plan.TotalFloorCount;
             if (p == null || p.Guid.Value != FourthTrialPolicy.PrivatePlaylistGuid ||
-                p.Path != (keepers ? FourthKeepersPolicy.Path : FourthTrialPolicy.Path) || (int)p.PlaylistType != 2 ||
+                p.Path != expectedPath || (int)p.PlaylistType != 2 ||
                 p.SpawnPoint.Id.Value != FourthTrialPolicy.SpawnPointGuid ||
                 !p.DisableLootDrops || p.DisableHealingItemsUsage || p.DisableExperienceGain ||
                 p.RespiteRoomRange.X != 0 || p.RespiteRoomRange.Y != 0 ||
-                p.Entries == null || p.Entries.Count != FourthTrialPolicy.ExpectedEntries + (keepers ? 1 : 0))
+                p.Entries == null || p.Entries.Count != expectedEntries)
                 return false;
 
-            if (keepers && !MatchesBoss(p.Entries[0], FourthKeepersPolicy.BossRoomNuggetGuid)) return false;
-            int executioner = keepers ? 1 : 0;
-            if (!MatchesBoss(p.Entries[executioner], FourthTrialPolicy.ExecutionerNuggetGuid)) return false;
-            var reward = p.Entries[executioner + 1];
+            int idx = 0;
+            if (plan.RouteKind != FourthTrialRouteKind.ClassicBrokenVow &&
+                plan.OpeningNuggetGuids != null && plan.OpeningNuggetGuids.Length > 0)
+            {
+                long expectedFloor = plan.OpeningFloorGuid != 0 ? plan.OpeningFloorGuid : FourthTrialPolicy.BossFloorGuid;
+                var opening = p.Entries[idx++];
+                if (opening == null || opening.RandomizedFromType || (int)opening.FloorType != FourthKeepersPolicy.BossRoomFloorType ||
+                    opening.SpecificFloor.Id.Value != expectedFloor ||
+                    opening.Nuggets == null || opening.Nuggets.Length != plan.OpeningNuggetGuids.Length)
+                    return false;
+                for (int i = 0; i < plan.OpeningNuggetGuids.Length; ++i)
+                    if (opening.Nuggets[i].Id.Value != plan.OpeningNuggetGuids[i]) return false;
+            }
+
+            if (plan.RouteKind == FourthTrialRouteKind.ClassicBrokenVow || plan.IncludeBrokenVow)
+            {
+                if (!MatchesBoss(p.Entries[idx++], FourthTrialPolicy.ExecutionerNuggetGuid))
+                    return false;
+            }
+
+            var reward = p.Entries[idx];
             return reward != null && reward.RandomizedFromType && (int)reward.FloorType == 4;
         }
 
@@ -167,8 +316,9 @@ namespace CrucibleUnlock
                 return false;
             var playlist = frame.DynamicAssetDB.FindAsset(new AssetGuid { Value = FourthTrialPolicy.PrivatePlaylistGuid })
                 ?.TryCast<InfiniteDungeonPlaylist>();
-            bool keepers = FourthKeepersRuntime.RouteActive;
-            return playlist != null && OwnedPlaylists.ContainsKey(playlist.Pointer) && MatchesPlaylist(playlist, keepers) &&
+            bool keepers = _activePlan != null && _activePlan.RouteKind == FourthTrialRouteKind.KeepersCouncil;
+            if (keepers != FourthKeepersRuntime.RouteActive) return false;
+            return playlist != null && OwnedPlaylists.ContainsKey(playlist.Pointer) && MatchesPlaylist(playlist) &&
                 (!keepers || KeepersReadyForEntry(frame));
         }
 

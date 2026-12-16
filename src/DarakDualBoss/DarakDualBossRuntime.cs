@@ -31,6 +31,8 @@ namespace DarakDualBoss
             public int ZoneGuid;
             public int SpawnFrame;
             public int BothDeadFrame = -1;
+            public bool HasSpawnPos;
+            public FPVector3 SpawnPos;
             public ulong CoordinatorOwnerRaw;
             public ulong MutantEntityRaw;
             public ulong HeadEntityRaw;
@@ -102,6 +104,12 @@ namespace DarakDualBoss
         private const int OffsetActionRuntimeSpeedScalar = 0x50;
         private const int OffsetActionRuntimeTime = 0x68;
         private const int OffsetTransformPosition = 0x08;
+        private const int OffsetPhysicsLayer = 0x00;
+        private const int OffsetPhysicsColliderType = 0x04;
+        private const int OffsetCharCtrlCollidersMask = 0x00;
+        private const int OffsetCharCtrlFlags = 0x0C;
+        private const int OffsetCharCtrlData = 0x20;
+        private const int OffsetCharCtrlRadius = 0x40;
 
         private const int MaxSimErrorStrikes = 10;
         private const int MaxViewErrorStrikes = 10;
@@ -135,6 +143,8 @@ namespace DarakDualBoss
         private static int _controllerIndex = -1;
         private static int _actionIndex = -1;
         private static int _transformIndex = -1;
+        private static int _physicsIndex = -1;
+        private static int _charCtrlIndex = -1;
         private static int _lastLoggedHudCount = -1;
         private static int _lastLoggedHudStateKey = -1;
         private static long _ownedMultiStrategyPtr;
@@ -335,6 +345,8 @@ namespace DarakDualBoss
                 Volatile.Write(ref _controllerIndex, -1);
                 Volatile.Write(ref _actionIndex, -1);
                 Volatile.Write(ref _transformIndex, -1);
+                Volatile.Write(ref _physicsIndex, -1);
+                Volatile.Write(ref _charCtrlIndex, -1);
             }
 
             DarakHeadAudio.ResetSession();
@@ -349,6 +361,8 @@ namespace DarakDualBoss
                 Volatile.Write(ref _controllerIndex, ComponentTypeId.GetComponentIndex("AiControllerComponent"));
                 Volatile.Write(ref _actionIndex, ComponentTypeId.GetComponentIndex("ActionComponent"));
                 Volatile.Write(ref _transformIndex, ComponentTypeId.GetComponentIndex("TransformComponent"));
+                Volatile.Write(ref _physicsIndex, ComponentTypeId.GetComponentIndex("PhysicsComponent"));
+                Volatile.Write(ref _charCtrlIndex, ComponentTypeId.GetComponentIndex("CharacterControllerComponent"));
             }
             catch (Exception e)
             {
@@ -363,7 +377,9 @@ namespace DarakDualBoss
                 Volatile.Read(ref _pawnIndex) > 0 &&
                 Volatile.Read(ref _controllerIndex) > 0 &&
                 Volatile.Read(ref _actionIndex) > 0 &&
-                Volatile.Read(ref _transformIndex) > 0)
+                Volatile.Read(ref _transformIndex) > 0 &&
+                Volatile.Read(ref _physicsIndex) > 0 &&
+                Volatile.Read(ref _charCtrlIndex) > 0)
             {
                 return;
             }
@@ -405,7 +421,13 @@ namespace DarakDualBoss
                 Marshal.OffsetOf<ActionComponent>(nameof(ActionComponent.ActionCtx)).ToInt64() != OffsetActionCtx ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.SpeedScalar)).ToInt64() != OffsetActionRuntimeSpeedScalar ||
                 Marshal.OffsetOf<ActionRuntime>(nameof(ActionRuntime.Time)).ToInt64() != OffsetActionRuntimeTime ||
-                Marshal.OffsetOf<TransformComponent>(nameof(TransformComponent.RawPosition)).ToInt64() != OffsetTransformPosition)
+                Marshal.OffsetOf<TransformComponent>(nameof(TransformComponent.RawPosition)).ToInt64() != OffsetTransformPosition ||
+                Marshal.OffsetOf<PhysicsComponent>(nameof(PhysicsComponent.Layer)).ToInt64() != OffsetPhysicsLayer ||
+                Marshal.OffsetOf<PhysicsComponent>(nameof(PhysicsComponent.ColliderType)).ToInt64() != OffsetPhysicsColliderType ||
+                Marshal.OffsetOf<CharacterControllerComponent>(nameof(CharacterControllerComponent.CollidersMask)).ToInt64() != OffsetCharCtrlCollidersMask ||
+                Marshal.OffsetOf<CharacterControllerComponent>(nameof(CharacterControllerComponent.Flags)).ToInt64() != OffsetCharCtrlFlags ||
+                Marshal.OffsetOf<CharacterControllerComponent>(nameof(CharacterControllerComponent.Data)).ToInt64() != OffsetCharCtrlData ||
+                Marshal.OffsetOf<CharacterControllerComponent>(nameof(CharacterControllerComponent.Radius)).ToInt64() != OffsetCharCtrlRadius)
             {
                 throw new InvalidOperationException("Quantum component layout differs from verified build 22928553.");
             }
@@ -674,10 +696,16 @@ namespace DarakDualBoss
                     if (!TryClaimHeadForEncounter(frame, darak1Raw, agents[0].Raw, mutant, out ulong headRaw))
                         return;
 
+                    bool hasSpawnPos = TryGetEntityPosition(frame, new EntityRef { Raw = headRaw }, out FPVector3 spawnPos);
+                    if (!hasSpawnPos && mutant.Raw != 0)
+                        hasSpawnPos = TryGetEntityPosition(frame, mutant, out spawnPos);
+
                     encounter = new DualBossEncounter
                     {
                         ZoneGuid = coordinator->ZoneGuid,
                         SpawnFrame = frame.Number,
+                        HasSpawnPos = hasSpawnPos,
+                        SpawnPos = spawnPos,
                         CoordinatorOwnerRaw = owner.Raw,
                         MutantEntityRaw = mutant.Raw,
                         HeadEntityRaw = headRaw,
@@ -714,6 +742,11 @@ namespace DarakDualBoss
                         encounter.HeadEntityRaw = newHeadRaw;
                         encounter.SpawnFrame = frame.Number;
                         encounter.BothDeadFrame = -1;
+                        bool hasNewSpawnPos = TryGetEntityPosition(frame, new EntityRef { Raw = newHeadRaw }, out FPVector3 newSpawnPos);
+                        if (!hasNewSpawnPos && mutant.Raw != 0)
+                            hasNewSpawnPos = TryGetEntityPosition(frame, mutant, out newSpawnPos);
+                        encounter.HasSpawnPos = hasNewSpawnPos;
+                        encounter.SpawnPos = newSpawnPos;
                         EncountersByHead[newHeadRaw] = encounter;
                         encounter.HeadBoundToCoordinator = false;
                         encounter.HeadWoken = false;
@@ -1019,6 +1052,14 @@ namespace DarakDualBoss
                 }
             }
 
+            // T-194: Rollback-safe deferred combat-physics promotion once darakMutantHeadSpawnActionData completes.
+            bool physicsPromoted = EnsureHeadCombatPhysicsPromoted(
+                frame,
+                head,
+                out int colliderType,
+                out uint collidersMask,
+                out double ccRadiusMeters);
+
             var headCtrl = TryResolveAiController(frame, head);
             if (headCtrl == null)
             {
@@ -1090,12 +1131,95 @@ namespace DarakDualBoss
             if (!encounter.HeadWoken)
             {
                 encounter.HeadWoken = true;
+                double distFromSpawn = -1.0;
+                double distFromMutant = -1.0;
+                if (TryGetEntityPosition(frame, head, out FPVector3 wakePos))
+                {
+                    if (encounter.HasSpawnPos)
+                        distFromSpawn = ComputeHorizontalDistanceMeters(encounter.SpawnPos, wakePos);
+                    if (TryGetEntityPosition(frame, mutant, out FPVector3 mutantPos))
+                        distFromMutant = ComputeHorizontalDistanceMeters(mutantPos, wakePos);
+                }
+
                 DarakDualBossLog.Milestone("[wake] head awake head=" + head.Raw +
                     "; ctrl=0x" + headCtrl->Data.Id.Value.ToString("X16") +
                     "; treeIdx=" + headCtrl->TreeRef.m_index +
                     "; target=" + headCtrl->AttackTargetRef.Raw +
+                    "; distFromSpawn=" + distFromSpawn.ToString("F2", CultureInfo.InvariantCulture) + "m" +
+                    "; distFromMutant=" + distFromMutant.ToString("F2", CultureInfo.InvariantCulture) + "m" +
+                    "; colliderType=" + colliderType +
+                    "; collidersMask=0x" + collidersMask.ToString("X8") +
+                    "; ccRadius=" + ccRadiusMeters.ToString("F3", CultureInfo.InvariantCulture) + "m" +
+                    "; physicsPromoted=" + physicsPromoted +
                     "; frame=" + frame.Number);
             }
+        }
+
+        private static bool EnsureHeadCombatPhysicsPromoted(
+            Frame frame,
+            EntityRef head,
+            out int colliderType,
+            out uint collidersMask,
+            out double ccRadiusMeters)
+        {
+            colliderType = -1;
+            collidersMask = 0U;
+            ccRadiusMeters = 0.0;
+
+            int physIdx = Volatile.Read(ref _physicsIndex);
+            int ccIdx = Volatile.Read(ref _charCtrlIndex);
+            if (physIdx <= 0 || ccIdx <= 0 || !frame.Has(head, physIdx) || !frame.Has(head, ccIdx))
+                return false;
+
+            var physCmp = (PhysicsComponent*)frame.GetPointer(head, physIdx);
+            var ccCmp = (CharacterControllerComponent*)frame.GetPointer(head, ccIdx);
+            if (physCmp == null || ccCmp == null)
+                return false;
+
+            int currentColliderType = (int)physCmp->ColliderType;
+            long currentCcGuid = ccCmp->Data.Id.Value;
+
+            if (DarakDualBossPolicy.NeedsCombatPhysicsPromotion(currentColliderType, currentCcGuid))
+            {
+                var combatShape = new PhysicsShapeConfig
+                {
+                    ColliderType = PhysicsColliderType.Cylinder,
+                    Center = default,
+                    Radius = FP.FromRaw(DarakDualBossPolicy.HeadColliderRadiusRaw),
+                    CylinderHeight = FP.FromRaw(DarakDualBossPolicy.HeadColliderHeightRaw),
+                    PlaceBottomOnGround = true,
+                    HandleDeepPenetration = false,
+                };
+                FP scale = EntityHelper.GetEntityScale(head, frame);
+                physCmp->Init(
+                    frame,
+                    ref combatShape,
+                    DarakDualBossPolicy.PhysicsLayerCharacter,
+                    scale,
+                    isTrigger: false,
+                    isArticulated: false);
+
+                ccCmp->Radius = physCmp->GetBroadRadius2D(frame);
+
+                var ccData = DarakHeadAiSetup.ResolveMutantCharCtrlData(frame);
+                if (ccData != null)
+                {
+                    ccCmp->Data = new AssetRefCharacterControllerData
+                    {
+                        Id = new AssetGuid { Value = DarakDualBossPolicy.DarakMutantCharCtrlDataGuid },
+                    };
+                    ccCmp->InitCachedValues(ccData);
+                }
+                else
+                {
+                    DarakDualBossLog.Warn("[wake] missing darakMutantCharCtrlData during combat physics promotion; head=" + head.Raw);
+                }
+            }
+
+            colliderType = (int)physCmp->ColliderType;
+            collidersMask = (uint)ccCmp->CollidersMask;
+            ccRadiusMeters = ccCmp->Radius.RawValue / (double)DarakDualBossPolicy.FpOne;
+            return !DarakDualBossPolicy.NeedsCombatPhysicsPromotion(colliderType, ccCmp->Data.Id.Value);
         }
 
         private static void PumpMutantEnrageSpeed(Frame frame, DualBossEncounter encounter, EntityRef mutant)

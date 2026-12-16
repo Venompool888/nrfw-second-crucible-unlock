@@ -60,6 +60,13 @@ namespace CrucibleUnlock
                         TrialRepairLog.Write("[boss-traces] KEEPERS_DEFER victim=" + __1.Raw + "; other council member alive; traces deferred to final keeper");
                     return;
                 }
+                if (!isKeepersBoss && BossRoomEncounterRuntime.HasOtherLivingDeferringMember(__0, __1))
+                {
+                    __result = default;
+                    if (__0.IsVerified)
+                        TrialRepairLog.Write("[boss-traces] CUSTOM_BOSS_DEFER victim=" + __1.Raw + "; other member alive; traces deferred to final boss");
+                    return;
+                }
                 int amount = BossTraceDropApi.Amount;
                 long original = __result.RawValue;
                 // Keep the original calculation/RNG consumption. Change only its return value,

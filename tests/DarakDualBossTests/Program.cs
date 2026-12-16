@@ -40,6 +40,7 @@ long[] shippedGuids =
     DarakDualBossPolicy.NpcDarakMutantPlagueSystemGuid,
     DarakDualBossPolicy.DarakMutantEntityDataGuid,
     DarakDualBossPolicy.DarakMutantCharCtrlDataGuid,
+    DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid,
     DarakDualBossPolicy.TemplateBossControllerGuid,
 };
 Check(shippedGuids.All(g => g > 0L), "All shipped QDB GUIDs are positive.");
@@ -82,6 +83,29 @@ Check(DarakDualBossPolicy.HeadColliderRadiusRaw == 49152L, "Head physics cylinde
 Check(DarakDualBossPolicy.HeadColliderHeightRaw == 104858L, "Head physics cylinder height is 1.60m (104858).");
 Check(DarakDualBossPolicy.HeadDamageReceiverRadiusRaw >= DarakDualBossPolicy.HeadColliderRadiusRaw, "Head DamageReceiver radius >= physics collider radius.");
 Check(DarakDualBossPolicy.HeadDamageReceiverHeightRaw >= DarakDualBossPolicy.HeadColliderHeightRaw, "Head DamageReceiver height >= physics collider height.");
+
+// 1c. T-194 deferred combat-physics promotion invariants & counterexamples (preserve vanilla spawn flight f=0..296)
+Check(DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid == 4381682650162677348L,
+    "Vanilla darakMutantHeadCharCtrlData GUID verified (CollidersMask = 0x00400800).");
+Check(DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid != DarakDualBossPolicy.DarakMutantCharCtrlDataGuid,
+    "Head spawn CharCtrlData GUID is distinct from combat darakMutantCharCtrlData GUID.");
+Check(DarakDualBossPolicy.PhysicsLayerCharacter == 9, "Character physics layer index is 9.");
+Check(DarakDualBossPolicy.PhysicsColliderTypeCylinder == 3, "PhysicsColliderType.Cylinder enum value is 3.");
+Check(DarakDualBossPolicy.PhysicsColliderTypeNone == 6, "PhysicsColliderType.None enum value is 6.");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeNone, DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid),
+    "Vanilla spawn-flight physics (None + head CharCtrlData) requires promotion on [wake].");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeCylinder, DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid),
+    "Counterexample: Cylinder collider alone with head CharCtrlData still requires promotion.");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeCylinder, 0L),
+    "Counterexample: Cylinder collider with empty CharCtrlData GUID still requires promotion.");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeNone, DarakDualBossPolicy.DarakMutantCharCtrlDataGuid),
+    "Counterexample: Combat CharCtrlData alone with None collider still requires promotion.");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(1, DarakDualBossPolicy.DarakMutantCharCtrlDataGuid),
+    "Counterexample: Non-Cylinder collider type with combat CharCtrlData still requires promotion.");
+Check(!DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeCylinder, DarakDualBossPolicy.DarakMutantCharCtrlDataGuid),
+    "Promoted combat physics (Cylinder + DarakMutantCharCtrlData) does NOT re-trigger promotion.");
+Check(DarakDualBossPolicy.NeedsCombatPhysicsPromotion(DarakDualBossPolicy.PhysicsColliderTypeNone, DarakDualBossPolicy.DarakMutantHeadCharCtrlDataGuid),
+    "Rollback counterexample: reverting back to None + head CharCtrlData re-triggers promotion cleanly.");
 Check(DarakDualBossPolicy.LeapPoisonTerrainCheckMinYRaw == -131072L &&
       DarakDualBossPolicy.LeapPoisonTerrainCheckMaxYRaw == 65536L &&
       DarakDualBossPolicy.LeapPoisonTerrainCheckMinYRaw < 0L &&

@@ -79,7 +79,7 @@ namespace DarakDualBoss
     public static class DarakDualBossPolicy
     {
         public const string PluginName = "NRFW Darak Dual Boss";
-        public const string Version = "0.1.0";
+        public const string Version = "0.1.1";
         public const string Line = "excavation";
 
         // Steam public build 22928553 metadata sizes (read-only gate; no file hashes).
@@ -116,7 +116,8 @@ namespace DarakDualBoss
         public const long NpcDarakMutantGuid = 3711191055483541011L;
         public const long NpcDarakMutantPlagueSystemGuid = 1224234026857907349L;
         public const long DarakMutantEntityDataGuid = 3157231098325887256L;     // darakMutantData (physics/damage-receiver template donor)
-        public const long DarakMutantCharCtrlDataGuid = 574415004369790953L;    // darakMutantCharCtrlData
+        public const long DarakMutantCharCtrlDataGuid = 574415004369790953L;    // darakMutantCharCtrlData (combat CollidersMask = 0xFE4BFF37)
+        public const long DarakMutantHeadCharCtrlDataGuid = 4381682650162677348L; // darakMutantHeadCharCtrlData (vanilla spawn-flight CollidersMask = 0x00400800)
 
         // Donor GenericBossAiControllerData cloned before InitializeContentSystem.OnInit compiles behavior trees.
         public const long TemplateBossControllerGuid = 4391375725033184349L; // darakAiControllerData
@@ -157,6 +158,11 @@ namespace DarakDualBoss
         public const int GameLanguageTraditionalChinese = 6;
         public const int GameLanguageSimplifiedChinese = 7;
         public const int GameLanguagePolish = 11;
+
+        // Il2CppQuantum.PhysicsColliderType & Character physics layer verified constants.
+        public const int PhysicsLayerCharacter = 9;
+        public const int PhysicsColliderTypeCylinder = 3;
+        public const int PhysicsColliderTypeNone = 6;
 
         // Il2CppQuantum.DamageSchool / ProjectileMode / ExplodeOnHitFlags / DamageTargetGroup verified enum values.
         public const int DamageSchoolPlague = 7;
@@ -529,6 +535,17 @@ namespace DarakDualBoss
 
         public static bool ShouldClearCombatActionDelayGate(bool headWoken, bool headEnraged, double targetDistanceMeters)
             => !headWoken || headEnraged || targetDistanceMeters >= LongRangePursuitDelayClearMinDistMeters;
+
+        /// <summary>
+        /// Deferred combat-physics promotion check (T-194):
+        /// During darakMutantHeadSpawnActionData (f=0..296), head must keep vanilla ColliderType=None (6) and
+        /// darakMutantHeadCharCtrlData (0x00400800) so the +6.936m RmCurve flight is never blocked.
+        /// After the spawn action ends, promote (and re-promote on Quantum rollback) until both
+        /// Cylinder collider and DarakMutantCharCtrlData are active.
+        /// </summary>
+        public static bool NeedsCombatPhysicsPromotion(int currentColliderType, long currentCharCtrlDataGuid)
+            => currentColliderType != PhysicsColliderTypeCylinder ||
+               currentCharCtrlDataGuid != DarakMutantCharCtrlDataGuid;
 
         public static long ResolveHeadActionSpeedScalarRaw(bool enraged, bool pincerAmbush = false)
         {

@@ -13,7 +13,7 @@ internal static class Program
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
         "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
-        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "keepers", "keepers-hud", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "keepers-standby", "broken-vow-ground",
+        "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "boss-room-encounter", "fourth-custom-boss", "keepers", "keepers-hud", "expansion-runtime", "fifth-entry", "ritual-animator", "ritual-view", "keepers-standby", "broken-vow-ground",
     };
 
     private static int Main()
@@ -130,7 +130,8 @@ internal static class Program
             MelonPreferences.Existing["enable_keepers_coordinator"] = true;
             var mod = Initialize();
             mod.OnLateInitializeMelon();
-            Assert(Boundary.Calls.Contains("fourth-runtime") && Boundary.ConfiguredExpansion.EnableKeepersCoordinator, "classic route or diagnostics lost");
+            Assert(Boundary.ConfiguredFourthDefaultToKeepers == false, "fourth config defaultToKeepers should follow enable_fourth_keepers=false");
+            Assert(Boundary.Calls.Contains("fourth-runtime") && Boundary.Calls.Contains("boss-room-encounter") && Boundary.Calls.Contains("fourth-custom-boss") && Boundary.ConfiguredExpansion.EnableKeepersCoordinator, "classic/custom route or diagnostics lost");
             Assert(!Boundary.Calls.Any(call => call.StartsWith("keepers")), "disabled keepers hooks installed");
         });
         Run("optional HUD failure stops replacement hooks without sealing fourth or fifth", () =>
@@ -170,7 +171,7 @@ internal static class Program
         {
             var mod = Initialize();
             mod.OnApplicationQuit();
-            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,keepers-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
+            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,keepers-stop,fourth-custom-boss-stop,boss-room-encounter-stop,fifth-entry-stop,expansion-runtime-stop,third-flush,fourth-flush,fifth-flush,phase2-stop", string.Join(",", Boundary.Calls));
         });
         Console.WriteLine("Player configuration tests: " + (_tests - _failures) + "/" + _tests + " passed (managed entry point only; no game DLL execution)");
         return _failures == 0 ? 0 : 1;
