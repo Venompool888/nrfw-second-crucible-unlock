@@ -60,6 +60,13 @@ internal static class StaffMixTests
         }
     }
 
+    internal static void CheckLocal(JadeStaffBank samples, Action<bool, string> check)
+    {
+        var mix = JadeWwiseBank.Build(samples, .65f)!;
+        check(mix.Count == 30, "All thirty local takes are mounted once, including the shared low sweep");
+        Verify(mix, samples, .65f, check);
+    }
+
     // Read back the emitted v145 directory. Follow each event through its Play action,
     // sound, output bus and attenuation, then walk the media index to the actual PCM.
     private static void Verify(JadeWwiseBank bank, JadeStaffBank samples, float trim, Action<bool, string> check)
@@ -121,10 +128,17 @@ internal static class StaffMixTests
                 Enumerable.Range(0, pcm.Length).All(i => BitConverter.ToInt16(b, wav + 52 + 2 * i) == pcm[i]),
                 "Positional PCM reaches the expected mix with distance attenuation and environmental send");
         }
-        Route(samples.Motion(JadeTone.Jab1, 0), 3645673635u);
-        Route(samples.Motion(JadeTone.LowSweep, 2), 3645673635u);
-        Route(samples.Hit(JadeImpact.Heavy, 1), 251925196u);
-        Route(samples.Hit(JadeImpact.Boot, 3), 251925196u);
-        Route(samples.Hit(JadeImpact.Guard, 0), 3451714315u);
+        var events = new HashSet<uint>();
+        foreach (var (pcm, impact) in samples.Voices().DistinctBy(t => t.Pcm))
+        {
+            events.Add(bank.EventId(pcm));
+            Route(pcm, impact switch
+            {
+                JadeImpact.None => 3645673635u,
+                JadeImpact.Guard => 3451714315u,
+                _ => 251925196u
+            });
+        }
+        check(!events.Contains(0) && events.Count == bank.Count, "Every take resolves to a unique playable event");
     }
 }

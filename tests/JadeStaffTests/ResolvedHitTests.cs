@@ -89,6 +89,7 @@ internal static class ResolvedHitTests
         var bank = JadeStaffBank.Load(dir);
         check(bank.Count == 30 && bank.HasHits && bank.Motion(JadeTone.LowSweep, 2).Length == 203 * 48,
             "All private motion, hit, guard and foot variants are readable");
+        StaffMixTests.CheckLocal(bank, check);
         foreach (var s in Enum.GetValues<JadeImpact>().Where(k=>k != JadeImpact.None))
         {
             int variants = s is JadeImpact.Boot or JadeImpact.Finish ? 4 : 3;
