@@ -18,6 +18,7 @@ namespace NRFWJadeStaff
         private const float SharpTurn = .81915f; // cos(70 degrees / 2)
         private readonly float _frames, _lead, _lever;
         private readonly V _radial;
+        private readonly float _forward, _extended, _shoulder;
         private readonly int _rearAnkle, _frontHip, _frontKnee;
         internal bool Active => _frames > 0;
         internal Quat? Apex { get; }
@@ -40,6 +41,23 @@ namespace NRFWJadeStaff
             var axis = Axis(source.LocalRotation);
             _lever = V.Dot(offset, axis);
             _radial = offset - _lever * axis;
+            // Forward low cuts need space for the turn. The 254F light can
+            // already be at full extension when its last render was late.
+            float low = apex.HasValue ? lead / FirstContact : 0;
+            _forward = low * JadePoseBlend.Smooth((axis.Z - .54f) / .31f);
+            _extended = JadePoseBlend.Smooth((source.LocalScale.Z - .66f) / .34f);
+            _shoulder = apex.HasValue ? (1 - low) * JadePoseBlend.Smooth(lead / .6f) : 0;
+        }
+
+        // A small wrist angle can still move the end of a long staff by
+        // several centimetres. Measure the larger end displacement in the
+        // same root space and reference scale used by the authored tracks.
+        internal static float TipDistance(WeaponPose6DoF a, WeaponPose6DoF b)
+        {
+            var offset = Position(a.LocalPosition) - Position(b.LocalPosition);
+            var change = JadeCombatClips.StaffHalfLength *
+                (Axis(a.LocalRotation) * a.LocalScale.Z - Axis(b.LocalRotation) * b.LocalScale.Z);
+            return MathF.Sqrt(Math.Max((offset + change).LengthSquared(), (offset - change).LengthSquared()));
         }
 
         internal static JadeChargeGrip Begin(long from, long to, float shownSeconds,
@@ -65,8 +83,13 @@ namespace NRFWJadeStaff
             // A skipped hold has no displayed lift, even on a coarse tick.
             float raised = light ? 0 : JadePoseBlend.Smooth((shownSeconds * 60 - Catch) / (Lift - Catch));
             float first = Math.Min(FirstContact, contact.First);
-            return new JadeChargeGrip(first + (Math.Min(first, 3) - first) * raised,
-                first * (1 - raised), source, palm, clip.WeaponTrack[0].LocalRotation);
+            var apex = clip.WeaponTrack[0];
+            // Shorten the cut continuously as the hold approaches the
+            // authored apex. At 20 cm of remaining travel per blend key
+            // a near match no longer stalls the downswing for three keys.
+            float settle = Math.Clamp(TipDistance(source, apex) / .20f, .25f, 3f);
+            return new JadeChargeGrip(first + (Math.Min(first, settle) - first) * raised,
+                first * (1 - raised), source, palm, apex.LocalRotation);
         }
 
         // On the calibrated 254F pair the rear toes dip below local ground
@@ -89,6 +112,43 @@ namespace NRFWJadeStaff
         // contact. Do not ask the tips to cover the entire arc at full reach.
         internal float TurnWeight(float w) =>
             Apex.HasValue ? w + (_lead / FirstContact) * w * (1 - w) / 3 : w;
+
+        // Root-space direction offsets fitted to the light / D2 pair.
+        // Keep the pole on the outside of the shoulder as the palm passes
+        // overhead. Steer the shaft with a swing only, preserving its roll.
+        // Both the steering and the hand slide vanish at the cut endpoints.
+        internal Quat Steer(Quat rotation, float turn)
+        {
+            if (!Active || turn <= 0 || turn >= 1) return rotation;
+            V offset;
+            if (Apex.HasValue)
+            {
+                if (_forward == 0 && _shoulder == 0) return rotation;
+                float z = 2 * turn - 1;
+                var folded = new V(.86f, .44f, -.25f - .17f * z);
+                var longStaff = new V(1 + .25f * z, .32f - .28f * z, -.36f * z * z);
+                offset = _forward * V.Lerp(folded, longStaff, _extended) + _shoulder * new V(.36f, 0, -.10f);
+            }
+            else
+            {
+                if (_frontHip < 0) return rotation;
+                offset = .12f * V.UnitX;
+            }
+            return Swing(rotation, turn, offset);
+        }
+
+        private static Quat Swing(Quat rotation, float turn, V offset)
+        {
+            var axis = Axis(rotation);
+            var aim = axis + 4 * turn * (1 - turn) * offset;
+            if (aim.LengthSquared() < .01f) return rotation;
+            var desired = V.Normalize(aim);
+            float dot = V.Dot(axis, desired);
+            if (dot < -.95f) return rotation;
+            var swing = Q.Normalize(new Q(V.Cross(axis, desired), 1 + dot));
+            var q = swing * Rotation(rotation);
+            return new Quat(q.X, q.Y, q.Z, q.W).Normalized();
+        }
 
         private bool InHandoff(float frame) => Active && frame < _frames - FrameEpsilon;
         private static bool InRecovery(float frame, JadeStaffReach contact) =>
@@ -152,9 +212,12 @@ namespace NRFWJadeStaff
                     Rotation(clip.WeaponTrack[15].LocalRotation))) < SharpTurn)
             {
                 float t = (f - TurnStart) / (TurnEnd - TurnStart);
-                pose = pose with { LocalRotation = Quat.Slerp(
+                var turn = Quat.Slerp(
                     JadePoseBlend.StaffRotation(clip.WeaponTrack, TurnStart),
-                    JadePoseBlend.StaffRotation(clip.WeaponTrack, TurnEnd), t + .5f * t * (1 - t)) };
+                    JadePoseBlend.StaffRotation(clip.WeaponTrack, TurnEnd), t + .5f * t * (1 - t));
+                // A straight slerp through the crouch crosses the right leg at
+                // F20. Arc out and up, rejoining the authored stance at F23.
+                pose = pose with { LocalRotation = Swing(turn, t, new V(.40f, .18f, 0)) };
             }
             var axis = Axis(pose.LocalRotation);
             float lever = V.Dot(offset, axis);
@@ -164,6 +227,14 @@ namespace NRFWJadeStaff
                 // Retain the old lever while turning. The linear centre can be
                 // far off the arc, so trust its projection only as we converge.
                 lever = (1 - w) * _lever + w * w * w * lever;
+                if (_forward > 0)
+                {
+                    // Slide towards the turning end as it clears the knee,
+                    // then release the slide as the staff reaches full length.
+                    float t = TurnWeight(w), z = 2 * t - 1;
+                    float slide = .03f + (.55f + (.25f + .30f * z) * _extended) * z * z;
+                    lever -= 4 * t * (1 - t) * _forward * slide;
+                }
             }
             var center = palm + Math.Clamp(lever, -half, half) * axis;
             if (blending)

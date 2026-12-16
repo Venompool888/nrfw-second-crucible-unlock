@@ -421,7 +421,8 @@ namespace NRFWJadeStaff
 
         // An already aligned cut needs no extra easing. Blending that pair
         // would stall the first frames and then accelerate to catch up.
-        internal static bool MatchesStart(JadeMotionClip clip, Vec3 hips, Quat[] joints, WeaponPose6DoF staff)
+        internal static bool MatchesStart(JadeMotionClip clip, Vec3 hips, Quat[] joints, WeaponPose6DoF staff,
+            Vec3? chargePalm = null)
         {
             static bool Close(Vec3 a, Vec3 b) =>
                 MathF.Abs(a.X - b.X) < 0.01f && MathF.Abs(a.Y - b.Y) < 0.01f && MathF.Abs(a.Z - b.Z) < 0.01f;
@@ -429,6 +430,9 @@ namespace NRFWJadeStaff
             for (int i = 0; i < clip.BoneNames.Length; i++)
                 if (MathF.Abs(Dot(joints[i], clip.BoneLocalRotations[i])) < 0.9998f) return false;
             var first = clip.HasWeaponTrack ? clip.WeaponTrack[0] : WeaponPose6DoF.Hidden;
+            if (clip.ClipId == JadeStaffPolicy.ClipChargeD2 && first.Visible && staff.Visible &&
+                chargePalm is { IsFinite: true } && JadeChargeGrip.TipDistance(staff, first) > .0001f)
+                return false;
             return first.Visible == staff.Visible && (!staff.Visible ||
                 (Close(first.LocalPosition, staff.LocalPosition) && Close(first.LocalScale, staff.LocalScale) &&
                  MathF.Abs(Dot(first.LocalRotation, staff.LocalRotation)) >= 0.9998f));
@@ -479,9 +483,15 @@ namespace NRFWJadeStaff
             var rotation = Charge.Apex is { } apex && MathF.Abs(Dot(from, to)) < .5f
                 ? BlendArc(from, to, turn, Dot(from, apex) * Dot(to, apex) < 0 ? -1 : 1)
                 : BlendRotation(from, to, previous, turn);
+            rotation = Charge.Steer(rotation, turn);
             var scale = Vec3.Lerp(Source.LocalScale, pose.LocalScale, weight);
-            if (Charge.Apex.HasValue && Source.LocalScale.Z < pose.LocalScale.Z)
-                scale = scale with { Z = Source.LocalScale.Z + weight * weight * (scale.Z - Source.LocalScale.Z) };
+            if (Charge.Active && Source.LocalScale.Z < pose.LocalScale.Z)
+            {
+                // Delay extension until the turn clears the body. The base
+                // lerp supplies one power of w, for w² on lift and w⁴ on cut.
+                float extension = Charge.Apex.HasValue ? weight * weight * weight : weight;
+                scale = scale with { Z = Source.LocalScale.Z + extension * (scale.Z - Source.LocalScale.Z) };
+            }
             return new WeaponPose6DoF(Vec3.Lerp(Source.LocalPosition, pose.LocalPosition, weight),
                 rotation, scale, true);
         }

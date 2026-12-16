@@ -411,7 +411,8 @@ namespace NRFWJadeStaff
                     prior.Start + previous.NextAttackStartFrame == studio.Start &&
                     System.Math.Abs(state.LastClipTime * 60 - previous.NextAttackStartFrame) <= 3;
                 state.AlignedStart = state.HasCrossfadeSource && actionChanged &&
-                    (joined || JadePoseBlend.MatchesStart(clip, state.LastAppliedHips, state.LastAppliedRots, state.LastAppliedWeapon));
+                    (joined || JadePoseBlend.MatchesStart(clip, state.LastAppliedHips, state.LastAppliedRots,
+                        state.LastAppliedWeapon, state.LastChargePalm));
                 if (state.HasCrossfadeSource)
                 {
                     bool handoff = actionChanged && !state.Blend.Releasing && state.LastWeight >= 0.999f && !state.AlignedStart;
