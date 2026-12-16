@@ -15,6 +15,7 @@ try {
     $Dotnet = Set-NrfwBuildEnvironment -Root $base -Dotnet $Dotnet -IsolateDotnetHome
     Assert-NrfwBoardUnchanged $base
     & (Join-Path $base 'tests/NrfwReportDir.Tests.ps1')
+    & (Join-Path $base 'tests/NrfwKnowledgeBase.Tests.ps1')
     $hasGit = [bool](Get-Command git -CommandType Application -ErrorAction SilentlyContinue)
     if ($hasGit) {
         & (Join-Path $base 'tests/WorkflowGate.Tests.ps1') -Dotnet $Dotnet
@@ -77,6 +78,6 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$arsenal,$arsenalVersion)
     RunSdk @('run','--project',(Join-Path $base 'tools/TieShanKaoHookAudit/TieShanKaoHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$tieShanKao)
     RunSdk @('run','--project',(Join-Path $base 'tools/DarakDualBossHookAudit/DarakDualBossHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$darakDualBoss,$darakDualBossVersion)
-    if ($hasGit) { 'PASS: 8 plugin builds, 1 tool build, 16 managed test suites (including build metadata), 10 PowerShell regression suites, and 8 hook/IL metadata audits (no hash enforcement).' }
-    else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 2 PowerShell suites passed. Rerun with Git for the full gate.' }
+    if ($hasGit) { 'PASS: 8 plugin builds, 1 tool build, 16 managed test suites (including build metadata), 12 PowerShell regression suites, and 8 hook/IL metadata audits (no hash enforcement).' }
+    else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 4 PowerShell suites passed. Rerun with Git for the full gate.' }
 } finally { Restore-NrfwEnvironment $saved }
