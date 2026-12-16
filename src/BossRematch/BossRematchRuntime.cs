@@ -1,458 +1,228 @@
 using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
+using System.Threading;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
+using Nrfw;
 
 namespace BossRematch
 {
-    internal sealed class LiveBossStatus
+    internal sealed record LiveBossStatus
     {
-        public string BossKey { get; set; }
-        public long StrategyGuid { get; set; }
-        public int BattleState { get; set; }
-        public bool DirectorLoaded { get; set; }
-        public bool SpawnerLoaded { get; set; }
-        public DateTime LastSeenUtc { get; set; }
-        public DateTime? DefeatedSinceUtc { get; set; }
-        public int ResetCount { get; set; }
+        public long StrategyGuid { get; init; }
+        public IntPtr Director { get; init; }
+        public ulong Spawner { get; init; }
+        public int BattleState { get; init; }
+        public bool DirectorLoaded => Director != IntPtr.Zero;
+        public bool SpawnerLoaded => Spawner != 0;
+        public DateTime LastSeenUtc { get; init; }
+        public int DefeatedFrame { get; init; } = -1;
+        public DateTime DirectorSeenUtc { get; init; }
+        public DateTime SpawnerSeenUtc { get; init; }
+        public int ResetCount { get; init; }
     }
 
-    /// <summary>
-    /// Module A: Runtime-only overworld Boss rematch & in-place arena/spawner reset.
-    /// Never writes save files, never clears QuestSteps, and never strips WorldEvents from the save.
-    /// Automatically suspends all runtime overrides if a multiplayer session is detected.
-    /// </summary>
     internal static class BossRematchRuntime
     {
-        private sealed class ManualResetRequest
-        {
-            public bool Force;
-            public DateTime RequestedUtc;
-        }
-
+        private sealed record Reset(ActorStamp Actor, IntPtr Director, ulong Spawner, bool Force, long Until);
+        private static volatile ActorStamp _actor = new(0, 0);
+        private static readonly ConcurrentDictionary<string, LiveBossStatus> Live = new();
+        private static readonly ConcurrentDictionary<string, Reset> Requested = new(), Approved = new();
+        [ThreadStatic] private static (string Key, Reset Request) _executing;
+        private static volatile int _mode;
         private static BossRematchConfig _config;
-        private static bool _enabled;
-        private static int _errors;
-        private static int _lastVerifiedFrame = -1;
-
-        // 0 = undecided, 1 = single-player allowed, 2 = multiplayer blocked
-        private static volatile int _sessionState;
-        private static bool _mpWarningLogged;
-
-        private static readonly ConcurrentDictionary<string, LiveBossStatus> LiveStatus =
-            new(StringComparer.OrdinalIgnoreCase);
-        private static readonly ConcurrentDictionary<string, ManualResetRequest> PendingDirectorResets =
-            new(StringComparer.OrdinalIgnoreCase);
-        private static readonly ConcurrentDictionary<string, ManualResetRequest> PendingSpawnerRespawns =
-            new(StringComparer.OrdinalIgnoreCase);
-        private static volatile string[] _pendingKeysCache = Array.Empty<string>();
-
-        internal static bool IsSinglePlayerAllowedNow => _sessionState == 1;
-        internal static bool IsMultiplayerBlockedNow => _sessionState == 2;
+        internal static bool IsSinglePlayerAllowedNow => _actor.Hero != 0;
+        internal static bool IsMultiplayerBlockedNow => _mode == 2;
         internal static int LoadedDirectorCount
         {
-            get
-            {
-                int count = 0;
-                DateTime cutoff = DateTime.UtcNow.AddSeconds(-5);
-                foreach (var kv in LiveStatus)
-                    if (kv.Value.DirectorLoaded && kv.Value.LastSeenUtc >= cutoff)
-                        count++;
-                return count;
-            }
+            get { int n = 0; foreach (var s in Live.Values) if (s.DirectorLoaded && Fresh(s)) n++; return n; }
         }
+        private static bool Fresh(LiveBossStatus s) => (DateTime.UtcNow - s.DirectorSeenUtc).TotalSeconds <= 5;
 
         internal static void Install(HarmonyLib.Harmony owner, BossRematchConfig config)
         {
-            _config = config ?? throw new ArgumentNullException(nameof(config));
-            _errors = 0;
-            _lastVerifiedFrame = -1;
-            _sessionState = 0;
-            _mpWarningLogged = false;
-            LiveStatus.Clear();
-            PendingDirectorResets.Clear();
-            PendingSpawnerRespawns.Clear();
-
-            BossRematchLog.Patch(
-                owner,
-                typeof(BossBattleDirectorStrategyData),
-                "IsBossAlreadyDefeated",
-                new[] { typeof(Frame) },
-                typeof(BossRematchRuntime),
-                postfix: nameof(AfterIsBossAlreadyDefeated),
-                expectedReturnType: typeof(bool));
-
-            BossRematchLog.Patch(
-                owner,
-                typeof(BossBattleDirectorStrategyData),
-                "IsBossBlockedByConditions",
-                new[] { typeof(Frame) },
-                typeof(BossRematchRuntime),
-                postfix: nameof(AfterIsBossBlockedByConditions),
-                expectedReturnType: typeof(bool));
-
-            BossRematchLog.Patch(
-                owner,
-                typeof(NpcSpawnerData),
-                "DoesMeetSpawnConditions",
-                new[] { typeof(Frame), typeof(NpcInstanceData), typeof(NpcSpawnerData.SpawnFlags) },
-                typeof(BossRematchRuntime),
-                postfix: nameof(AfterDoesMeetSpawnConditions),
-                expectedReturnType: typeof(bool));
-
-            BossRematchLog.Patch(
-                owner,
-                typeof(BossBattleDirector),
-                "Update",
-                new[] { typeof(Frame) },
-                typeof(BossRematchRuntime),
-                postfix: nameof(AfterBossBattleDirectorUpdate),
-                expectedReturnType: typeof(void));
-
-            BossRematchLog.Patch(
-                owner,
-                typeof(BossEnemySpawnerOverride),
-                "OnUpdateEntityInstance",
-                new[] { typeof(Frame), typeof(FP), typeof(EntityRef) },
-                typeof(BossRematchRuntime),
-                postfix: nameof(AfterBossSpawnerUpdate),
-                expectedReturnType: typeof(void));
-
-            _enabled = true;
-            BossRematchLog.Write("[rematch] installed 5 runtime hooks (BossBattleDirectorStrategyData, NpcSpawnerData, BossBattleDirector, BossEnemySpawnerOverride); bosses=" +
-                BossRematchPolicy.OverworldBosses.Length);
+            _config = config;
+            BossRematchLog.Patch(owner, typeof(MoonQuantumGame), "OnDestroy", Type.EmptyTypes, typeof(BossRematchRuntime), prefix: nameof(BeforeGameDestroy), expectedReturnType: typeof(void));
+            BossRematchLog.Patch(owner, typeof(SystemSetup), "CreateSystems", new[] { typeof(RuntimeConfig), typeof(SimulationConfig) }, typeof(BossRematchRuntime), postfix: nameof(AfterCreateSystems), expectedReturnType: typeof(Il2CppReferenceArray<SystemBase>));
+            BossRematchLog.Patch(owner, typeof(BossBattleDirectorStrategyData), "IsBossAlreadyDefeated", new[]{typeof(Frame)}, typeof(BossRematchRuntime), postfix: nameof(AfterIsBossAlreadyDefeated), expectedReturnType: typeof(bool));
+            BossRematchLog.Patch(owner, typeof(BossBattleDirectorStrategyData), "IsBossBlockedByConditions", new[]{typeof(Frame)}, typeof(BossRematchRuntime), postfix: nameof(AfterIsBossBlockedByConditions), expectedReturnType: typeof(bool));
+            BossRematchLog.Patch(owner, typeof(NpcSpawnerData), "DoesMeetSpawnConditions", new[]{typeof(Frame),typeof(NpcInstanceData),typeof(NpcSpawnerData.SpawnFlags)}, typeof(BossRematchRuntime), postfix: nameof(AfterDoesMeetSpawnConditions), expectedReturnType: typeof(bool));
+            BossRematchLog.Patch(owner, typeof(BossBattleDirector), "Update", new[]{typeof(Frame)}, typeof(BossRematchRuntime), postfix: nameof(AfterBossBattleDirectorUpdate), expectedReturnType: typeof(void));
+            BossRematchLog.Patch(owner, typeof(BossEnemySpawnerOverride), "OnUpdateEntityInstance", new[]{typeof(Frame),typeof(FP),typeof(EntityRef)}, typeof(BossRematchRuntime), postfix: nameof(AfterBossSpawnerUpdate), expectedReturnType: typeof(void));
         }
 
+        internal static void AfterCreateSystems(Il2CppReferenceArray<SystemBase> __result)
+        {
+            try { if (__result != null) ResetSession(); }
+            catch (Exception e) { Fail(nameof(AfterCreateSystems), e); }
+        }
+        internal static void BeforeGameDestroy()
+        {
+            try { ResetSession(); }
+            catch (Exception e) { Fail(nameof(BeforeGameDestroy), e); }
+        }
         internal static void ResetSession()
         {
-            _sessionState = 0;
-            _lastVerifiedFrame = -1;
-            _mpWarningLogged = false;
-            LiveStatus.Clear();
-            PendingDirectorResets.Clear();
-            PendingSpawnerRespawns.Clear();
-            _pendingKeysCache = Array.Empty<string>();
+            _actor = new(_actor.Generation + 1, 0);
+            ClearRequests("new-session"); Live.Clear(); _mode = 0;
+            HookFaults.Reset(); MoveInjectionRuntime.ResetSession();
+            BossRematchLog.Write("[rematch] session generation=" + _actor.Generation);
         }
-
+        private static void ClearRequests(string reason)
+        {
+            int count = Requested.Count + Approved.Count;
+            Requested.Clear(); Approved.Clear();
+            if (count != 0) BossRematchLog.Write($"[rematch] dropped {count} requests: {reason}");
+        }
         internal static bool RequestManualReset(string bossKey, bool force)
         {
-            if (!BossRematchPolicy.TryGetBossByKey(bossKey, out var spec))
-                return false;
-            if (!IsSinglePlayerAllowedNow)
-            {
-                BossRematchLog.Write("[rematch] manual reset ignored (single-player check not satisfied): " + spec.Key);
-                return false;
-            }
-
-            var req = new ManualResetRequest { Force = force, RequestedUtc = DateTime.UtcNow };
-            PendingDirectorResets[spec.Key] = req;
-            PendingSpawnerRespawns[spec.Key] = req;
-            RebuildPendingKeysCache();
-            BossRematchLog.Write("[rematch] queued in-place reset: boss=" + spec.Key + "; force=" + force);
+            return RequestManualReset(bossKey, force, _actor);
+        }
+        private static bool RequestManualReset(string bossKey, bool force, ActorStamp actor)
+        {
+            if (HookFaults.Disabled(nameof(AfterBossBattleDirectorUpdate)) || HookFaults.Disabled(nameof(AfterBossSpawnerUpdate)) || actor.Hero == 0 || !BossRematchPolicy.TryGetBossByKey(bossKey, out var spec) ||
+                !Live.TryGetValue(spec.Key, out var s) || !s.DirectorLoaded || !Fresh(s)) return false;
+            Requested[spec.Key] = new(actor, s.Director, s.Spawner, force, Environment.TickCount64 + 10000);
+            BossRematchLog.Write($"[rematch] queued boss={spec.Key}; generation={actor.Generation}; hero={actor.Hero}; force={force}");
             return true;
         }
-
         internal static int RequestManualResetAllLoaded(bool force)
         {
-            if (!IsSinglePlayerAllowedNow) return 0;
-            int queued = 0;
-            DateTime cutoff = DateTime.UtcNow.AddSeconds(-5);
-            foreach (var kv in LiveStatus)
-            {
-                if ((kv.Value.DirectorLoaded || kv.Value.SpawnerLoaded) && kv.Value.LastSeenUtc >= cutoff)
-                {
-                    if (RequestManualReset(kv.Key, force))
-                        queued++;
-                }
-            }
-            return queued;
+            var actor = _actor;
+            int n = 0; foreach (var k in Live.Keys) if (RequestManualReset(k, force, actor)) n++; return n;
         }
-
-        internal static LiveBossStatus GetStatus(string bossKey)
+        internal static LiveBossStatus GetStatus(string key) => Live.TryGetValue(key, out var s) ? s : null;
+        private static bool Observe(Frame f)
         {
-            return LiveStatus.TryGetValue(bossKey, out var st) ? st : null;
-        }
-
-        private static bool EvaluateSessionSinglePlayer(Frame frame)
-        {
-            if (frame == null) return false;
+            bool solo;
+            ulong hero;
             try
             {
-                if (frame.IsVerified)
+                if (f == null || !f.IsVerified)
                 {
-                    int number = frame.Number;
-                    if (_lastVerifiedFrame >= 0 && number < _lastVerifiedFrame)
-                    {
-                        ResetSession();
-                        BossRematchLog.Write("[rematch] detected new simulation session (frame=" + number + ")");
-                    }
-                    _lastVerifiedFrame = number;
+                    DropPending("unverified");
+                    return false;
                 }
+                solo = f.Game?.IsOffline == true && BossRematchPolicy.IsSinglePlayerAllowed(true, f.PlayerConnectedCount);
+                hero = solo ? f.GetPlayerHero(0).Raw : 0;
             }
-            catch (Exception)
+            catch
             {
+                if (_actor.Hero != 0) { _actor = new(_actor.Generation, 0); Live.Clear(); ClearRequests("permission unknown"); }
+                _mode = 0;
+                DropPending("permission unknown");
+                throw;
             }
-
-            if (_sessionState != 0) return _sessionState == 1;
-
-            bool verified = false;
-            try { verified = frame.IsVerified; } catch (Exception) { }
-            if (!verified) return false;
-
-            bool? isOffline = null;
-            int connected = 1;
-            try
+            if (_actor.Hero != hero)
             {
-                var game = frame.Game;
-                if (game != null) isOffline = game.IsOffline;
+                _actor = new(_actor.Generation, hero);
+                Live.Clear(); ClearRequests("hero/permission changed");
             }
-            catch (Exception)
-            {
-            }
-            if (!isOffline.HasValue)
-            {
-                try { isOffline = frame.IsAuthoritativeVerified; } catch (Exception) { }
-            }
-            try { connected = frame.PlayerConnectedCount; } catch (Exception) { }
-
-            bool allowed = BossRematchPolicy.IsSinglePlayerAllowed(isOffline, connected);
-            _sessionState = allowed ? 1 : 2;
-            if (!allowed && !_mpWarningLogged)
-            {
-                _mpWarningLogged = true;
-                BossRematchLog.Write("[rematch] single-player guard ACTIVE: online/multiplayer session detected (offline=" +
-                    (isOffline.HasValue ? isOffline.Value.ToString() : "?") + "; connected=" + connected + "); runtime Boss rematch suspended.");
-            }
-            else if (allowed)
-            {
-                BossRematchLog.Write("[rematch] session verified as single-player (offline=" + isOffline + "; connected=" + connected + ")");
-            }
-            return allowed;
+            _mode = solo ? 1 : 2;
+            return hero != 0;
         }
-
-        private static IReadOnlyCollection<string> SnapshotPendingKeys() => _pendingKeysCache;
-
-        private static void RebuildPendingKeysCache()
+        private static void DropPending(string reason)
         {
-            if (PendingDirectorResets.IsEmpty && PendingSpawnerRespawns.IsEmpty)
-            {
-                _pendingKeysCache = Array.Empty<string>();
-                return;
-            }
-            var keys = new List<string>();
-            foreach (var k in PendingDirectorResets.Keys) keys.Add(k);
-            foreach (var k in PendingSpawnerRespawns.Keys)
-                if (!keys.Contains(k)) keys.Add(k);
-            _pendingKeysCache = keys.Count == 0 ? Array.Empty<string>() : keys.ToArray();
+            if (!Requested.IsEmpty || !Approved.IsEmpty) ClearRequests(reason);
         }
-
+        private static bool Bypass(string key)
+        {
+            var cfg = _config.Current;
+            return BossRematchPolicy.IsBossRematchEnabled(key, cfg.Auto, cfg.Keys) ||
+                (_executing.Key == key && Valid(_executing.Request)) || (Approved.TryGetValue(key, out var r) && Valid(r));
+        }
+        private static bool Valid(Reset r) => r.Actor.Allows(_actor, true, _mode == 1) && BossRematchPolicy.RequestFresh(Environment.TickCount64, r.Until);
+        private static void Fail(string site, Exception e) => HookFaults.Fail(site, e, BossRematchLog.Write);
         private static void AfterIsBossAlreadyDefeated(BossBattleDirectorStrategyData __instance, Frame __0, ref bool __result)
         {
-            if (!_enabled || !__result || __instance == null || __0 == null || _config == null) return;
-            try
-            {
-                bool sp = EvaluateSessionSinglePlayer(__0);
-                long stratGuid = __instance.Guid.Value;
-                if (BossRematchPolicy.ShouldBypassDefeatCheck(
-                    stratGuid,
-                    sp,
-                    _config.AutoRematchAll.Value,
-                    _config.SnapshotEnabledBossKeys(),
-                    SnapshotPendingKeys()))
-                {
-                    __result = false;
-                }
-            }
-            catch (Exception e)
-            {
-                RecordError("IsBossAlreadyDefeated", e);
-            }
+            try { const string s = nameof(AfterIsBossAlreadyDefeated); if (HookFaults.Disabled(s)) return;
+                if (__result && Observe(__0) && BossRematchPolicy.TryGetBossByStrategyGuid(__instance.Guid.Value, out var b) && Bypass(b.Key)) __result = false;
+                HookFaults.Success(s); }
+            catch (Exception e) { Fail(nameof(AfterIsBossAlreadyDefeated), e); }
         }
-
         private static void AfterIsBossBlockedByConditions(BossBattleDirectorStrategyData __instance, Frame __0, ref bool __result)
         {
-            if (!_enabled || !__result || __instance == null || __0 == null || _config == null) return;
-            try
-            {
-                bool sp = EvaluateSessionSinglePlayer(__0);
-                long stratGuid = __instance.Guid.Value;
-                if (BossRematchPolicy.ShouldBypassDefeatCheck(
-                    stratGuid,
-                    sp,
-                    _config.AutoRematchAll.Value,
-                    _config.SnapshotEnabledBossKeys(),
-                    SnapshotPendingKeys()))
-                {
-                    __result = false;
-                }
-            }
-            catch (Exception e)
-            {
-                RecordError("IsBossBlockedByConditions", e);
-            }
+            try { const string s = nameof(AfterIsBossBlockedByConditions); if (HookFaults.Disabled(s)) return;
+                if (__result && Observe(__0) && BossRematchPolicy.TryGetBossByStrategyGuid(__instance.Guid.Value, out var b) && Bypass(b.Key)) __result = false;
+                HookFaults.Success(s); }
+            catch (Exception e) { Fail(nameof(AfterIsBossBlockedByConditions), e); }
         }
-
         private static void AfterDoesMeetSpawnConditions(Frame __0, NpcInstanceData __1, NpcSpawnerData.SpawnFlags __2, ref bool __result)
         {
-            if (!_enabled || __result || __0 == null || __1 == null || _config == null) return;
-            try
-            {
-                bool sp = EvaluateSessionSinglePlayer(__0);
-                long spawnerOverrideGuid = __1.SpawnerOverride.Id.Value;
-                if (spawnerOverrideGuid == 0L) return;
-                if (BossRematchPolicy.ShouldBypassSpawnerConditions(
-                    spawnerOverrideGuid,
-                    sp,
-                    _config.AutoRematchAll.Value,
-                    _config.SnapshotEnabledBossKeys(),
-                    SnapshotPendingKeys()))
-                {
-                    __result = true;
-                }
-            }
-            catch (Exception e)
-            {
-                RecordError("DoesMeetSpawnConditions", e);
-            }
+            try { const string s = nameof(AfterDoesMeetSpawnConditions); if (HookFaults.Disabled(s)) return;
+                if (!__result && Observe(__0) && __1 != null && BossRematchPolicy.TryGetBossBySpawnerOverrideGuid(__1.SpawnerOverride.Id.Value, out var b) && Bypass(b.Key)) __result = true;
+                HookFaults.Success(s); }
+            catch (Exception e) { Fail(nameof(AfterDoesMeetSpawnConditions), e); }
         }
-
-        private static void AfterBossBattleDirectorUpdate(BossBattleDirector __instance, Frame __0)
+        internal static void AfterBossBattleDirectorUpdate(BossBattleDirector __instance, Frame __0)
         {
-            if (!_enabled || __instance == null || __0 == null || _config == null) return;
-            try
+            try { const string s = nameof(AfterBossBattleDirectorUpdate); if (HookFaults.Disabled(s)) return;
+                if (Observe(__0) && __instance != null) Director(__instance, __0);
+                HookFaults.Success(s); }
+            catch (Exception e) { Fail(nameof(AfterBossBattleDirectorUpdate), e); }
+        }
+        private static void Director(BossBattleDirector d, Frame f)
+        {
+            long guid = d.StrategyData.Id.Value;
+            if (!BossRematchPolicy.TryGetBossByStrategyGuid(guid, out var spec)) return;
+            int state = (int)d.GetBattleState(f);
+            var now = DateTime.UtcNow;
+            var s = GetStatus(spec.Key) ?? new();
+            if (s.Director != d.Pointer || s.StrategyGuid != guid || s.BattleState != state || (now - s.DirectorSeenUtc).TotalSeconds >= 1)
             {
-                bool sp = EvaluateSessionSinglePlayer(__0);
-                long stratGuid = __instance.StrategyData.Id.Value;
-                if (!BossRematchPolicy.TryGetBossByStrategyGuid(stratGuid, out var spec)) return;
-
-                int state = (int)__instance.GetBattleState(__0);
-                DateTime now = DateTime.UtcNow;
-
-                var status = LiveStatus.GetOrAdd(spec.Key, _ => new LiveBossStatus
+                int start = state != BossRematchPolicy.BossStateDefeated ? -1 :
+                    s.Director == d.Pointer && s.DefeatedFrame >= 0 ? s.DefeatedFrame : f.Number;
+                Live[spec.Key] = s = s with { Director = d.Pointer, StrategyGuid = guid, BattleState = state,
+                    LastSeenUtc = now, DirectorSeenUtc = now, DefeatedFrame = start };
+            }
+            if (Requested.TryRemove(spec.Key, out var r))
+            {
+                if (!Valid(r) || r.Director != s.Director || r.Spawner != s.Spawner || !BossRematchPolicy.ShouldAllowManualReset(state, true, r.Force))
+                { BossRematchLog.Write($"[rematch] dropped reset boss={spec.Key}; state={state}; generation={r.Actor.Generation}"); return; }
+            }
+            else
+            {
+                var cfg = _config.Current;
+                if (!BossRematchPolicy.ShouldAutoResetDirector(state, BossRematchPolicy.IsBossRematchEnabled(spec.Key, cfg.Auto, cfg.Keys), true,
+                    s.DefeatedFrame < 0 ? 0 : (f.Number - (long)s.DefeatedFrame) / 60.0, cfg.Cooldown)) return;
+                r = new(_actor, s.Director, s.Spawner, false, Environment.TickCount64 + 10000);
+            }
+            if (r.Force) d.DestroyAllAssociatedEnemiesForRespawn(f);
+            d.SetState(f, BossBattleState.Inactive, default); d.ResetDestructiblesInArena(f);
+            if (r.Spawner != 0) Approved[spec.Key] = r;
+            else BossRematchLog.Write("[rematch] no observed spawner: director only boss=" + spec.Key);
+            Live[spec.Key] = s with { DefeatedFrame = -1, BattleState = BossRematchPolicy.BossStateInactive, ResetCount = s.ResetCount + 1 };
+            BossRematchLog.Write($"[rematch] reset director boss={spec.Key}; force={r.Force}; generation={r.Actor.Generation}");
+        }
+        internal static void AfterBossSpawnerUpdate(BossEnemySpawnerOverride __instance, Frame __0, FP __1, EntityRef __2)
+        {
+            try { const string s = nameof(AfterBossSpawnerUpdate); if (HookFaults.Disabled(s)) return;
+                if (Observe(__0) && __instance != null && BossRematchPolicy.TryGetBossBySpawnerOverrideGuid(__instance.Guid.Value, out var b))
                 {
-                    BossKey = spec.Key,
-                    StrategyGuid = stratGuid,
-                });
-                status.StrategyGuid = stratGuid;
-                status.BattleState = state;
-                status.DirectorLoaded = true;
-                status.LastSeenUtc = now;
-
-                if (state == BossRematchPolicy.BossStateDefeated)
-                {
-                    if (!status.DefeatedSinceUtc.HasValue)
-                        status.DefeatedSinceUtc = now;
-                }
-                else
-                {
-                    status.DefeatedSinceUtc = null;
-                }
-
-                if (!sp || !__0.IsVerified) return;
-
-                bool doReset = false;
-                bool forceReset = false;
-                string reason = null;
-
-                if (PendingDirectorResets.TryGetValue(spec.Key, out var req))
-                {
-                    if (BossRematchPolicy.ShouldAllowManualReset(state, sp, req.Force))
+                    var st = GetStatus(b.Key) ?? new();
+                    var now = DateTime.UtcNow;
+                    if (st.Spawner != __2.Raw || (now - st.SpawnerSeenUtc).TotalSeconds >= 1)
+                        Live[b.Key] = st with { Spawner = __2.Raw, LastSeenUtc = now, SpawnerSeenUtc = now };
+                    if (Approved.TryRemove(b.Key, out var r))
                     {
-                        PendingDirectorResets.TryRemove(spec.Key, out _);
-                        RebuildPendingKeysCache();
-                        doReset = true;
-                        forceReset = req.Force;
-                        reason = req.Force ? "manual-force" : "manual";
-                    }
-                    else if ((now - req.RequestedUtc).TotalSeconds > 10.0)
-                    {
-                        PendingDirectorResets.TryRemove(spec.Key, out _);
-                        RebuildPendingKeysCache();
+                        if (Valid(r) && r.Director == st.Director && r.Spawner == __2.Raw)
+                        {
+                            _executing = (b.Key, r);
+                            try
+                            {
+                                if (r.Force) NpcSpawnerData.DespawnAllEntitiesForSpawner(__0, __2);
+                                __instance.Respawn(__0, __2);
+                                bool spawned = __instance.TrySpawnEntityForSpawner(__0, __2, NpcSpawnerData.SpawnFlags.ForceSpawn);
+                                BossRematchLog.Write($"[rematch] spawner respawned boss={b.Key}; entity={__2.Raw}; spawned={spawned}");
+                            }
+                            finally { _executing = default; }
+                        }
+                        else BossRematchLog.Write("[rematch] dropped stale spawner approval boss=" + b.Key);
                     }
                 }
-                else
-                {
-                    bool enabled = BossRematchPolicy.IsBossRematchEnabled(
-                        spec.Key, _config.AutoRematchAll.Value, _config.SnapshotEnabledBossKeys());
-                    double elapsed = status.DefeatedSinceUtc.HasValue ? (now - status.DefeatedSinceUtc.Value).TotalSeconds : 0.0;
-                    if (BossRematchPolicy.ShouldAutoResetDirector(
-                        state, enabled, sp, elapsed, _config.RematchCooldownSeconds.Value))
-                    {
-                        doReset = true;
-                        forceReset = false;
-                        reason = state == BossRematchPolicy.BossStateUnavailable ? "auto-unavailable" : "auto-cooldown";
-                    }
-                }
-
-                if (!doReset) return;
-
-                if (forceReset)
-                    __instance.DestroyAllAssociatedEnemiesForRespawn(__0);
-
-                __instance.SetState(__0, BossBattleState.Inactive, default);
-                __instance.ResetDestructiblesInArena(__0);
-                PendingSpawnerRespawns[spec.Key] = new ManualResetRequest { Force = forceReset, RequestedUtc = now };
-                RebuildPendingKeysCache();
-                status.DefeatedSinceUtc = null;
-                status.BattleState = BossRematchPolicy.BossStateInactive;
-                status.ResetCount++;
-
-                BossRematchLog.Write("[rematch] reset director in-place: boss=" + spec.Key +
-                    "; strat=" + stratGuid + "; prevState=" + state + "; reason=" + reason + "; count=" + status.ResetCount);
-            }
-            catch (Exception e)
-            {
-                RecordError("BossBattleDirector.Update", e);
-            }
-        }
-
-        private static void AfterBossSpawnerUpdate(BossEnemySpawnerOverride __instance, Frame __0, FP __1, EntityRef __2)
-        {
-            if (!_enabled || __instance == null || __0 == null || _config == null) return;
-            try
-            {
-                bool sp = EvaluateSessionSinglePlayer(__0);
-                long overrideGuid = __instance.Guid.Value;
-                if (!BossRematchPolicy.TryGetBossBySpawnerOverrideGuid(overrideGuid, out var spec)) return;
-
-                DateTime now = DateTime.UtcNow;
-                var status = LiveStatus.GetOrAdd(spec.Key, _ => new LiveBossStatus
-                {
-                    BossKey = spec.Key,
-                    StrategyGuid = spec.PrimaryStrategyGuid,
-                });
-                status.SpawnerLoaded = true;
-                status.LastSeenUtc = now;
-
-                if (!sp || !__0.IsVerified) return;
-
-                if (!PendingSpawnerRespawns.TryRemove(spec.Key, out var req)) return;
-                RebuildPendingKeysCache();
-
-                if (req.Force)
-                    NpcSpawnerData.DespawnAllEntitiesForSpawner(__0, __2);
-
-                __instance.Respawn(__0, __2);
-                bool spawned = __instance.TrySpawnEntityForSpawner(__0, __2, NpcSpawnerData.SpawnFlags.ForceSpawn);
-                BossRematchLog.Write("[rematch] spawner respawned in-place: boss=" + spec.Key +
-                    "; override=" + overrideGuid + "; spawnerEntity=" + __2.Raw + "; force=" + req.Force + "; spawned=" + spawned);
-            }
-            catch (Exception e)
-            {
-                RecordError("BossEnemySpawnerOverride.OnUpdateEntityInstance", e);
-            }
-        }
-
-        private static void RecordError(string source, Exception error)
-        {
-            if (++_errors <= 5)
-                BossRematchLog.Write("[rematch] ERROR in " + source + ": " + error.GetType().Name + ": " + error.Message);
-            if (_errors >= 5)
-            {
-                _enabled = false;
-                BossRematchLog.Write("[rematch] disabled after 5 errors; restart required");
-            }
+                HookFaults.Success(s); }
+            catch (Exception e) { Fail(nameof(AfterBossSpawnerUpdate), e); }
         }
     }
 }
