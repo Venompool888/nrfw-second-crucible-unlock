@@ -65,9 +65,11 @@ internal static class LiveTuningTests
                           Near(cfg.Actions!["jade_b2"].ExtraForwardMeters, 0.40) &&
                           Near(cfg.Actions!["jade_b2124"].ExtraForwardMeters, 0.45) &&
                           Near(cfg.Actions!["jade_b2124_kicks"].ExtraForwardMeters, 0.15) &&
+                          Near(cfg.Actions!["jade_roll_trip"].ExtraForwardMeters, 0.55) &&
+                          Near(cfg.Actions!["jade_quickstep_strike"].ExtraForwardMeters, 1.10) &&
                           Near(cfg.Actions!["jade_run_shadow_kick"].ExtraForwardMeters, 0.0) &&
                           Near(cfg.Actions!["jade_parry"].ExtraForwardMeters, 0.0),
-                        "baseline preset mirrors DefaultExtraForwardMeters on normal combos (0.35/0.40/0.45/0.15) and 0.0 elsewhere");
+                        "baseline preset mirrors DefaultExtraForwardMeters (normal 0.35/0.40/0.45/0.15, roll 0.55, quickstep 1.10, run/parry 0.0)");
                 }
                 check(cfg.Actions!["jade_parry"].Hits?.Length == 0, $"{name} jade_parry has 0 hits");
                 check(cfg.Actions!["jade_razorrang_1"].Hits?.Length == 0, $"{name} jade_razorrang_1 has 0 hits");
