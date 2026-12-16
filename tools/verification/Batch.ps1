@@ -44,6 +44,20 @@ function Invoke-NrfwBatch($Steps, [string]$Dotnet, [string[]]$Scripts = @()) {
                 }
             }
         }
+        # Only a complete, clean worktree may supply an install receipt. A
+        # missing receipt forces a fresh plugin build before certifying it.
+        . "$PSScriptRoot/../NrfwInstall.Build.ps1"
+        $root = $PWD.ProviderPath
+        $inputs = $null
+        $fresh = $false
+        if ([IO.Directory]::Exists("$root/src") -and (Get-Command git -ErrorAction Ignore)) {
+            $inputs = Get-NrfwBuildInputs $root $Dotnet
+            if ($inputs) {
+                $plugins = Get-NrfwPluginProjects $root
+                if (@($plugins.Keys | Where-Object { $_ -notin $Steps.Project }).Count) { $inputs = $null }
+                else { $fresh = !(Test-NrfwBuildReceipt $root $inputs $plugins) }
+            }
+        }
         if ($Scripts.Count) {
             $jobs += $Scripts | ForEach-Object -Parallel {
                 $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -68,9 +82,19 @@ function Invoke-NrfwBatch($Steps, [string]$Dotnet, [string[]]$Scripts = @()) {
             })
         }
         $public = [bool]$Scripts.Count
+        if ($fresh) {
+            foreach ($group in $groups) {
+                $source = @($group.Projects | Where-Object { $plugins.Contains($_) })
+                if ($source.Count) {
+                    [IO.File]::WriteAllLines("$($group.List).plugins", [string[]]$source)
+                    $group.FreshPlugins = $true
+                }
+            }
+        }
         $batchDir = $PSScriptRoot
         $builds = $groups | ForEach-Object -Parallel {
             $options = @()
+            if ($_.FreshPlugins) { $options += '-p:CleanPlugins=true' }
             if ($using:public) { $options += "-p:PublicProps=$using:batchDir/../../Directory.Build.props" }
             [IO.File]::WriteAllLines($_.List, [string[]]$_.Projects)
             & $using:Dotnet msbuild "$using:batchDir/Batch.proj" -restore -t:Build "-m:$using:nodes" -p:Configuration=Release "-p:ProjectList=$($_.List)" -v:minimal @options 2>&1
@@ -89,6 +113,12 @@ function Invoke-NrfwBatch($Steps, [string]$Dotnet, [string[]]$Scripts = @()) {
             $outputs[$source] = $dll
         }
         Assert-NrfwBatchOutputs $Steps $outputs
+        if ($inputs) {
+            foreach ($p in $plugins.Keys) {
+                if ($outputs[$p] -ne $plugins[$p]) { $inputs = $null; break }
+            }
+            $built = Get-NrfwFileStamps $plugins.Values
+        }
         Write-Host "BUILT $($projects.Count) projects in $([math]::Round($timer.Elapsed.TotalSeconds,2))s"
         $jobs += $Steps | Where-Object Run | Sort-Object { $_.Project -notlike '*Audit.csproj' } | ForEach-Object -Parallel {
             $parameters = $_.Parameters
@@ -102,12 +132,14 @@ function Invoke-NrfwBatch($Steps, [string]$Dotnet, [string[]]$Scripts = @()) {
                 throw 'At least one verification task did not complete.'
             }
         }
+        if ($inputs) { Save-NrfwBuildReceipt $root $Dotnet $inputs $plugins $built }
         Write-Host "Full verification executed $(@($Steps | Where-Object Run).Count) managed programs and $($Scripts.Count) PowerShell suites."
     } finally {
         foreach ($job in $jobs) { Wait-Job $job | Out-Null; Remove-Job $job }
         foreach ($group in $groups) {
             [IO.File]::Delete($group.List)
             [IO.File]::Delete("$($group.List).outputs")
+            [IO.File]::Delete("$($group.List).plugins")
         }
     }
 }

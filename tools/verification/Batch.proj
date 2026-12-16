@@ -10,14 +10,23 @@
     <MSBuild Projects="@(Projects)" Targets="Restore" BuildInParallel="true" />
   </Target>
   <Target Name="Build" DependsOnTargets="$(SnapshotTarget)">
+    <ReadLinesFromFile File="$(ProjectList).plugins" Condition="'$(CleanPlugins)' == 'true'">
+      <Output TaskParameter="Lines" ItemName="FreshPlugins" />
+    </ReadLinesFromFile>
+    <MSBuild Projects="@(FreshPlugins)" Targets="Clean" BuildInParallel="true" Condition="'@(FreshPlugins)' != ''" />
     <PropertyGroup Condition="'$(PublicProps)' != ''">
       <Snapshot>NrfwBatchSnapshot=true;_GitBranch=$(_GitBranch);_NrfwCheckedOutBranch=$(_NrfwCheckedOutBranch);_GitCommit=$(_GitCommit);_GitCommitExitCode=$(_GitCommitExitCode);_GitDirty=$(_GitDirty);_NrfwLine=$(_NrfwLine)</Snapshot>
     </PropertyGroup>
     <ReadLinesFromFile File="$(ProjectList)">
       <Output TaskParameter="Lines" ItemName="Projects" />
     </ReadLinesFromFile>
-    <MSBuild Projects="@(Projects)" Targets="Build" BuildInParallel="true"
-             Properties="CustomAfterMicrosoftCommonTargets=$(MSBuildThisFileDirectory)Audit.targets;$(Snapshot)">
+    <PropertyGroup>
+      <Operation>Build</Operation>
+      <Operation Condition="'$(InstallBuild)' == 'true'">Rebuild</Operation>
+      <AuditProps Condition="'$(InstallBuild)' != 'true'">CustomAfterMicrosoftCommonTargets=$(MSBuildThisFileDirectory)Audit.targets</AuditProps>
+    </PropertyGroup>
+    <MSBuild Projects="@(Projects)" Targets="$(Operation)" BuildInParallel="true"
+             Properties="$(AuditProps);$(Snapshot)">
       <Output TaskParameter="TargetOutputs" ItemName="Outputs" />
     </MSBuild>
     <WriteLinesToFile File="$(ProjectList).outputs" Overwrite="true"

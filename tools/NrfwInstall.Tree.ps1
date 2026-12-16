@@ -371,6 +371,8 @@ function Get-NrfwBuildTickets([string]$Repo, [string]$Line, [string]$SourceRef, 
 
 function Get-NrfwBuildDependencies([string]$Repo, [string]$Line, [string]$SourceRef, [string]$SourceCommit) {
     if (-not $SourceRef -or -not $SourceCommit) { return @() }
+    # Get-NrfwBuildTickets has no outstanding ticket set for a trunk.
+    if ($SourceRef -ceq (Get-NrfwTrunkName $Line)) { return @() }
     $trunk = Resolve-NrfwBranch $Repo (Get-NrfwTrunkName $Line)
     $refs = Get-NrfwBranchRefs $Repo
     $tickets = @(Get-NrfwBuildTickets $Repo $Line $SourceRef $SourceCommit $trunk.commit $refs)

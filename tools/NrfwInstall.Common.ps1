@@ -360,32 +360,44 @@ function Get-NrfwSourceLine([string]$Source, [string]$Commit = $Source) {
     'excavation'
 }
 
-function Get-NrfwWorktree([string]$Source) {
+function Get-NrfwWorktree([string]$Source, [string]$ExpectedCommit) {
     $path = $null
     foreach ($row in (Invoke-NrfwGit $NrfwRepo @('worktree', 'list', '--porcelain', '-z')) -split "`0") {
-        if ($row.StartsWith('worktree ')) { $path = $row.Substring(9) }
-        if ($row -ceq "branch refs/heads/$Source") { return $path }
+        if ($row.StartsWith('worktree ')) { $path = $row.Substring(9); $tip = $null }
+        if ($row.StartsWith('HEAD ')) { $tip = $row.Substring(5) }
+        if ($row -ceq "branch refs/heads/$Source") {
+            if ($ExpectedCommit -and $tip -ne $ExpectedCommit) { throw 'Prepared branch moved. Check the requested version before installing.' }
+            return $path
+        }
     }
     throw "No worktree checked out at branch '$Source'."
 }
 
-function Build-NrfwPlugins([string]$Worktree) {
+function Build-NrfwPlugins([string]$Worktree, [switch]$Rebuild) {
     . (Join-Path $PSScriptRoot 'NrfwEnv.ps1')
+    . (Join-Path $PSScriptRoot 'NrfwInstall.Build.ps1')
     $dotnet = Resolve-NrfwDotnet -Root $Worktree # Resolve before shortening PATH.
+    $projects = Get-NrfwPluginProjects $Worktree
+    $inputs = if ($projects.Count -gt 1) { Get-NrfwBuildInputs $Worktree $dotnet }
+    if (!$Rebuild -and (Test-NrfwBuildReceipt $Worktree $inputs $projects)) {
+        Write-Host "Reusing $($projects.Count) Release plugins from the same clean worktree."
+        foreach ($file in $projects.Values) { Get-Item -LiteralPath $file -ErrorAction Stop }
+        return
+    }
     $oldPath = $env:PATH
     $oldGlobalTools = $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH
     Push-Location -LiteralPath $Worktree
     try {
         $env:PATH = Get-NrfwShortPath -Extra (Split-Path -Parent $dotnet)
         $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = 'false'
-        foreach ($project in Get-ChildItem -LiteralPath (Join-Path $Worktree 'src') -Recurse -Filter '*.csproj' -File) {
-            if ($project.DirectoryName -match '[/\\](?:bin|obj)[/\\]') { continue }
-            $xml = [xml](Get-Content -LiteralPath $project.FullName -Raw)
-            $assembly = $xml.SelectSingleNode('/Project/PropertyGroup/AssemblyName').InnerText ?? $project.BaseName
-            & $dotnet build $project.FullName -c Release --no-incremental | Out-Host
-            if ($LASTEXITCODE -ne 0) { throw "Build failed: $($project.Name)" }
-            Get-Item -LiteralPath (Join-Path $project.DirectoryName "bin/Release/$assembly.dll")
+        if ($projects.Count -eq 1) {
+            & $dotnet build @($projects.Keys)[0] -c Release --no-incremental | Out-Host
+            if ($LASTEXITCODE) { throw 'Build failed.' }
+        } else {
+            Invoke-NrfwPluginRebuild $Worktree $dotnet $projects
+            Save-NrfwBuildReceipt $Worktree $dotnet $inputs $projects (Get-NrfwFileStamps $projects.Values)
         }
+        foreach ($file in $projects.Values) { Get-Item -LiteralPath $file -ErrorAction Stop }
     } finally {
         $env:PATH = $oldPath
         $env:DOTNET_ADD_GLOBAL_TOOLS_TO_PATH = $oldGlobalTools
@@ -394,25 +406,28 @@ function Build-NrfwPlugins([string]$Worktree) {
 }
 
 function Get-NrfwWorktreeChanges([string]$Tree) {
-    Invoke-NrfwGit $Tree @('--no-optional-locks', 'status', '--porcelain', '--untracked-files=no')
-    foreach ($path in (Invoke-NrfwGit $Tree @('ls-files', '--others', '--exclude-standard', '-z')) -split "`0") {
-        if ($path -match '^src/|(?:^|/)Directory\.Build\.[^/]+$|\.(props|targets|sln|csproj)$') { "?? $path" }
+    # One NUL-delimited record per path, including both sides of renames.
+    $status = Invoke-NrfwGit $Tree @('--no-optional-locks','status','--porcelain','--no-renames','-uall','-z')
+    foreach ($row in $status -split "`0") {
+        if (!$row) { continue }
+        if (!$row.StartsWith('?? ') -or $row.Substring(3) -match '^src/|(?:^|/)Directory\.Build\.[^/]+$|\.(props|targets|sln|csproj)$') { $row }
     }
 }
 
-function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir, [switch]$AllowDirty) {
+function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir, [switch]$AllowDirty, [switch]$Rebuild, [string]$ExpectedCommit) {
     $Source = $Source -creplace '^refs/heads/', ''
     $dirty = $null
     if ($ArtifactsDir) {
+        if ($Rebuild) { throw '-Rebuild requires source projects, not -ArtifactsDir.' }
         if (-not (Test-Path -LiteralPath $ArtifactsDir -PathType Container)) { throw "ArtifactsDir not found: $ArtifactsDir" }
         $files = @(Get-ChildItem -LiteralPath $ArtifactsDir -File -Filter '*.dll' -Force)
     } else {
         if (-not $Source) { throw 'Specify -Source or -ArtifactsDir.' }
-        $tree = Get-NrfwWorktree $Source
+        $tree = Get-NrfwWorktree $Source $ExpectedCommit
         $before = @(Get-NrfwWorktreeChanges $tree) -join "`n"
         $dirty = [bool]$before
         if ($dirty -and -not $AllowDirty) { throw "Source worktree '$Source' is dirty; use -AllowDirty to record that explicitly." }
-        $files = @(Build-NrfwPlugins $tree)
+        $files = @(Build-NrfwPlugins $tree -Rebuild:$Rebuild)
         $after = @(Get-NrfwWorktreeChanges $tree) -join "`n"
         if ($before -cne $after) {
             if (-not $AllowDirty) { throw "Source worktree '$Source' changed during build; rerun or explicitly use -AllowDirty." }
@@ -433,7 +448,7 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     $branches = @($dlls.branch | Where-Object { $_ -and $_ -ne 'unknown' } | Sort-Object -Unique)
     if (-not $Source -and $branches.Count -eq 1) { $Source = $branches[0] }
     if (-not $Source -or $branches.Count -gt 1 -or ($branches.Count -eq 1 -and $branches[0] -cne $Source)) { throw 'DLL GitBranch values must match a single -Source.' }
-    $sourceTip = & git -C $NrfwRepo rev-parse --verify --quiet --end-of-options "$Source^{commit}"
+    $sourceTip = if ($ArtifactsDir) { & git -C $NrfwRepo rev-parse --verify --quiet --end-of-options "$Source^{commit}" }
     $commits = @($dlls.commit | Sort-Object -Unique)
     $identities = @(foreach ($commit in $commits) {
         $resolved = & git -C $NrfwRepo rev-parse --verify --quiet "$commit^{commit}"
@@ -446,7 +461,8 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     if (-not $ArtifactsDir) {
         # Built from the source worktree just now: the stamped commit must be exactly that worktree's HEAD
         # (not "$Source^{commit}", which a tag of the same name could shadow).
-        $sourceTip = & git -C $tree rev-parse --verify --quiet HEAD
+        $sourceTip, $headRef = Invoke-NrfwGit $tree @('rev-parse','HEAD','--symbolic-full-name','HEAD')
+        if ($headRef -cne "refs/heads/$Source") { throw 'Source branch changed during build.' }
         $evidence = $sourceTip
         if (-not $sourceTip) { throw "拒绝安装：无法解析源 '$Source' 的提交，不能核对插件。请确认本地源分支存在后重试。" }
         if (-not $identities[0].resolved -or $identity -ne $sourceTip) {
@@ -471,11 +487,15 @@ function Get-NrfwManifest([string]$Line, [string]$Source, [string]$ArtifactsDir,
     if ($dlls.dirty -contains $true) { $dirty = $true }
     elseif ($null -eq $dirty -and $dlls.dirty -notcontains $null) { $dirty = $false }
     if ($dirty -and -not $AllowDirty) { throw 'Dirty build metadata; use -AllowDirty to record that explicitly.' }
-    $base = if ($Line -eq 'excavation') {
+    $trunk = if ($Line -eq 'excavation') { 'excavation' } else { 'main' }
+    $base = if (!$ArtifactsDir -and $Source -ceq $trunk) {
+        # Both HEAD and the checked-out branch were confirmed above.
+        $sourceTip
+    } elseif ($Line -eq 'excavation') {
         @('refs/heads/excavation', 'refs/remotes/origin/excavation') | Where-Object { & git -C $NrfwRepo rev-parse --verify --quiet $_ 2>$null; $LASTEXITCODE -eq 0 } | Select-Object -First 1
     } else { Get-NrfwMainRefs | Select-Object -First 1 }
     if (-not $base) { throw "Cannot calculate tickets: trunk ref for line '$Line' not found." }
-    $titles = @(Invoke-NrfwGit $NrfwRepo @('log', '--no-merges', '--format=%s', "$base..$evidence"))
+    $titles = if ($base -ne $evidence) { @(Invoke-NrfwGit $NrfwRepo @('log', '--no-merges', '--format=%s', "$base..$evidence")) }
     @{ ref = $Source; commit = $identity; dirty = $dirty; dlls = $dlls; tickets = @(Get-NrfwTickets $Source $titles); sourceCommit = $evidence }
 }
 
