@@ -31,6 +31,25 @@ internal static class Program
         TestHotkeyEdgeDetectionAndFocusGate();
         TestBuildGateAndOfflineLock();
         TestAnonymousProfileKey();
+        Assert(ClassesPolicy.Version == "0.1.0-t104.2", "T-104 version");
+        var idA = new ClassesPolicy.SaveSlot(7, 3);
+        Assert(idA.Key != new ClassesPolicy.SaveSlot(7, 4).Key && idA.Key != new ClassesPolicy.SaveSlot(8, 3).Key, "same display name: both halves of save id distinguish slots");
+        Assert(idA.Key == new ClassesPolicy.SaveSlot(7, 3).Key && idA.Key.StartsWith("save_"), "rename and legacy name slots do not change save identity");
+        Assert(default(ClassesPolicy.SaveSlot).Key == null, "unknown save id has no writable key");
+        Assert(ClassesPolicy.CanBind(true,true,1) && !ClassesPolicy.CanBind(false,true,1) && !ClassesPolicy.CanBind(true,null,1) && !ClassesPolicy.CanBind(true,false,1) && !ClassesPolicy.CanBind(true,true,2), "only verified offline single player can bind");
+        var seen = new object();
+        Assert(ClassesPolicy.CanEdit(true,seen,seen,false,false) && !ClassesPolicy.CanEdit(true,seen,new object(),false,false) && !ClassesPolicy.CanEdit(false,seen,seen,false,false), "confirmed current snapshot only");
+        Assert(!ClassesPolicy.CanEdit(true,seen,seen,true,false) && !ClassesPolicy.CanEdit(true,seen,seen,false,true), "failed save or stats circuit cannot authorize edit");
+        Assert(ClassesPolicy.ValidStatsSize(2840) && !ClassesPolicy.ValidStatsSize(16), "native inline-buffer contract, not proxy size");
+        var budget = new ClassesPolicy.FailureBudget();
+        Assert(budget.Failure(0).Stack && budget.Failure(1) == default, "first failure stack only, next suppressed");
+        budget.Success();
+        Assert(budget.Failure(10000) == (false, 2, false), "timed suppressed summary across intermittent successes");
+        for (int i = 0; i < 3; ++i) budget.Failure(10001+i);
+        Assert(!budget.Disabled && budget.Failure(10005) == (false,4,true) && budget.Failure(10006) == default, "fifth consecutive failure trips once");
+        var focus = new ComboKeyState();
+        focus.Update(false, false, false, false, false);
+        Assert(!focus.Update(true, true, true, false, false), "held F6 on refocus must not acquire cursor");
 
         Console.WriteLine($"ClassesTests summary: {_passed} passed, {_failed} failed.");
         return _failed == 0 ? 0 : 1;
