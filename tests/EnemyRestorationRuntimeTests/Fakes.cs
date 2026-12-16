@@ -204,8 +204,20 @@ namespace CrucibleUnlock
     static class EnemyRestorationWeaponViews
     {
         public static bool Ready;
-        public static int Calls;
+        public static int Calls, Retires;
         public static EnemyWeaponData[] LastWeapons;
+        public static void RetireContext(Il2Cpp.RuntimeAssetResolutionContext ctx)
+        {
+            FakeRuntime.Reads.Read(); ++Retires;
+            if (ctx == null || EnemyRestorationRuntime.Catalog?.Profiles == null) return;
+            foreach (var p in EnemyRestorationRuntime.Catalog.Profiles)
+                if (p.HasPrivateWeapon)
+                {
+                    var guid = new AssetGuid { Value = p.PrivateWeaponGuid };
+                    ctx.m_assetByGuid.Remove(guid);
+                    ctx.m_loadedWrappers.Remove(guid);
+                }
+        }
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog, EnemyWeaponData[] weapons)
         {
             FakeRuntime.Reads.Read(); ++Calls; LastWeapons = weapons;
@@ -225,9 +237,20 @@ namespace CrucibleUnlock
     {
         public static bool LutReady;
         public static bool ThrowEnsure;
-        public static int Calls;
+        public static int Calls, Retires;
         public static Il2Cpp.RuntimeAssetResolutionContext LastContext;
         public static EntityViewData[] LastViews;
+        public static void RetireContext(Il2Cpp.RuntimeAssetResolutionContext ctx)
+        {
+            FakeRuntime.Reads.Read(); ++Retires;
+            if (ctx == null || EnemyRestorationRuntime.Catalog?.Profiles == null) return;
+            foreach (var p in EnemyRestorationRuntime.Catalog.Profiles)
+            {
+                var guid = new AssetGuid { Value = p.ViewGuid };
+                ctx.m_assetByGuid.Remove(guid);
+                ctx.m_loadedWrappers.Remove(guid);
+            }
+        }
         // Legacy overload only exists so the frozen R4 source remains runnable.
         public static bool Ensure(Il2Cpp.RuntimeAssetResolutionContext ctx, EnemyRestorationCatalog catalog)
             => Ensure(ctx, catalog, null);
