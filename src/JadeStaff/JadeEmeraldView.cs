@@ -91,7 +91,7 @@ namespace NRFWJadeStaff
             }
         }
 
-        internal void Update(HeroWeaponView? weapon, bool visible, in JadeTrailPose pose = default)
+        internal void Update(HeroWeaponView? weapon, bool visible, JadeFlow flow = JadeFlow.Rest)
         {
             if (_host == null) return;
             try
@@ -104,15 +104,15 @@ namespace NRFWJadeStaff
                     _lastFrame = -1;
                 }
                 if (!visible || _failed || weapon == null) return;
-                var flow = weapon.IsSheated ? JadeFlow.Quiet : JadeEmerald.Flow(pose.Beats, pose.Frame);
+                if (weapon.IsSheated) flow = JadeFlow.Quiet;
                 var root = _host.transform;
-                if (JadeStaffMod.EnableStaffTrail) _glow.Update(weapon, root, _layout, flow);
+                if (JadeStaffMod.EnablePlagueParticles) _glow.Update(weapon, root, _layout, flow);
                 int frame = Time.frameCount;
                 if (frame == _lastFrame) return;
                 _lastFrame = frame;
                 float time = Time.time;
                 UpdateReflection(root, time);
-                _lights.Ensure(root, "NRFW_JadeCore", _layout.Count, ParticleSystemSimulationSpace.Local);
+                _lights.Ensure(root, _layout.Count);
                 for (int i = 0; i < _layout.Count; ++i)
                 {
                     var m = JadeEmerald.Mote(i, time, _layout);

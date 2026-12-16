@@ -54,7 +54,7 @@ internal static class StaffBeatsTests
                 "A chained miss has no B2 fold or duplicate takeoff, and the right foot and fold can coincide");
         }
         check(Enumerable.Range(0, 3).All(i => jabs[i].Origin(i, 1, 4) == JadeOrigin.TipA),
-            "All jabs follow the same positive tip as the single-ended trail, even during retraction");
+            "All three jab sounds follow the positive tip, even during retraction");
         check(spin[0].Origin(0, 4, 1) == JadeOrigin.TipA && spin[1].Origin(1, 1, 4) == JadeOrigin.TipB &&
             finish[0].Origin(0, 1, 3) == JadeOrigin.TipB && spin[0].Origin(0, 1, 1) == JadeOrigin.TipA,
             "Select the farther sweep tip at emission with a stable tie break");

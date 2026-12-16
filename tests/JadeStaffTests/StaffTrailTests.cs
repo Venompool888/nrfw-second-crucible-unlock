@@ -8,7 +8,7 @@ internal static class StaffTrailTests
 {
     internal static void Check(JadeStaffBeats jabs, JadeStaffBeats spin, JadeStaffBeats finish, Action<bool, string> check)
     {
-        var trail = new JadeStaffTrail();
+        var trail = new LegacyStaffTrail();
         check(JadeEmerald.Flow(jabs, 16) == JadeFlow.Strike && JadeEmerald.Flow(jabs, 21) == JadeFlow.Quiet &&
             JadeEmerald.Flow(spin, 30) == JadeFlow.Strike && JadeEmerald.Flow(finish, 12) == JadeFlow.Strike &&
             JadeEmerald.Flow(finish, 30) == JadeFlow.Quiet && JadeEmerald.Flow(finish, 47) == JadeFlow.Quiet &&
@@ -21,8 +21,8 @@ internal static class StaffTrailTests
         Step(jabs, 1, 11, 0, 0);
         Step(jabs, 1, 13, .02f, .2f);
         check(trail.Count == 0, "No mint flash while deciding tap versus hold");
-        check(jabs[0].DrawsTrail(20) && jabs[1].DrawsTrail(30) && jabs[2].DrawsTrail(41) &&
-            !jabs[0].DrawsTrail(21) && !jabs[1].DrawsTrail(32), "Each extension peak has a visible tip with a clean gap after it");
+        check(jabs[0].LightsStaff(20) && jabs[1].LightsStaff(30) && jabs[2].LightsStaff(41) &&
+            !jabs[0].LightsStaff(21) && !jabs[1].LightsStaff(32), "Each extension peak lights the jade with a clean gap after it");
         Step(jabs, 1, 16, .05f, .8f);
         int count = trail.Count;
         check(count > 2 && Enumerable.Range(0, count).All(i => trail[i].Position.Z > .8f),
@@ -46,9 +46,9 @@ internal static class StaffTrailTests
         for (int i = 25; i < 57; ++i)
             Step(finish, 4, i, 1 + i * .01f, i * .1f);
         check(trail.Count == 0, "Pole plant and both feet never emit a floating staff arc");
-        var sprite = JadeStaffTrail.Sprite();
-        check(sprite.Length == 4 * JadeStaffTrail.Width * JadeStaffTrail.Width && sprite[3] == 0 &&
-            sprite[(JadeStaffTrail.Width + 1) * JadeStaffTrail.Width * 2 + 3] > 245,
+        var sprite = JadeEmerald.MoteSprite();
+        check(sprite.Length == 4 * JadeEmerald.MoteWidth * JadeEmerald.MoteWidth && sprite[3] == 0 &&
+            sprite[(JadeEmerald.MoteWidth + 1) * JadeEmerald.MoteWidth * 2 + 3] > 245,
             "Round sprite has a soft transparent rim and luminous center");
     }
 
@@ -61,10 +61,11 @@ internal static class StaffTrailTests
         {
             var spec = clip.StudioTiming!;
             var beats = JadeStaffBeats.From(spec);
-            var trail = new JadeStaffTrail();
+            var trail = new LegacyStaffTrail();
             var regions = JadeStudioCombo.ApplyCadence(spec, JadeStaffPolicy.ResolveTimeScaleRegions(
                 spec, JadeStaffPolicy.GetMoveFeelSpec(spec.ActionGuid), speed));
             int seen = 0;
+            bool glowMatches = true;
             float now = 0;
             for (float frame = 0; frame < spec.TotalFrames - 1; now += 1f / hz)
             {
@@ -75,14 +76,21 @@ internal static class StaffTrailTests
                 var center = new Vector3(p.LocalPosition.X, p.LocalPosition.Y, p.LocalPosition.Z);
                 trail.Step(beats, 1, frame, now, center + offset, center - offset);
                 peak = Math.Max(peak, trail.Count);
+                bool active = false;
                 for (int b = 0; b < beats.Count; ++b)
-                    if (beats[b].DrawsTrail(frame) && trail.Count > 0) seen |= 1 << b;
+                {
+                    if (frame < beats[b].Cue || frame >= LegacyStaffTrail.End(beats[b])) continue;
+                    active = true;
+                    if (trail.Count > 0) seen |= 1 << b;
+                }
+                glowMatches &= JadeEmerald.Flow(beats, frame) == (active ? JadeFlow.Strike : JadeFlow.Quiet);
                 frame += (float)regions.First(r => frame < r.EndFrame).BaseLine * 60f / hz;
             }
             int wanted = spec.ActionGuid == JadeStaffPolicy.ActionJadeB2Guid ? 7 : beats.Count == 2 ? 3 : 1;
-            check(seen == wanted && trail.Count == 0, $"Trail covers only staff windows and clears at rest ({clip.ClipId}, {hz} Hz, {speed}x)");
+            check(seen == wanted && trail.Count == 0, $"Reference arc covers only staff windows and clears at rest ({clip.ClipId}, {hz} Hz, {speed}x)");
+            check(glowMatches, $"Jade and Plague pulses retain the original timing ({clip.ClipId}, {hz} Hz, {speed}x)");
         }
-        check(peak > 12 && peak < JadeStaffTrail.Capacity, "Real Studio take fits in the fixed particle budget");
-        Console.WriteLine($"Studio staff trail replay 30/60/120 Hz peak={peak}/{JadeStaffTrail.Capacity}");
+        check(peak > 12 && peak < LegacyStaffTrail.Capacity, "Reference replay fits in the original particle budget");
+        Console.WriteLine($"Studio glow timing vs. test-only reference 30/60/120 Hz peak={peak}/{LegacyStaffTrail.Capacity}");
     }
 }

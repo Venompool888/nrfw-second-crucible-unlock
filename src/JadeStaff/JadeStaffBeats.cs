@@ -46,7 +46,7 @@ namespace NRFWJadeStaff
             : Tone == JadeTone.Kick ? Math.Min(Stop - 1, Start + 2)
             : Math.Max(Jab ? JadeStaffPolicy.ChargeHoldBranchFrame + 1 : 0, Start - (Jab ? 2 : 3));
         internal bool Crossed(int previous, int current) => previous < Cue && Cue <= current;
-        internal int TrailEnd => Tone switch
+        private int GlowEnd => Tone switch
         {
             JadeTone.Jab1 => Math.Min(Stop, Start + 5),
             JadeTone.Jab2 => Math.Min(Stop, Start + 7),
@@ -54,14 +54,14 @@ namespace NRFWJadeStaff
             JadeTone.Kick => 0,
             _ => Stop
         };
-        internal bool DrawsTrail(float frame) => frame >= Cue && frame < TrailEnd;
+        internal bool LightsStaff(float frame) => frame >= Cue && frame < GlowEnd;
     }
 
     // Snapshot together with the reach on action entry. No native collider reads per render.
     internal struct JadeStaffBeats
     {
         // The first three slots match sub-damage IDs. The last two are presentation
-        // only. Never expose them to trail, collision or confirmed contact processing.
+        // only. Never expose them to glow, collision or confirmed contact processing.
         internal const int MotionSlots = 5, VaultFrame = 27;
         private JadeBeat _a, _b, _c;
         internal int Count { get; private set; }

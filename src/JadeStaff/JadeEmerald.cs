@@ -108,8 +108,24 @@ namespace NRFWJadeStaff
         {
             if (beats.Count == 0) return JadeFlow.Rest;
             for (int i = 0; i < beats.Count; ++i)
-                if (beats[i].DrawsTrail(frame)) return JadeFlow.Strike;
+                if (beats[i].LightsStaff(frame)) return JadeFlow.Strike;
             return JadeFlow.Quiet;
+        }
+
+        internal const int MoteWidth = 32;
+        internal static byte[] MoteSprite()
+        {
+            var rgba = new byte[MoteWidth * MoteWidth * 4];
+            for (int y = 0; y < MoteWidth; y++)
+            for (int x = 0; x < MoteWidth; x++)
+            {
+                float u = (2f * x + 1) / MoteWidth - 1, v = (2f * y + 1) / MoteWidth - 1;
+                float r = Math.Max(0, 1 - u * u - v * v);
+                int i = (y * MoteWidth + x) * 4;
+                rgba[i] = rgba[i + 1] = rgba[i + 2] = (byte)(255 * r);
+                rgba[i + 3] = (byte)(255 * r * r);
+            }
+            return rgba;
         }
 
         // The V coordinate follows the viewing direction. Transmit more light

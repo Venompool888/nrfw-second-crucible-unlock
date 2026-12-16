@@ -65,7 +65,7 @@ namespace NRFWJadeStaff
         }
     }
 
-    // One fixed buffer per view and layer. Fill value types directly, cross into Unity once.
+    // Core lights stay in local space so they move and shrink with the jade.
     internal sealed class JadeParticles
     {
         private GameObject? _host;
@@ -75,9 +75,10 @@ namespace NRFWJadeStaff
         private Texture2D? _sprite;
         private bool _playing;
 
-        internal void Ensure(Transform staff, string name, int capacity, ParticleSystemSimulationSpace space)
+        internal void Ensure(Transform staff, int capacity)
         {
             if (_system != null) return;
+            const string name = "NRFW_JadeCore";
             _host = JadeRender.Child(staff, name);
             _system = _host.AddComponent(Il2CppType.Of<ParticleSystem>())?.TryCast<ParticleSystem>()
                 ?? throw new InvalidOperationException("ParticleSystem missing");
@@ -87,14 +88,13 @@ namespace NRFWJadeStaff
             main.playOnAwake = false;
             main.loop = true;
             main.maxParticles = capacity;
-            main.simulationSpace = space;
-            if (space == ParticleSystemSimulationSpace.Local)
-                main.scalingMode = ParticleSystemScalingMode.Hierarchy;
+            main.simulationSpace = ParticleSystemSimulationSpace.Local;
+            main.scalingMode = ParticleSystemScalingMode.Hierarchy;
             var emission = _system.emission;
             emission.enabled = false;
             _buffer = new Il2CppStructArray<ParticleSystem.Particle>(capacity);
-            _sprite = JadeRender.Texture(name, JadeStaffTrail.Width, JadeStaffTrail.Width, JadeStaffTrail.Sprite());
-            _material = JadeRender.Translucent(_sprite, space == ParticleSystemSimulationSpace.Local ? 2998 : 3001);
+            _sprite = JadeRender.Texture(name, JadeEmerald.MoteWidth, JadeEmerald.MoteWidth, JadeEmerald.MoteSprite());
+            _material = JadeRender.Translucent(_sprite, 2998);
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
             renderer.shadowCastingMode = ShadowCastingMode.Off;
             renderer.receiveShadows = false;

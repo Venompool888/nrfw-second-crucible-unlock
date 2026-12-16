@@ -4,12 +4,21 @@ using System.Numerics;
 
 namespace NRFWJadeStaff
 {
-    // Emit at fixed distances along the *rendered* staff, independent of render rate.
-    // The time window clips each segment so a skipped frame never paints the whole recovery.
-    internal sealed class JadeStaffTrail
+    // Test-only motion reference from t207.3. Replay the old tip paths to check
+    // the retained glow timing against moving strikes at different frame rates.
+    internal sealed class LegacyStaffTrail
     {
-        internal const int Capacity = 384, Width = 32;
+        internal const int Capacity = 384;
         private const float Spacing = .055f;
+
+        internal static int End(JadeBeat beat) => beat.Tone switch
+        {
+            JadeTone.Jab1 => Math.Min(beat.Stop, beat.Start + 5),
+            JadeTone.Jab2 => Math.Min(beat.Stop, beat.Start + 7),
+            JadeTone.Jab3 => Math.Min(beat.Stop, beat.Start + 8),
+            JadeTone.Kick => 0,
+            _ => beat.Stop
+        };
 
         internal readonly record struct Speck(Vector3 Position, Vector3 Velocity, float Life, float Age,
             float Size, byte Red, byte Green, byte Blue, byte Alpha)
@@ -61,10 +70,11 @@ namespace NRFWJadeStaff
                     for (int i = 0; i < beats.Count; ++i)
                     {
                         var beat = beats[i];
-                        if (frame < beat.Cue || _frame >= beat.TrailEnd) continue;
+                        int end = End(beat);
+                        if (frame < beat.Cue || _frame >= end) continue;
                         if (_frame <= beat.Cue) _carryA = _carryB = 0;
                         float from = Math.Max(0, (beat.Cue - _frame) / (frame - _frame));
-                        float to = Math.Min(1, (beat.TrailEnd - _frame) / (frame - _frame));
+                        float to = Math.Min(1, (end - _frame) / (frame - _frame));
                         if (to <= from) continue;
                         // At high attack speeds keep only the last few pose frames, so a
                         // fast rotation cannot turn into a bright solid disc around the hero.
@@ -119,21 +129,6 @@ namespace NRFWJadeStaff
         private void Add(Speck point)
         {
             if (Count < Capacity && point.Age < point.Life) _points[Count++] = point;
-        }
-
-        internal static byte[] Sprite()
-        {
-            var rgba = new byte[Width * Width * 4];
-            for (int y = 0; y < Width; y++)
-            for (int x = 0; x < Width; x++)
-            {
-                float u = (2f * x + 1) / Width - 1, v = (2f * y + 1) / Width - 1;
-                float r = Math.Max(0, 1 - u * u - v * v);
-                int i = (y * Width + x) * 4;
-                rgba[i] = rgba[i + 1] = rgba[i + 2] = (byte)(255 * r);
-                rgba[i + 3] = (byte)(255 * r * r);
-            }
-            return rgba;
         }
     }
 }

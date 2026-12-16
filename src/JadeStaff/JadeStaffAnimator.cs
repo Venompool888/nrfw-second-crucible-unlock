@@ -545,7 +545,7 @@ namespace NRFWJadeStaff
                     weaponPose = FitChargeGrip(state, rig, clip, clampedTime, weaponPose);
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
                         weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid,
-                        trail: new JadeTrailPose(state.Beats, reqId, poseTime * clip.FrameRate));
+                        flow: JadeEmerald.Flow(state.Beats, poseTime * clip.FrameRate));
                     if (state.ChargeView.Action != 0)
                         state.ChargeView.Observe(clampedTime * clip.FrameRate, state.LastAppliedWeapon,
                             state.LastChargePalm, state.PalmScale);

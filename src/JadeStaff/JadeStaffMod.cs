@@ -56,7 +56,7 @@ namespace NRFWJadeStaff
         internal static int ConfiguredFocusCost => _focusCost;
         internal static float ConfiguredAttackSpeedScale => _attackSpeedScale;
         internal static bool EnableCustomWwiseAudio => _enableCustomWwiseAudio;
-        internal static bool EnableStaffTrail { get; private set; } = true;
+        internal static bool EnablePlagueParticles { get; private set; } = true;
         internal static bool EnableEmeraldEnds { get; private set; } = true;
         internal static bool IncludeB1Opener => _includeB1Opener;
         internal static string ConfiguredStarterGrant => _starterGrant;
@@ -97,8 +97,9 @@ namespace NRFWJadeStaff
                 description: "Enable native NRFW Wwise Cerim gender-adaptive voice & weapon SFX cues for Jade Staff moves (uses in-game volume sliders and 3D reverb).").Value;
             JadeStaffAccent.Volume = JadeStaffPolicy.ClampAudioVolume(category.CreateEntry("staff_accent_volume", 0.65f,
                 description: "Wwise staff motion and confirmed contacts (0..1, 0 = native cues only). Follows master and sound FX sliders.").Value);
-            EnableStaffTrail = category.CreateEntry("enable_staff_trail", true,
-                description: "Green staff trails and emerald enchantment particles. Visual only.").Value;
+            // Keep the existing preference for players who disabled enchantment particles.
+            EnablePlagueParticles = category.CreateEntry("enable_staff_trail", true,
+                description: "Plague enchantment particles on the classic jade sections. Visual only.").Value;
             EnableEmeraldEnds = category.CreateEntry("enable_emerald_ends", true,
                 description: "Translucent jade with internal lights on the classic staff ends and bridge. Disable for the opaque version.").Value;
             _includeB1Opener = category.CreateEntry("include_b1_opener", JadeStaffPolicy.DefaultIncludeB1Opener,

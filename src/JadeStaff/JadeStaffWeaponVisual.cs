@@ -66,7 +66,6 @@ namespace NRFWJadeStaff
 
             internal Vector3 TipLocalA;
             internal Vector3 TipLocalB;
-            internal JadeStaffTrailView? Trail;
             internal JadeEmeraldView? Emerald;
             internal readonly JadeSoundEmitter?[] Emitters = new JadeSoundEmitter?[4];
 
@@ -111,8 +110,6 @@ namespace NRFWJadeStaff
                 foreach (var emitter in Emitters) emitter?.Dispose();
                 Emerald?.Dispose();
                 Emerald = null;
-                Trail?.Dispose();
-                Trail = null;
                 if (PrimaryOriginalRendererPtr != IntPtr.Zero)
                 {
                     StatesByOriginalRenderer.Remove(PrimaryOriginalRendererPtr);
@@ -356,7 +353,7 @@ namespace NRFWJadeStaff
             Quat? nativeGrip = null,
             Transform? leftGrip = null,
             Transform? rightWrist = null,
-            JadeTrailPose trail = default)
+            JadeFlow flow = JadeFlow.Rest)
         {
             if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null ||
                 !StatesByView.TryGetValue(heroWeaponViewPtr, out var state) || state == null || !state.IsAlive)
@@ -455,16 +452,10 @@ namespace NRFWJadeStaff
 
             if (state.StaffRenderer != null)
                 state.StaffRenderer.enabled = pose.Visible;
-            state.Emerald?.Update(state.View, pose.Visible, trail);
+            state.Emerald?.Update(state.View, pose.Visible, flow);
 
             if (pose.Visible)
                 SyncMeleeTrailLocators(state);
-            if (pose.Visible && trail.Beats.Count > 0 && JadeStaffMod.EnableStaffTrail)
-            {
-                state.Trail ??= new JadeStaffTrailView();
-                state.Trail.Update(staffTf, state.TipLocalA, state.TipLocalB, trail);
-            }
-            else state.Trail?.Clear();
             return pose;
         }
 
@@ -840,7 +831,6 @@ namespace NRFWJadeStaff
             state.RestLocalRotation = isZAligned ? Quaternion.Euler(-90f, 0f, 0f) : Quaternion.identity;
             state.RestLocalScale = Vector3.one * bundle.Scale;
 
-            state.Trail?.Clear();
             state.TipLocalA = isZAligned ? new Vector3(0f, 0f, tipOffset) : new Vector3(0f, tipOffset, 0f);
             state.TipLocalB = isZAligned ? new Vector3(0f, 0f, -tipOffset) : new Vector3(0f, -tipOffset, 0f);
 
@@ -916,7 +906,6 @@ namespace NRFWJadeStaff
 
         private static void RestoreRestTransform(StaffVisualState state)
         {
-            state.Trail?.Clear();
             state.AnimatorControlled = false;
             state.HasAnimatorLocalRot = false;
             if (state.CustomRoot != null)
