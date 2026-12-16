@@ -244,7 +244,7 @@ namespace NRFWJadeStaff
 
                 long cid = col.ColliderIdRef.Id.Value;
                 if (cid == 0L) cid = JadeStaffPolicy.RightBladeColliderIdGuid;
-                bool isFoot = cid == JadeStaffPolicy.FootColliderIdGuid ||
+                bool isFoot = JadeStaffPolicy.IsFootCollider(cid) ||
                               (matchedSpec != null && matchedSpec.Part != JadeHitPart.Staff);
 
                 arr[i] = new ColliderBaseline(

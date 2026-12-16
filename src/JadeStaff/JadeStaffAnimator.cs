@@ -614,7 +614,7 @@ namespace NRFWJadeStaff
             for (int i = 0; i < colliders.Count; i++)
             {
                 var col = colliders[i];
-                if (col == null || col.ColliderIdRef.Id.Value == JadeStaffPolicy.FootColliderIdGuid) continue;
+                if (col == null || JadeStaffPolicy.IsFootCollider(col.ColliderIdRef.Id.Value)) continue;
                 int start = (int)MathF.Round(col.StartTime.RawValue * framesPerRaw);
                 int end = (int)MathF.Round(col.EndTime.RawValue * framesPerRaw);
                 reach = reach.Include(start, end);

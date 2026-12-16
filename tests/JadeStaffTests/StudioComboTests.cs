@@ -192,6 +192,21 @@ internal static class StudioComboTests
             Math.Abs(spinDmg + kicksDmg - bases[2].HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod)) < 1e-6,
             "Studio Spin (1.17x) + Kicks (1.83x) preserves exact 3.00x total damage multiplier");
 
+        check(!JadeStudioCombo.UseColliderCurves(specs[0], clips[0]) &&
+            !JadeStudioCombo.UseColliderCurves(JadeStaffPolicy.DefaultB2Spec, null) &&
+            clips.Skip(1).All(c => JadeStudioCombo.UseColliderCurves(c.StudioTiming!, c)),
+            "Only the three Studio staff attacks replace the donor animation with collider curves");
+        rejects(() => JadeStudioCombo.UseColliderCurves(specs[1], null), "Missing staff track cannot replace the donor");
+        rejects(() => JadeStudioCombo.UseColliderCurves(specs[3] with {
+            Studio = specs[3].Studio! with { LeftFoot = Array.Empty<WeaponPose6DoF>() } }, clips[3]),
+            "Missing left foot cannot silently erase a hit");
+        check(specs[3].HitWindows.Select(h => JadeStudioCombo.ColliderId(specs[3], h.Part)).SequenceEqual(new[] {
+                JadeStaffPolicy.RightBladeColliderIdGuid, JadeStaffPolicy.VaultFootColliderIdGuid, JadeStaffPolicy.VaultFootColliderIdGuid }) &&
+            JadeStudioCombo.ColliderId(JadeStaffPolicy.DefaultB2124Spec, JadeHitPart.LeftFoot) == JadeStaffPolicy.FootColliderIdGuid &&
+            JadeStaffPolicy.IsFootCollider(JadeStaffPolicy.VaultFootColliderIdGuid) &&
+            !JadeStaffPolicy.IsFootCollider(JadeStaffPolicy.ThrustTipColliderIdGuid) &&
+            JadeStaffPolicy.VaultFootColliderRadius == .5 && JadeStaffPolicy.FootColliderRadius == .45,
+            "Vault feet share the .50m foot slot, never the .45m run or live thrust-tip slots");
         // Stage 3 has 2 staff hits (no foot tracks); Stage 4 has 2nd sweep + RightFoot + LeftFoot (only left knocks down)
         check(specs[2].HitWindows.Length == 2 && specs[2].HitWindows.All(h => h.Part == JadeHitPart.Staff && !h.KnockDown) &&
             specs[2].Studio!.RightFoot.Length == 0 && specs[2].Studio!.LeftFoot.Length == 0,
@@ -284,6 +299,7 @@ internal static class StudioComboTests
                     $"Local Studio 254F stage {i} advances strictly through lunge with zero extra recovery drift (unscaled={deltaZ:F3}m, scaled={scaledZ:F3}m)");
             }
             CheckKicks3DOverlap(realCombo[3], check);
+            StudioContactTests.Replay(realCombo[3], check);
             Console.WriteLine("Studio 254F local export validated across all 4 stages.");
         }
     }
@@ -371,6 +387,13 @@ internal static class StudioComboTests
         double kicksMs = DurationMs(regions[3], specs[3].NextAttackStartFrame);
         check(b1Ms is > 500 and < 600, $"Studio B1 responsive cadence (~554ms, actual={b1Ms:F1}ms)");
         check(b2Ms is > 600 and < 700, $"Studio B2 responsive cadence (~649ms, actual={b2Ms:F1}ms)");
+        foreach (bool opener in new[] { true, false })
+        {
+            var b2 = Schedule(specs[1], 1.10, b2IsOpener: opener);
+            double[] onsets = specs[1].HitWindows.Select(h => DurationMs(b2, h.StartFrame)).ToArray();
+            check(onsets[1] - onsets[0] is > 102 and < 111 && onsets[2] - onsets[1] is > 150 and < 160,
+                $"At 1.10x the three jabs have distinct pulls (opener={opener}, gaps={onsets[1]-onsets[0]:F1}/{onsets[2]-onsets[1]:F1}ms)");
+        }
         check(spinMs is > 610 and < 710, $"Studio Spin responsive cadence (~658ms, actual={spinMs:F1}ms)");
         check(kicksMs is > 625 and < 725, $"Studio Kicks responsive cadence (~699ms, actual={kicksMs:F1}ms)");
 

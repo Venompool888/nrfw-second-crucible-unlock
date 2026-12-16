@@ -18,6 +18,28 @@ namespace NRFWJadeStaff
         private const double Epsilon = 1e-6;
         internal const double FootHalfLength = 0.191;
 
+        internal static bool IsStaffChain(JadeActionTimingSpec? spec) =>
+            spec?.Studio != null && spec.ActionGuid is JadeStaffPolicy.ActionJadeB2Guid
+                or JadeStaffPolicy.ActionJadeB2124Guid or JadeStaffPolicy.ActionJadeB2124KicksGuid;
+
+        // GetColliderBaseValues uses Animations[0]'s bone instead of the authored curves when
+        // both exist. Require the complete 60 Hz take, including its final interpolation key.
+        internal static bool UseColliderCurves(JadeActionTimingSpec spec, JadeMotionClip? clip)
+        {
+            if (!IsStaffChain(spec)) return false;
+            int keys = spec.TotalFrames + 1;
+            if (clip?.HasWeaponTrack != true || clip.WeaponTrack.Length != keys ||
+                (spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid &&
+                    (spec.Studio!.RightFoot.Length != keys || spec.Studio.LeftFoot.Length != keys)))
+                throw new InvalidDataException("Incomplete Studio collider tracks for " + spec.ClipId);
+            return true;
+        }
+
+        internal static long ColliderId(JadeActionTimingSpec spec, JadeHitPart part) =>
+            part == JadeHitPart.Staff ? JadeStaffPolicy.RightBladeColliderIdGuid :
+            spec.Studio != null && spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid
+                ? JadeStaffPolicy.VaultFootColliderIdGuid : JadeStaffPolicy.FootColliderIdGuid;
+
         private readonly record struct CadenceSpan(int EndAbs, double Rate);
 
         // Smooth Moon Studios pacing curves: contiguous accelerated regions use zero internal EaseIn/EaseOut
@@ -31,20 +53,23 @@ namespace NRFWJadeStaff
         };
         private const double OpenerTailRate = 1.30;
 
-        // Chained B2 removes the <= 1.0x brake so B1 -> B2 flows without hitching.
+        // Let the two retractions read, then accelerate through the last extension into Spin.
+        // At 1.10x this leaves ~104 / 155 ms between contacts, including on the optional B1 route.
         // When B2 opens the 3-stage chain directly, FlurryAsOpener protects F0..11 hold-to-charge windup.
         private static readonly CadenceSpan[] Flurry =
         {
             new(63, 1.30),
-            new(81, 1.35),
-            new(101, 1.50),
+            new(83, 1.17),
+            new(89, 1.44),
+            new(101, 1.70),
         };
         private static readonly CadenceSpan[] FlurryAsOpener =
         {
             new(58, JadeStaffPolicy.StudioB1WindupBaseTimeScale),
             new(63, 1.40),
-            new(81, 1.35),
-            new(101, 1.50),
+            new(83, 1.17),
+            new(89, 1.44),
+            new(101, 1.70),
         };
         private const double FlurryTailRate = 1.35;
 
