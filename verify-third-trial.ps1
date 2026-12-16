@@ -36,7 +36,6 @@ try {
     Push-Location -LiteralPath $base
     try {
     RunOffline 'build-core' @('build','src/CrucibleUnlock/CrucibleUnlock.csproj','-c','Release','-v','minimal')
-    RunOffline 'build-audio' @('build','src/BowgunRepair/BowgunRepair.csproj','-c','Release','-v','minimal')
     foreach ($name in @('RuntimePolicyTests','FourthKeepersCombatTests','BowgunRepairTests','PlayerConfigurationTests',
         'EnemyRestorationTests','EnemyRestorationViewsTests','EnemyRestorationWeaponViewsTests',
         'EnemyRestorationActionViewsTests','EnemyRestorationKeeperWeaponViewsTests','EnemyRestorationActionHooksTests','EnemyRestorationReactionViewsTests',
@@ -50,9 +49,8 @@ try {
         RunOffline $name $arguments
     }
     $core = Join-Path $base 'src/CrucibleUnlock/bin/Release/CrucibleUnlock.dll'
-    $audio = Join-Path $base 'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll'
     RunOffline 'bowgun-hooks' @('run','--project','tools/BowgunHookAudit/BowgunHookAudit.csproj','-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
-    RunOffline 'bowgun-input-metadata' @('run','--project','tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj','-c','Release','--',$core,$audio)
+    RunOffline 'bowgun-input-metadata' @('run','--project','tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj','-c','Release','--',$core,$core)
     RunOffline 'third-trial-hooks' @('run','--project','tools/ThirdTrialHookAudit/ThirdTrialHookAudit.csproj','-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
     RunOffline 'ritual-jit-order' @('run','--project','tools/RitualViewJitAudit/RitualViewJitAudit.csproj','-c','Release','--',$core,(Join-Path $reportDir 'ritual-jit-order.json'),'--require-early-preflight')
     RunSourceAudit 't038-bindings' 'research/third-trial/check_t038_bindings.py'

@@ -28,12 +28,8 @@ try {
     & (Join-Path $base 'tests/NewTicket.Tests.ps1')
     & (Join-Path $base 'tests/TicketStatus.Tests.ps1')
     RunSdk @('build',(Join-Path $base 'tools/MetaQuery/MetaQuery.csproj'),'-c','Release','-v','minimal')
-    RunSdk @('build',(Join-Path $base 'src/CrucibleUnlock/CrucibleUnlock.csproj'),'-c','Release','-v','minimal')
-    RunSdk @('build',(Join-Path $base 'src/BowgunRepair/BowgunRepair.csproj'),'-c','Release','-v','minimal')
-    RunSdk @('build',(Join-Path $base 'src/Necromancy/Necromancy.csproj'),'-c','Release','-v','minimal')
-    RunSdk @('build',(Join-Path $base 'src/Spectre/Spectre.csproj'),'-c','Release','-v','minimal')
-    RunSdk @('build',(Join-Path $base 'src/Arsenal/Arsenal.csproj'),'-c','Release','-v','minimal')
-    RunSdk @('build',(Join-Path $base 'src/TieShanKao/TieShanKao.csproj'),'-c','Release','-v','minimal')
+    $coreProject = Join-Path $base 'src/CrucibleUnlock/CrucibleUnlock.csproj'
+    RunSdk @('build',$coreProject,'-c','Release','-v','minimal')
     $darakDualBossProject = Join-Path $base 'src/DarakDualBoss/DarakDualBoss.csproj'
     RunSdk @('build',$darakDualBossProject,'-c','Release','-v','minimal')
     RunSdk @('run','--project',(Join-Path $base 'tests/RuntimePolicyTests/RuntimePolicyTests.csproj'),'-c','Release')
@@ -50,33 +46,23 @@ try {
     RunSdk @('run','--project',(Join-Path $base 'tests/TieShanKaoTests/TieShanKaoTests.csproj'),'-c','Release')
     RunSdk @('run','--project',(Join-Path $base 'tests/TieShanKaoRigTests/TieShanKaoRigTests.csproj'),'-c','Release')
     RunSdk @('run','--project',(Join-Path $base 'tests/DarakDualBossTests/DarakDualBossTests.csproj'),'-c','Release')
-    $echoProject = Join-Path $base 'src/EchoCombo/EchoCombo.csproj'
-    RunSdk @('build',$echoProject,'-c','Release','-v','minimal')
     RunSdk @('run','--project',(Join-Path $base 'tests/EchoComboTests/EchoComboTests.csproj'),'-c','Release')
-    $echo = Join-Path $base 'src/EchoCombo/bin/Release/NRFWEchoCombo.dll'
-    $echoVersion = ([xml](Get-Content -LiteralPath $echoProject -Raw)).Project.PropertyGroup.Version
     $core = Join-Path $base 'src/CrucibleUnlock/bin/Release/CrucibleUnlock.dll'
-    $audio = Join-Path $base 'src/BowgunRepair/bin/Release/NRFWBowgunAudioSync.dll'
-    $necromancy = Join-Path $base 'src/Necromancy/bin/Release/NRFWNecromancy.dll'
-    $spectre = Join-Path $base 'src/Spectre/bin/Release/NRFWSpectre.dll'
-    $arsenalProject = Join-Path $base 'src/Arsenal/Arsenal.csproj'
-    $arsenal = Join-Path $base 'src/Arsenal/bin/Release/NRFWArsenal.dll'
-    $arsenalVersion = ([xml](Get-Content -LiteralPath $arsenalProject -Raw)).Project.PropertyGroup.Version
-    $tieShanKao = Join-Path $base 'src/TieShanKao/bin/Release/TieShanKao.dll'
+    $coreVersion = @(([xml](Get-Content -LiteralPath $coreProject -Raw)).Project.PropertyGroup.Version | Where-Object { $_ })[0]
     $darakDualBoss = Join-Path $base 'src/DarakDualBoss/bin/Release/NRFWDarakDualBoss.dll'
     $darakDualBossVersion = ([xml](Get-Content -LiteralPath $darakDualBossProject -Raw)).Project.PropertyGroup.Version
-    $peArgs = @($core,$necromancy,$audio,$spectre,$arsenal,$echo,$tieShanKao,$darakDualBoss)
+    $peArgs = @($core,$darakDualBoss)
     if (!$hasGit) { $peArgs = @('--no-git') + $peArgs }
     RunSdk (@('run','--project',(Join-Path $base 'tests/NrfwBuildInfoTests/NrfwBuildInfoTests.csproj'),'-c','Release','--') + $peArgs)
     if ($hasGit) { & (Join-Path $base 'tests/PlaytestTicketCheckTests/Run.ps1') }
     RunSdk @('run','--project',(Join-Path $base 'tools/BowgunHookAudit/BowgunHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
-    RunSdk @('run','--project',(Join-Path $base 'tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj'),'-c','Release','--',$core,$audio)
-    RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$necromancy)
-    RunSdk @('run','--project',(Join-Path $base 'tools/EchoComboHookAudit/EchoComboHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$echo,$echoVersion)
-    RunSdk @('run','--project',(Join-Path $base 'tools/SpectreHookAudit/SpectreHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$spectre)
-    RunSdk @('run','--project',(Join-Path $base 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$arsenal,$arsenalVersion)
-    RunSdk @('run','--project',(Join-Path $base 'tools/TieShanKaoHookAudit/TieShanKaoHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$tieShanKao)
+    RunSdk @('run','--project',(Join-Path $base 'tools/BowgunInputMetadataGate/BowgunInputMetadataGate.csproj'),'-c','Release','--',$core,$core)
+    RunSdk @('run','--project',(Join-Path $base 'tools/NecromancyHookAudit/NecromancyHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
+    RunSdk @('run','--project',(Join-Path $base 'tools/EchoComboHookAudit/EchoComboHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core,$coreVersion)
+    RunSdk @('run','--project',(Join-Path $base 'tools/SpectreHookAudit/SpectreHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
+    RunSdk @('run','--project',(Join-Path $base 'tools/ArsenalHookAudit/ArsenalHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core,$coreVersion)
+    RunSdk @('run','--project',(Join-Path $base 'tools/TieShanKaoHookAudit/TieShanKaoHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$core)
     RunSdk @('run','--project',(Join-Path $base 'tools/DarakDualBossHookAudit/DarakDualBossHookAudit.csproj'),'-c','Release','--',(Join-Path $base 'vendor/generated'),$darakDualBoss,$darakDualBossVersion)
-    if ($hasGit) { 'PASS: 8 plugin builds, 1 tool build, 16 managed test suites (including build metadata), 10 PowerShell regression suites, and 8 hook/IL metadata audits (no hash enforcement).' }
+    if ($hasGit) { 'PASS: 2 plugin builds, 1 tool build, 16 managed test suites (including build metadata), 10 PowerShell regression suites, and 8 hook/IL metadata audits (no hash enforcement).' }
     else { Write-Warning 'Partial verification: builds, managed tests, PE audits and 2 PowerShell suites passed. Rerun with Git for the full gate.' }
 } finally { Restore-NrfwEnvironment $saved }

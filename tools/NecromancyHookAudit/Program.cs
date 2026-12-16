@@ -887,6 +887,83 @@ using (var pe = new PEReader(s))
     var userStrings = new List<string>();
     var us = MetadataTokens.UserStringHandle(1);
     while (!us.IsNil) { userStrings.Add(r.GetUserString(us)); us = r.GetNextHandle(us); }
+    var necroUserStrings = new HashSet<string>(StringComparer.Ordinal);
+    var necroCallNames = new HashSet<string>(StringComparer.Ordinal);
+    var necroTypeNames = new HashSet<string>(StringComparer.Ordinal);
+    var necroGenericArgs = new List<string>();
+    foreach (var th in r.TypeDefinitions)
+    {
+        string tn = p.GetTypeFromDefinition(r, th, 0);
+        if (tn != "Necromancy" && !tn.StartsWith("Necromancy.", StringComparison.Ordinal)) continue;
+        foreach (var fh in r.GetTypeDefinition(th).GetFields())
+            necroTypeNames.Add(r.GetFieldDefinition(fh).DecodeSignature(p, (object)null));
+        foreach (var mh in r.GetTypeDefinition(th).GetMethods())
+        {
+            var md = r.GetMethodDefinition(mh);
+            var msig = md.DecodeSignature(p, (object)null);
+            necroTypeNames.Add(msig.ReturnType);
+            foreach (var pt in msig.ParameterTypes) necroTypeNames.Add(pt);
+            if (md.RelativeVirtualAddress == 0) continue;
+            var body = pe.GetMethodBody(md.RelativeVirtualAddress);
+            if (!body.LocalSignature.IsNil)
+            {
+                foreach (var lt in r.GetStandaloneSignature(body.LocalSignature).DecodeLocalSignature(p, (object)null))
+                    necroTypeNames.Add(lt);
+            }
+            var il = body.GetILBytes();
+            for (int idx = 0; idx < il.Length;)
+            {
+                ushort code = il[idx++];
+                if (code == 0xFE) code = (ushort)(0xfe00 | il[idx++]);
+                var op = AuditOpcodes.ByValue[code];
+                int size = op.OperandType switch
+                {
+                    OperandType.InlineNone => 0,
+                    OperandType.ShortInlineBrTarget or OperandType.ShortInlineI or OperandType.ShortInlineVar => 1,
+                    OperandType.InlineVar => 2,
+                    OperandType.InlineI8 or OperandType.InlineR => 8,
+                    OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il, idx),
+                    _ => 4
+                };
+                if (op.OperandType == OperandType.InlineString)
+                {
+                    int token = BitConverter.ToInt32(il, idx);
+                    try { necroUserStrings.Add(r.GetUserString(MetadataTokens.UserStringHandle(token & 0x00FFFFFF))); } catch { }
+                }
+                else if (op.OperandType is OperandType.InlineMethod or OperandType.InlineField or OperandType.InlineType or OperandType.InlineTok)
+                {
+                    var token = MetadataTokens.EntityHandle(BitConverter.ToInt32(il, idx));
+                    if (token.Kind == HandleKind.MethodSpecification)
+                    {
+                        var ms = r.GetMethodSpecification((MethodSpecificationHandle)token);
+                        foreach (var ta in ms.DecodeSignature(p, (object)null)) necroGenericArgs.Add(ta);
+                        if (ms.Method.Kind == HandleKind.MemberReference)
+                        {
+                            var mr = r.GetMemberReference((MemberReferenceHandle)ms.Method);
+                            necroCallNames.Add(r.GetString(mr.Name));
+                        }
+                    }
+                    else if (token.Kind == HandleKind.MemberReference)
+                    {
+                        var mr = r.GetMemberReference((MemberReferenceHandle)token);
+                        if (mr.GetKind() == MemberReferenceKind.Method) necroCallNames.Add(r.GetString(mr.Name));
+                        string parent = ResolveMemberParent(r, p, mr.Parent, out _, out _);
+                        if (parent != null) necroTypeNames.Add(parent);
+                    }
+                    else if (token.Kind == HandleKind.TypeReference)
+                    {
+                        necroTypeNames.Add(p.GetTypeFromReference(r, (TypeReferenceHandle)token, 0));
+                    }
+                    else if (token.Kind == HandleKind.TypeSpecification)
+                    {
+                        necroTypeNames.Add(p.GetTypeFromSpecification(r, null, (TypeSpecificationHandle)token, 0));
+                    }
+                }
+                idx += size;
+            }
+        }
+    }
+
     foreach (var h in NecromancyPolicy.Hooks) Check(userStrings.Contains(h.Method), "plugin patches '" + h.Method + "' by name");
     Check(userStrings.Any(u => u.StartsWith("entrance start", StringComparison.Ordinal)), "plugin logs entrance start");
     Check(userStrings.Any(u => u.StartsWith("rise sim START", StringComparison.Ordinal)) &&
@@ -894,7 +971,7 @@ using (var pe = new PEReader(s))
     // T-015 0.18.2: CrucibleUnlock JIT-compiles its view helpers before its own EntityView.GetActionView /
     // InitializeResourceManager detours; patching those first from this plugin crashed the game at launch.
     foreach (string forbidden in new[] { "GetActionView", "InitializeResourceManager" })
-        Check(!userStrings.Contains(forbidden), "plugin does not patch '" + forbidden + "' (CrucibleUnlock startup JIT order)");
+        Check(!necroUserStrings.Contains(forbidden), "Necromancy does not patch '" + forbidden + "' (CrucibleUnlock startup JIT order)");
     foreach (var entry in nativeEntrypoints)
         Check(userStrings.Contains(entry.Name), "compiled plugin resolves native entry " + entry.Name);
 
@@ -965,11 +1042,11 @@ using (var pe = new PEReader(s))
         });
         Check(matches == 1 && userStrings.Contains(name), "compiled Necromancy callback " + name);
     }
-    Check(strings.Contains("LoadImage") == bossPng, "plugin PNG support matches the ImageConversion reference");
-    Check(!strings.Contains("PreviewAwardItemImmediate"), "no pickup-only loose rune grant");
-    Check(!strings.Contains("get_m_allAssets"), "T-163: plugin never writes dynamic assets into RuntimeAssetResolutionContext.m_allAssets");
+    Check(necroCallNames.Contains("LoadImage") == bossPng, "plugin PNG support matches the ImageConversion reference");
+    Check(!necroCallNames.Contains("PreviewAwardItemImmediate"), "no pickup-only loose rune grant");
+    Check(!necroCallNames.Contains("get_m_allAssets"), "T-163: Necromancy never writes dynamic assets into RuntimeAssetResolutionContext.m_allAssets");
     // T-025 round 2: Boss runes are sold, not granted loose; shelves are topped up with the native add path.
-    Check(!userStrings.Any(u => u.Contains("GRANT NOT ADDED")), "plugin no longer grants Boss runes loose");
+    Check(!necroUserStrings.Any(u => u.Contains("GRANT NOT ADDED")), "plugin no longer grants Boss runes loose");
     Check(strings.Contains("TransferCount") && strings.Contains("GetInventoryEntity") && userStrings.Any(u => u.Contains(" shelf=")),
         "plugin tops up Eleanor's existing shelves");
     Check(userStrings.Contains("tome-runes rune screen hooks installed (deferred)"), "plugin installs the rune screen hooks deferred");
@@ -1005,34 +1082,34 @@ using (var pe = new PEReader(s))
     // T-014: the built DLL carries the table-driven reaction path (a DLL built before T-014 fails these).
     Check(userStrings.Contains(GestureReactions.FileName) && userStrings.Any(u => u.StartsWith("reaction minion entity=")),
         "plugin loads " + GestureReactions.FileName + " and logs reaction commands");
-    Check(!userStrings.Any(u => u.StartsWith("roar minion entity=")), "plugin no longer runs the hard-coded Warrick roar path");
+    Check(!necroUserStrings.Any(u => u.StartsWith("roar minion entity=")), "plugin no longer runs the hard-coded Warrick roar path");
     // T-015 0.18.3: the Boss rune count must use native AiUtils.ExistsAlive; a managed Has<PendingDestructionComponent> /
     // Get<HealthComponent> threw NullReferenceException in play and blocked re-summoning after a Boss died.
-    Check(!r.TypeReferences.Any(h => r.GetString(r.GetTypeReference(h).Name) == "PendingDestructionComponent"),
-        "plugin does not touch PendingDestructionComponent from managed code (use AiUtils.ExistsAlive)");
+    Check(!necroTypeNames.Any(t => t.Contains("PendingDestructionComponent", StringComparison.Ordinal)),
+        "Necromancy does not touch PendingDestructionComponent from managed code (use AiUtils.ExistsAlive)");
     // T-016 round 3: the tracker is reached only through the non-generic index path; no managed generic over
     // NavMeshTrackerComponent (unproven in play) may be compiled into the plugin.
     Check(strings.Contains("GetComponentIndex") && strings.Contains("GetPointer") && userStrings.Any(u => u.StartsWith("minion NAV ")),
         "plugin turns on minion nav dynamic search via ComponentTypeId index");
-    Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("NavMeshTrackerComponent"))),
-        "plugin has no generic instantiation over NavMeshTrackerComponent");
+    Check(!necroGenericArgs.Any(a => a.Contains("NavMeshTrackerComponent", StringComparison.Ordinal)),
+        "Necromancy has no generic instantiation over NavMeshTrackerComponent");
     // T-028: the entrance finds Boss AI through PawnComponent.ControllerRef, reached only through the same index path.
     Check(userStrings.Contains("PawnComponent") && userStrings.Contains("AiControllerComponent") &&
           userStrings.Any(u => u.StartsWith("entrance AI component index ")),
         "entrance resolves PawnComponent / AiControllerComponent via ComponentTypeId index");
-    Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("PawnComponent"))),
-        "plugin has no generic instantiation over PawnComponent");
+    Check(!necroGenericArgs.Any(a => a.Contains("PawnComponent", StringComparison.Ordinal)),
+        "Necromancy has no generic instantiation over PawnComponent");
     foreach (string nonGeneric in new[] { "MinionComponent", "SpawnerRefComponent", "NpcSpawnerComponent", "EntityInstanceData16Component" })
-        Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("." + nonGeneric))),
-            "plugin has no generic instantiation over " + nonGeneric);
-    Check(!strings.Contains("TryGetPointer"), "plugin never calls Frame.TryGetPointer (its out T* wrapper needs the missing UIntPtr..ctor(IntPtr))");
+        Check(!necroGenericArgs.Any(a => a.Contains("." + nonGeneric, StringComparison.Ordinal)),
+            "Necromancy has no generic instantiation over " + nonGeneric);
+    Check(!necroCallNames.Contains("TryGetPointer"), "Necromancy never calls Frame.TryGetPointer (its out T* wrapper needs the missing UIntPtr..ctor(IntPtr))");
     // T-013 round 2: owner health is read through the component index only; a managed generic over HealthComponent
     // threw in play (T-015 0.18.2 / 0.18.3).
     Check(userStrings.Any(u => u.StartsWith("minion ASSIST-TELEPORT ")) && userStrings.Any(u => u.StartsWith("minion SPACING ")) &&
           userStrings.Contains("HeroComponent") && userStrings.Contains("HealthComponent"),
         "plugin has the spacing rings and the assist teleport (component index path)");
-    Check(!Enumerable.Range(1, r.GetTableRowCount(TableIndex.MethodSpec)).Any(i => r.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i)).DecodeSignature(p, (object)null).Any(a => a.Contains("HealthComponent"))),
-        "plugin has no generic instantiation over HealthComponent");
+    Check(!necroGenericArgs.Any(a => a.Contains("HealthComponent", StringComparison.Ordinal)),
+        "Necromancy has no generic instantiation over HealthComponent");
     foreach (string shaderProp in new[] { "_EffectRimPower", "_EffectOpacity", "_EffectMaskLocalY", "_EffectMaskUV", "_EffectMaskUV2", "pooled_prefab_a1b6718c86a42414da2a92e41674369a", "_TintColor" })
         Check(userStrings.Contains(shaderProp), "plugin resolves look shader/vfx string '" + shaderProp + "'");
     foreach (var (type, name, sig) in new[] {

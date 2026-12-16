@@ -448,7 +448,8 @@ if (File.Exists(pluginDll))
     using var ppe = new PEReader(ps);
     var pr = ppe.GetMetadataReader();
     string asmName = pr.GetString(pr.GetAssemblyDefinition().Name);
-    Check(asmName == "NRFWArsenal", $"plugin AssemblyName == NRFWArsenal (actual={asmName})");
+    Check(asmName == "NRFWArsenal" || asmName == "CrucibleUnlock",
+        $"plugin AssemblyName == NRFWArsenal or CrucibleUnlock (actual={asmName})");
 
     var refs = pr.AssemblyReferences.Select(h => pr.GetString(pr.GetAssemblyReference(h).Name)).ToHashSet();
     Check(!refs.Contains("CrucibleUnlock") && !refs.Contains("NRFWNecromancy"),
@@ -566,20 +567,70 @@ if (File.Exists(pluginDll))
     }
 
     var bannedGenerics = new List<string>();
-    for (int i = 1; i <= pr.GetTableRowCount(TableIndex.MethodSpec); ++i)
+    var arsenalReferencedCalls = new HashSet<string>(StringComparer.Ordinal);
+    var arsenalTypes = new HashSet<string>(StringComparer.Ordinal);
+    foreach (var th in pr.TypeDefinitions)
     {
-        var ms = pr.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i));
-        if (ms.Method.Kind != HandleKind.MemberReference) continue;
-        var mr = pr.GetMemberReference((MemberReferenceHandle)ms.Method);
-        string callee = pr.GetString(mr.Name);
-        string parent = ResolveMemberParent(pr, p, mr.Parent, out _, out _) ?? "";
-        if ((parent == Q + "EntityRefExtensions" && callee is "Has" or "Get" or "GetData") ||
-            ((parent == Q + "Frame" || parent == "Il2CppQuantum.Core.FrameBase") &&
-             callee is "Has" or "Get" or "TryGet" or "TryGetPointer" or "GetComponentIterator" or "FindAsset"))
+        string tn = p.GetTypeFromDefinition(pr, th, 0);
+        if (tn != "Arsenal" && !tn.StartsWith("Arsenal.", StringComparison.Ordinal)) continue;
+        foreach (var mh in pr.GetTypeDefinition(th).GetMethods())
         {
-            var typeArgs = ms.DecodeSignature(p, null);
-            bannedGenerics.Add($"{parent}.{callee}<{string.Join(",", typeArgs)}>");
+            var md = pr.GetMethodDefinition(mh);
+            var msig = md.DecodeSignature(p, null);
+            arsenalTypes.Add(msig.ReturnType);
+            foreach (var pt in msig.ParameterTypes) arsenalTypes.Add(pt);
+            if (md.RelativeVirtualAddress == 0) continue;
+            var body = ppe.GetMethodBody(md.RelativeVirtualAddress);
+            if (!body.LocalSignature.IsNil)
+            {
+                foreach (var lt in pr.GetStandaloneSignature(body.LocalSignature).DecodeLocalSignature(p, null))
+                    arsenalTypes.Add(lt);
+            }
+            foreach (var ins in GetCilInstructions(ppe, md))
+            {
+                if (ins.Handle.Kind == HandleKind.MethodSpecification)
+                {
+                    var ms = pr.GetMethodSpecification((MethodSpecificationHandle)ins.Handle);
+                    if (ms.Method.Kind == HandleKind.MemberReference)
+                    {
+                        var mr = pr.GetMemberReference((MemberReferenceHandle)ms.Method);
+                        string callee = pr.GetString(mr.Name);
+                        string parent = ResolveMemberParent(pr, p, mr.Parent, out _, out _) ?? "";
+                        if ((parent == Q + "EntityRefExtensions" && callee is "Has" or "Get" or "GetData") ||
+                            ((parent == Q + "Frame" || parent == "Il2CppQuantum.Core.FrameBase") &&
+                             callee is "Has" or "Get" or "TryGet" or "TryGetPointer" or "GetComponentIterator" or "FindAsset"))
+                        {
+                            var typeArgs = ms.DecodeSignature(p, null);
+                            bannedGenerics.Add($"{parent}.{callee}<{string.Join(",", typeArgs)}>");
+                        }
+                    }
+                }
+                else if (ins.Handle.Kind == HandleKind.MemberReference)
+                {
+                    var mr = pr.GetMemberReference((MemberReferenceHandle)ins.Handle);
+                    if (mr.GetKind() == MemberReferenceKind.Method)
+                    {
+                        string parent = ResolveMemberParent(pr, p, mr.Parent, out _, out _);
+                        if (parent != null)
+                        {
+                            var rs = mr.DecodeMethodSignature(p, null);
+                            arsenalReferencedCalls.Add($"{parent}.{pr.GetString(mr.Name)}({string.Join(",", rs.ParameterTypes)})");
+                        }
+                    }
+                    else
+                    {
+                        string parent = ResolveMemberParent(pr, p, mr.Parent, out _, out _);
+                        if (parent != null) arsenalTypes.Add(parent);
+                    }
+                }
+                else if (ins.Handle.Kind == HandleKind.TypeReference)
+                {
+                    arsenalTypes.Add(p.GetTypeFromReference(pr, (TypeReferenceHandle)ins.Handle, 0));
+                }
+            }
         }
+        foreach (var fh in pr.GetTypeDefinition(th).GetFields())
+            arsenalTypes.Add(pr.GetFieldDefinition(fh).DecodeSignature(p, null));
     }
 
     // T-087 Round 3 regression gate: the 2026-12-02 crash was a DynamicAssetDB-only clone that never
@@ -591,15 +642,13 @@ if (File.Exists(pluginDll))
         Q + "InstanceDataStorageSystem.Resolve(" + Q + "EntityDataId)",
         Q + "EntityDataRef.Get(" + Frame + ")",
     })
-        Check(referencedCalls.Contains(needed), "plugin IL calls " + needed);
+        Check(arsenalReferencedCalls.Contains(needed), "plugin IL calls " + needed);
 
-    Check(!referencedCalls.Contains(Q + "Timeline.ActionSegment.set_DurationTime(" + FP + ")"),
-        "plugin IL never calls ActionSegment.set_DurationTime (avoids 1-frame truncation)");
+    Check(!arsenalReferencedCalls.Contains(Q + "Timeline.ActionSegment.set_DurationTime(" + FP + ")"),
+        "Arsenal IL never calls ActionSegment.set_DurationTime (avoids 1-frame truncation)");
 
-    bool referencesTransform3D = pr.TypeReferences
-        .Select(trh => p.GetTypeFromReference(pr, trh, 0))
-        .Any(t => t == Q + "Transform3D");
-    Check(!referencesTransform3D, "plugin IL never references Il2CppQuantum.Transform3D (must use TransformComponent)");
+    bool referencesTransform3D = arsenalTypes.Any(t => t == Q + "Transform3D" || t.Contains(Q + "Transform3D", StringComparison.Ordinal));
+    Check(!referencesTransform3D, "Arsenal IL never references Il2CppQuantum.Transform3D (must use TransformComponent)");
 
     Check(scannedInterop >= 40, $"IL unstripping-stub scan checked {scannedInterop} Unity/IL2CPP methods");
     Check(unresolvedInterop.Count == 0, "all referenced Unity/IL2CPP methods resolved" +
@@ -703,6 +752,38 @@ if (File.Exists(pluginDll))
         Check(preloadOffset >= 0 && bucklerOffset > preloadOffset && firstPatchOffset > preloadOffset,
             $"OnInitializeMelon calls PreloadVirtualHookMetadata (IL {preloadOffset}) before PatchPrefix/Postfix (IL {firstPatchOffset}) and InstallHooks (IL {bucklerOffset})");
     }
+
+    if (asmName == "CrucibleUnlock")
+    {
+        var initBundledHandle = FindPluginMethod("CrucibleUnlock.ModMain", "InitializeBundledModules");
+        var arsenalInitHandle = FindPluginMethod("Arsenal.ArsenalMod", "OnInitializeMelon");
+        Check(!initBundledHandle.IsNil, "CrucibleUnlock.ModMain.InitializeBundledModules exists uniquely");
+        if (!initBundledHandle.IsNil && !arsenalInitHandle.IsNil)
+        {
+            var bundledInsns = GetCilInstructions(ppe, pr.GetMethodDefinition(initBundledHandle));
+            int arsenalOffset = bundledInsns
+                .Where(ins => (ins.Opcode is 0x28 or 0x6F) && ins.Handle == arsenalInitHandle)
+                .Select(ins => ins.Offset)
+                .DefaultIfEmpty(-1)
+                .First();
+            var otherInitHandles = new HashSet<EntityHandle>
+            {
+                FindPluginMethod("BowgunRepair.Repair", "OnInitializeMelon"),
+                FindPluginMethod("EchoCombo.EchoComboMod", "OnInitializeMelon"),
+                FindPluginMethod("Necromancy.NecromancyMod", "OnInitializeMelon"),
+                FindPluginMethod("Spectre.SpectreMod", "OnInitializeMelon"),
+                FindPluginMethod("TieShanKao.TieMod", "OnInitializeMelon"),
+            };
+            Check(otherInitHandles.All(h => !h.IsNil), "All 5 other bundled OnInitializeMelon methods exist");
+            int earliestOther = bundledInsns
+                .Where(ins => (ins.Opcode is 0x28 or 0x6F) && otherInitHandles.Contains(ins.Handle))
+                .Select(ins => ins.Offset)
+                .DefaultIfEmpty(-1)
+                .Min();
+            Check(arsenalOffset >= 0 && earliestOther > arsenalOffset,
+                $"InitializeBundledModules calls ArsenalMod.OnInitializeMelon (IL {arsenalOffset}) before other bundled modules (earliest IL {earliestOther})");
+        }
+    }
 }
 
 Console.WriteLine(failures == 0 ? "ALL PASS (ArsenalHookAudit)" : $"FAILED: {failures} check(s)");
@@ -712,49 +793,43 @@ static List<(int Offset, ushort Opcode, EntityHandle Handle)> GetCilInstructions
 {
     var list = new List<(int, ushort, EntityHandle)>();
     if (md.RelativeVirtualAddress == 0) return list;
+    var cilOpcodes = typeof(System.Reflection.Emit.OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Where(f => f.FieldType == typeof(System.Reflection.Emit.OpCode))
+        .Select(f => (System.Reflection.Emit.OpCode)f.GetValue(null)!)
+        .ToDictionary(c => unchecked((ushort)c.Value));
     byte[] il = pe.GetMethodBody(md.RelativeVirtualAddress).GetILBytes();
     int i = 0;
     while (i < il.Length)
     {
         int offset = i;
-        byte op = il[i++];
-        if (op == 0xFE)
+        ushort code = il[i++];
+        if (code == 0xFE)
         {
             if (i >= il.Length) break;
-            byte op2 = il[i++];
-            ushort fullOp = (ushort)(0xFE00 | op2);
-            EntityHandle h = default;
-            if (op2 is 0x06 or 0x07 or 0x15 or 0x16 or 0x1C)
-            {
-                if (i + 4 <= il.Length)
-                    h = MetadataTokens.EntityHandle(BitConverter.ToInt32(il, i));
-                i += 4;
-            }
-            else if (op2 is >= 0x09 and <= 0x0E) i += 2;
-            else if (op2 is 0x12 or 0x13 or 0x19) i += 1;
-            list.Add((offset, fullOp, h));
-            continue;
+            code = (ushort)(0xFE00 | il[i++]);
         }
-        if (op == 0x45)
+        var op = cilOpcodes[code];
+        int size = op.OperandType switch
         {
-            if (i + 4 > il.Length) break;
-            int count = BitConverter.ToInt32(il, i);
-            i += 4 + Math.Max(0, count) * 4;
-            list.Add((offset, op, default));
-            continue;
-        }
-        EntityHandle tokenHandle = default;
-        if (op is 0x27 or 0x28 or 0x29 or 0x6F or 0x70 or 0x71 or 0x73 or 0x74 or 0x75
-            or 0x79 or (>= 0x7B and <= 0x81) or 0x8C or 0x8D or 0x8F or 0xA3 or 0xA4 or 0xA5 or 0xC2 or 0xC6 or 0xD0)
+            System.Reflection.Emit.OperandType.InlineNone => 0,
+            System.Reflection.Emit.OperandType.ShortInlineBrTarget or System.Reflection.Emit.OperandType.ShortInlineI or System.Reflection.Emit.OperandType.ShortInlineVar => 1,
+            System.Reflection.Emit.OperandType.InlineVar => 2,
+            System.Reflection.Emit.OperandType.InlineI8 or System.Reflection.Emit.OperandType.InlineR => 8,
+            System.Reflection.Emit.OperandType.InlineSwitch => 4 + 4 * Math.Max(0, BitConverter.ToInt32(il, i)),
+            _ => 4
+        };
+        EntityHandle handle = default;
+        if (op.OperandType is System.Reflection.Emit.OperandType.InlineMethod or System.Reflection.Emit.OperandType.InlineField
+            or System.Reflection.Emit.OperandType.InlineType or System.Reflection.Emit.OperandType.InlineTok)
         {
             if (i + 4 <= il.Length)
-                tokenHandle = MetadataTokens.EntityHandle(BitConverter.ToInt32(il, i));
-            i += 4;
+            {
+                try { handle = MetadataTokens.EntityHandle(BitConverter.ToInt32(il, i)); }
+                catch (ArgumentException) { }
+            }
         }
-        else if (op is 0x20 or 0x22 or (>= 0x38 and <= 0x44) or 0x72 or 0xDD) i += 4;
-        else if (op is 0x21 or 0x23) i += 8;
-        else if (op is (>= 0x0E and <= 0x13) or 0x1F or (>= 0x2B and <= 0x37) or 0xDE) i += 1;
-        list.Add((offset, op, tokenHandle));
+        i += size;
+        list.Add((offset, code, handle));
     }
     return list;
 }

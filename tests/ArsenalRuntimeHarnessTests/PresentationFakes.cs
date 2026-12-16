@@ -91,8 +91,7 @@ namespace Arsenal
             $"inRoom={InOnlineRoom} onlineCoop={AllowOnlineCoop} allowed={IsAllowedForFrame(false)} peers={Peers.Count}";
     }
 
-    public abstract class TestMod { public abstract void OnUpdate(); public abstract void OnDeinitializeMelon(); public virtual void OnApplicationQuit() { } }
-    public sealed partial class ArsenalMod : TestMod
+    public sealed partial class ArsenalMod
     {
         private sealed class Owner { public int Count = 1; public void UnpatchSelf() => --Count; }
         private static Owner _simHarmony, _menuHarmony;

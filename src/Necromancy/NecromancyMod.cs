@@ -14,10 +14,6 @@ using Il2CppQuantum;
 using MelonLoader;
 using Nrfw;
 
-[assembly: MelonInfo(typeof(Necromancy.NecromancyMod), Necromancy.NecromancyMod.PluginName, NrfwPluginVersion.Value, "NRFW research")]
-[assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
-[assembly: MelonAdditionalDependencies("0Harmony")]
-
 namespace Necromancy
 {
     // Restores the shipped-but-unreleased raise-minion rune family.
@@ -26,9 +22,10 @@ namespace Necromancy
     //  2. Optionally awards raiseMinion / revive / healMinions and the Tome of Healing once to the local hero.
     //  3. Logs the first corpse/raise/heal calls so a play session can show which stage works.
     // Single-player only: every peer of a session would need identical systems.
-    public sealed partial class NecromancyMod : MelonMod
+    public sealed partial class NecromancyMod
     {
         internal const string PluginName = "NRFW Necromancy";
+        internal MelonLogger.Instance LoggerInstance { get; } = new MelonLogger.Instance(PluginName);
         private static readonly ConcurrentQueue<string> Pending = new();
         private static readonly List<string> FileLogBatch = new(); // main thread only
         private static NecromancyIntervalGate _fileLogGate;
@@ -45,10 +42,10 @@ namespace Necromancy
         private bool _minionVisualInstallPending;
         private static string _logPath;
 
-        public override void OnInitializeMelon()
+        internal void OnInitializeMelon()
         {
             _mainThreadId = Environment.CurrentManagedThreadId;
-            NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
+            LoggerInstance.Msg("[nrfw-module] " + PluginName + " bundled in Crucible Unlock " + NrfwPluginVersion.Value);
             var category = MelonPreferences.CreateCategory("NRFWNecromancy", "NRFW Necromancy");
             _targetEntry = category.CreateEntry("grant_character", NecromancyPolicy.DefaultTargetCharacter,
                 description: "Character (case-insensitive) that gets a Gold Tome of Healing with raiseMinion/revive/healMinions written into its slots. Once per character.");
@@ -102,9 +99,9 @@ namespace Necromancy
 
         // MelonLoader dispatches late initialization before regular frame updates.
         // Crucible prepares its offering-view helpers during that late initialization.
-        public override void OnLateInitializeMelon() => _minionVisualInstallPending = _enabled;
+        internal void OnLateInitializeMelon() => _minionVisualInstallPending = _enabled;
 
-        public override void OnDeinitializeMelon()
+        internal void OnDeinitializeMelon()
         {
             DisableSimulation();
             RetireBossViews();
@@ -119,7 +116,7 @@ namespace Necromancy
             finally { Flush(force: true); }
         }
 
-        public override void OnLateUpdate()
+        internal void OnLateUpdate()
         {
             UpdateRaiseCastView();
             if (!_visualsDisabled)
@@ -144,7 +141,7 @@ namespace Necromancy
             Write("tome-runes hooks installed=" + ok + "/2");
         }
 
-        public override void OnUpdate()
+        internal void OnUpdate()
         {
             if ((!_enabled || _visualsDisabled) && _riseVisualResetPending) ResetMinionGroundRiseVisuals();
             if (_minionVisualInstallPending)

@@ -15,10 +15,6 @@ using Il2CppQuantum;
 using MelonLoader;
 using Nrfw;
 
-[assembly: MelonInfo(typeof(Spectre.SpectreMod), Spectre.SpectreMod.PluginName, NrfwPluginVersion.Value, "NRFW research")]
-[assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
-[assembly: MelonAdditionalDependencies("0Harmony")]
-
 namespace Spectre
 {
     // Ports the spectre (幽灵术) utility rune and persistent invisibility system from excavation to public:
@@ -26,9 +22,10 @@ namespace Spectre
     //   2. Dynamically attaches InvisibilityVisualEffect to HeroView and syncs armor/body/weapon renderers.
     //   3. Guards empty InvisibilityActionView timelines against NullReferenceException.
     //   4. Stocks the spectre utility rune in Eleanor's enchanting shop (L1/L4/L5/L6 tables + L1-L6 live shelves).
-    public sealed partial class SpectreMod : MelonMod
+    public sealed partial class SpectreMod
     {
         internal const string PluginName = "NRFW Spectre";
+        internal MelonLogger.Instance LoggerInstance { get; } = new MelonLogger.Instance(PluginName);
         private static readonly ConcurrentQueue<string> PendingLogs = new();
         private static readonly List<string> FileLogBatch = new(); // main thread only
         private static long _nextLogFlushMs;
@@ -55,9 +52,9 @@ namespace Spectre
         private static volatile int _coopState; // 0 = undecided, 1 = offline/normal, 2 = safe
         private static bool _coopLocalSkipLogged;
 
-        public override void OnInitializeMelon()
+        internal void OnInitializeMelon()
         {
-            NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
+            LoggerInstance.Msg("[nrfw-module] " + PluginName + " bundled in Crucible Unlock " + NrfwPluginVersion.Value);
             _logPath = Path.Combine(MelonLoader.Utils.MelonEnvironment.UserDataDirectory, "NRFWSpectre.log");
 
             var category = MelonPreferences.CreateCategory("NRFWSpectre", "NRFW Spectre");
@@ -159,13 +156,13 @@ namespace Spectre
             Flush(force: true);
         }
 
-        public override void OnApplicationQuit()
+        internal void OnApplicationQuit()
         {
             _quitting = true;
             Flush(force: true);
         }
 
-        public override void OnDeinitializeMelon()
+        internal void OnDeinitializeMelon()
         {
             if (_quitting)
             {
@@ -182,7 +179,7 @@ namespace Spectre
             Flush(force: true);
         }
 
-        public override void OnUpdate()
+        internal void OnUpdate()
         {
             if (_quitting)
             {

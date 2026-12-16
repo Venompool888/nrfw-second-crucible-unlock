@@ -23,9 +23,24 @@
     <GenerateDocumentationFile>false</GenerateDocumentationFile>
     <NoWarn>$(NoWarn);CS1591</NoWarn>
   </PropertyGroup>
+  <PropertyGroup Condition="Exists('../../vendor/generated/UnityEngine.ImageConversionModule.dll')">
+    <DefineConstants>$(DefineConstants);BOSS_RUNE_PNG</DefineConstants>
+  </PropertyGroup>
 
   <ItemGroup>
     <Compile Include="../Shared/NrfwBuildInfo.cs" Link="NrfwBuildInfo.cs" />
+    <Compile Include="../Shared/NativeDetourCoordinator.cs" Link="NativeDetourCoordinator.cs" />
+    <Compile Include="../Shared/ArmamentPublication.cs" Link="ArmamentPublication.cs" />
+    <Compile Include="../Shared/ViewOwnership.cs" Link="ViewOwnership.cs" />
+    <Compile Include="../Shared/ResolverViews.cs" Link="ResolverViews.cs" />
+    <Compile Include="../Shared/SelectionSlotPolicy.cs" Link="SelectionSlotPolicy.cs" />
+    <Compile Include="../Shared/SelectionMapWriter.cs" Link="SelectionMapWriter.cs" />
+    <Compile Include="../BowgunRepair/**/*.cs" Exclude="../BowgunRepair/bin/**;../BowgunRepair/obj/**" Link="Modules/BowgunRepair/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Necromancy/**/*.cs" Exclude="../Necromancy/bin/**;../Necromancy/obj/**" Link="Modules/Necromancy/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../EchoCombo/**/*.cs" Exclude="../EchoCombo/bin/**;../EchoCombo/obj/**" Link="Modules/EchoCombo/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Spectre/**/*.cs" Exclude="../Spectre/bin/**;../Spectre/obj/**" Link="Modules/Spectre/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../Arsenal/**/*.cs" Exclude="../Arsenal/bin/**;../Arsenal/obj/**" Link="Modules/Arsenal/%(RecursiveDir)%(Filename)%(Extension)" />
+    <Compile Include="../TieShanKao/**/*.cs" Exclude="../TieShanKao/bin/**;../TieShanKao/obj/**" Link="Modules/TieShanKao/%(RecursiveDir)%(Filename)%(Extension)" />
     <Reference Include="Il2CppAK.Wwise.Unity.API"><HintPath>..\..\vendor\generated\Il2CppAK.Wwise.Unity.API.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Il2Cpp__wwise"><HintPath>..\..\vendor\generated\Il2Cpp__wwise.dll</HintPath><Private>false</Private></Reference>
     <Reference Include="Unity.ResourceManager"><HintPath>..\..\vendor\generated\Unity.ResourceManager.dll</HintPath><Private>false</Private></Reference>
@@ -35,6 +50,17 @@
     <EmbeddedResource Include="Assets\ThirdBowlBlood\*" LogicalName="NRFW.ThirdBowlBlood.%(Filename)%(Extension)" />
     <EmbeddedResource Include="..\..\research\enemy-restoration\bindings.json" LogicalName="NRFW.EnemyRestoration.Bindings.json" />
     <EmbeddedResource Include="..\..\research\third-trial\rooms.json" LogicalName="NRFW.ThirdTrial.Rooms.json" />
+    <EmbeddedResource Include="..\Necromancy\Icons\*.png" LogicalName="Necromancy.Icons.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Arsenal\Icons\Runes\*.png" LogicalName="Arsenal.Icons.Runes.%(Filename)%(Extension)" />
+    <EmbeddedResource Include="..\Arsenal\Icons\plague_whip.png" LogicalName="Arsenal.Icons.plague_whip.png" />
+    <EmbeddedResource Include="..\TieShanKao\Assets\TieShanKaoGestureIcon.png" LogicalName="icon.png" />
+    <EmbeddedResource Include="..\TieShanKao\Assets\Basketball.png" LogicalName="ball.png" />
+    <EmbeddedResource Include="..\TieShanKao\Assets\TieShanKao.motion" LogicalName="dance.bin" />
+    <EmbeddedResource Include="..\TieShanKao\Assets\cues.json" LogicalName="cues.json" />
+    <EmbeddedResource Include="..\TieShanKao\Assets\ball1.wav" LogicalName="ball1.wav" />
+    <EmbeddedResource Include="..\TieShanKao\Assets\ball2.wav" LogicalName="ball2.wav" />
+    <EmbeddedResource Include="..\TieShanKao\Assets\ball3.wav" LogicalName="ball3.wav" />
+    <EmbeddedResource Include="..\TieShanKao\Assets\ball4.wav" LogicalName="ball4.wav" />
     <Reference Include="Il2Cpp__moonType">
       <HintPath>..\..\vendor\generated\Il2Cpp__moonType.dll</HintPath>
       <Private>false</Private>
@@ -77,6 +103,7 @@
     </Reference>
     <Reference Include="UnityEngine.AnimationModule">
       <HintPath>..\..\vendor\generated\UnityEngine.AnimationModule.dll</HintPath>
+      <Aliases>UnityAnim</Aliases>
       <Private>false</Private>
     </Reference>
     <Reference Include="Il2Cpp__timeline">
@@ -109,6 +136,50 @@
     </Reference>
     <Reference Include="Il2CppQuantum.Deterministic">
       <HintPath>..\..\vendor\generated\Il2CppQuantum.Deterministic.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.ImageConversionModule" Condition="Exists('../../vendor/generated/UnityEngine.ImageConversionModule.dll')">
+      <HintPath>..\..\vendor\generated\UnityEngine.ImageConversionModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Unity.Addressables">
+      <HintPath>..\..\vendor\generated\Unity.Addressables.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppPhoton.Realtime">
+      <HintPath>..\..\vendor\generated\Il2CppPhoton.Realtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppPhotonClient">
+      <HintPath>..\..\vendor\generated\Il2CppPhotonClient.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="Il2CppInterop.Common">
+      <HintPath>..\..\vendor\generated\Il2CppInterop.Common.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.UIModule">
+      <HintPath>..\..\vendor\generated\UnityEngine.UIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.InputLegacyModule">
+      <HintPath>..\..\vendor\generated\UnityEngine.InputLegacyModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.IMGUIModule">
+      <HintPath>..\..\vendor\generated\UnityEngine.IMGUIModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.PhysicsModule">
+      <HintPath>..\..\vendor\generated\UnityEngine.PhysicsModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.TextRenderingModule">
+      <HintPath>..\..\vendor\generated\UnityEngine.TextRenderingModule.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="UnityEngine.SharedInternalsModule">
+      <HintPath>..\..\vendor\generated\UnityEngine.SharedInternalsModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
   </ItemGroup>

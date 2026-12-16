@@ -136,14 +136,29 @@ foreach ($sourceRow in (Invoke-Git @('grep', '-n', '-F', 'MelonInfo(', $Ref, '--
     }
 }
 
-# Find the plugin projects that compile the shared source from the selected ref.
-$sharedPluginDirs = @(foreach ($entry in (Invoke-Git @('grep', '-l', '-F', 'Shared', $Ref, '--', 'src/*.csproj'))) {
-    if ($entry -notmatch ':(?<path>(?<dir>src/[^/]+)/[^/]+\.csproj)$') { continue }
+# Find the plugin projects that compile the shared source or bundled module directories from the selected ref.
+$dirCsprojDir = @{}
+foreach ($k in @($dirPlugin.Keys)) { $dirCsprojDir[$k] = $k }
+$sharedPluginDirs = @()
+foreach ($entry in (Invoke-Git @('ls-tree', '-r', '--name-only', $Ref, '--', 'src/') | Where-Object { $_ -like '*.csproj' })) {
+    if ($entry -notmatch '^(?<dir>src/[^/]+)/[^/]+\.csproj$') { continue }
     $dir = $Matches['dir']
     if (-not $dirPlugin.ContainsKey($dir)) { continue }
-    $project = [xml]((Invoke-Git @('show', $entry)) -join "`n")
-    if ($project.Project.ItemGroup.Compile.Include -match '^\.\.[/\\]Shared[/\\]') { $dir }
-})
+    $project = [xml]((Invoke-Git @('show', "${Ref}:${entry}")) -join "`n")
+    foreach ($inc in @($project.Project.ItemGroup.Compile.Include)) {
+        if (-not $inc) { continue }
+        if ($inc -match '^\.\.[/\\]Shared[/\\]') {
+            if ($sharedPluginDirs -notcontains $dir) { $sharedPluginDirs += $dir }
+        } elseif ($inc -match '^\.\.[/\\](?<mod>[^/\\]+)[/\\]') {
+            $modName = $Matches['mod']
+            $modDir = 'src/' + $modName
+            if ($modName -notin '.', '..', 'Shared' -and -not $dirPlugin.ContainsKey($modDir)) {
+                $dirPlugin[$modDir] = $dirPlugin[$dir]
+                $dirCsprojDir[$modDir] = $dir
+            }
+        }
+    }
+}
 
 # ---- 3. tickets awaiting playtest verification -----------------------------------------------
 $snapshotScript = Join-Path $PSScriptRoot 'NrfwTicketSnapshot.ps1'
@@ -312,7 +327,8 @@ foreach ($path in $Log) {
                 $r = if ($run.Commits.ContainsKey($name)) {
                     Test-CommitIncluded $sha $run.Commits[$name]
                 } else {
-                    Test-Included $sha $d $run.Plugins[$name]
+                    $csprojDir = if ($dirCsprojDir.ContainsKey($d)) { $dirCsprojDir[$d] } else { $d }
+                    Test-Included $sha $csprojDir $run.Plugins[$name]
                 }
                 $states += $r[0]; $why += "${name}: $($r[1])"
             }

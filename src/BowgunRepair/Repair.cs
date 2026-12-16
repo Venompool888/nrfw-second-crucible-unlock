@@ -1,4 +1,7 @@
+using System;
+using System.Collections.Generic;
 using System.Diagnostics;
+using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
 using HarmonyLib;
@@ -13,17 +16,14 @@ using EntityView = Il2CppMoon.Forsaken.EntityView;
 using Il2CppMoon;
 using Il2CppMoon.Wwise;
 
-[assembly: MelonInfo(typeof(BowgunRepair.Repair), BowgunRepair.Repair.PluginName, NrfwPluginVersion.Value, "NRFW research")]
-[assembly: MelonGame("Moon Studios", "NoRestForTheWicked")]
-[assembly: MelonAdditionalDependencies("0Harmony")]
-
 namespace BowgunRepair;
 
 // Preserve the exact working 0.9.16 module. New native hooks target only the
 // previously unpatched weapon pooling callback and actual projectile release.
-public sealed class Repair : MelonMod
+public sealed class Repair
 {
     internal const string PluginName = "Bowgun Audio Sync";
+    internal MelonLogger.Instance LoggerInstance { get; } = new MelonLogger.Instance(PluginName);
     private static Repair _self;
     private static HarmonyLib.Harmony _patches;
     private static readonly Dictionary<IntPtr, Shot> Saved = new();
@@ -52,15 +52,14 @@ public sealed class Repair : MelonMod
         internal readonly ReleasePolicy Release = new();
     }
 
-    public override void OnInitializeMelon()
+    internal void OnInitializeMelon()
     {
-        NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
+        LoggerInstance.Msg("[nrfw-module] " + PluginName + " bundled in Crucible Unlock " + NrfwPluginVersion.Value);
         _self = this;
         try
         {
             VerifyProjectileLayout();
-            var assembly = AppDomain.CurrentDomain.GetAssemblies().Single(a => a.GetName().Name == "CrucibleUnlock");
-            var type = assembly.GetType("CrucibleUnlock.BowgunInputRepair", true);
+            var type = typeof(CrucibleUnlock.BowgunInputRepair);
             var start = type.GetMethod("BeforeAnimationStart", BindingFlags.NonPublic|BindingFlags.Static,
                 null, new[] { typeof(ActionView), typeof(EntityView), typeof(int) }, null);
             var returned = type.GetMethod("BeforeAnimationReturn", BindingFlags.NonPublic|BindingFlags.Static,
@@ -80,7 +79,7 @@ public sealed class Repair : MelonMod
         catch (Exception e) { BlockInputRouting.Shutdown(); _patches?.UnpatchSelf(); LoggerInstance.Error("[bowgun-repair] INSTALL_FAILED " + e); }
     }
 
-    public override void OnLateUpdate()
+    internal void OnLateUpdate()
     {
         try
         {
@@ -469,7 +468,7 @@ public sealed class Repair : MelonMod
             _self.LoggerInstance.Warning("[bowgun-repair] DISABLED; live tracks remain muted until return/reuse or inactive timeline cleanup; baseline callbacks continue");
         }
     }
-    public override void OnDeinitializeMelon()
+    internal void OnDeinitializeMelon()
     {
         BlockInputRouting.Shutdown();
         _enabled = false; CancelActive("shutdown");

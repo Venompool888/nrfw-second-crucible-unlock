@@ -247,11 +247,13 @@ if (File.Exists(pluginPath))
     using var ppe = new PEReader(ps);
     var pr = ppe.GetMetadataReader();
     string asmName = pr.GetString(pr.GetAssemblyDefinition().Name);
-    Check(asmName == "NRFWSpectre", "AssemblyName == NRFWSpectre (actual: " + asmName + ")");
+    Check(asmName == "NRFWSpectre" || asmName == "CrucibleUnlock",
+        "AssemblyName == NRFWSpectre or CrucibleUnlock (actual: " + asmName + ")");
 
     var refs = pr.AssemblyReferences.Select(h => pr.GetString(pr.GetAssemblyReference(h).Name)).ToHashSet();
-    Check(!refs.Contains("CrucibleUnlock") && !refs.Contains("NRFWNecromancy") && !refs.Contains("UnityEngine.IMGUIModule"),
-        "NRFWSpectre has no dependency on CrucibleUnlock, NRFWNecromancy, or UnityEngine.IMGUIModule");
+    Check(!refs.Contains("CrucibleUnlock") && !refs.Contains("NRFWNecromancy") &&
+          (asmName == "CrucibleUnlock" || !refs.Contains("UnityEngine.IMGUIModule")),
+        "NRFWSpectre has no dependency on CrucibleUnlock, NRFWNecromancy, or (when standalone) UnityEngine.IMGUIModule");
     Check(refs.Contains("0Harmony") && refs.Contains("MelonLoader"),
         "NRFWSpectre references 0Harmony and MelonLoader");
 
@@ -340,21 +342,75 @@ if (File.Exists(pluginPath))
     }
 
     var bannedGenerics = new List<string>();
-    for (int i = 1; i <= pr.GetTableRowCount(TableIndex.MethodSpec); ++i)
+    var spectreImguiRefs = new List<string>();
+    var opcodes = typeof(System.Reflection.Emit.OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+        .Where(f => f.FieldType == typeof(System.Reflection.Emit.OpCode))
+        .Select(f => (System.Reflection.Emit.OpCode)f.GetValue(null)!)
+        .ToDictionary(c => unchecked((ushort)c.Value));
+    foreach (var th in pr.TypeDefinitions)
     {
-        var ms = pr.GetMethodSpecification(MetadataTokens.MethodSpecificationHandle(i));
-        if (ms.Method.Kind != HandleKind.MemberReference) continue;
-        var mr = pr.GetMemberReference((MemberReferenceHandle)ms.Method);
-        string callee = pr.GetString(mr.Name);
-        string parent = ResolveMemberParent(pr, p, mr.Parent, out _, out _) ?? "";
-        if ((parent == Q + "EntityRefExtensions" && callee is "Has" or "Get" or "GetData") ||
-            ((parent == Q + "Frame" || parent == FrameBase) &&
-             callee is "Has" or "Get" or "TryGet" or "TryGetPointer" or "GetComponentIterator" or "FindAsset"))
+        string tn = p.GetTypeFromDefinition(pr, th, 0);
+        if (tn != "Spectre" && !tn.StartsWith("Spectre.", StringComparison.Ordinal)) continue;
+        foreach (var mh in pr.GetTypeDefinition(th).GetMethods())
         {
-            var typeArgs = ms.DecodeSignature(p, null);
-            bannedGenerics.Add($"{parent}.{callee}<{string.Join(",", typeArgs)}>");
+            var md = pr.GetMethodDefinition(mh);
+            if (md.RelativeVirtualAddress == 0) continue;
+            var il = ppe.GetMethodBody(md.RelativeVirtualAddress).GetILBytes();
+            for (int offset = 0; offset < il.Length;)
+            {
+                ushort code = il[offset++];
+                if (code == 0xFE) code = (ushort)(0xFE00 | il[offset++]);
+                var op = opcodes[code];
+                int size = op.OperandType switch
+                {
+                    System.Reflection.Emit.OperandType.InlineNone => 0,
+                    System.Reflection.Emit.OperandType.ShortInlineBrTarget or System.Reflection.Emit.OperandType.ShortInlineI or System.Reflection.Emit.OperandType.ShortInlineVar => 1,
+                    System.Reflection.Emit.OperandType.InlineVar => 2,
+                    System.Reflection.Emit.OperandType.InlineI8 or System.Reflection.Emit.OperandType.InlineR => 8,
+                    System.Reflection.Emit.OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il, offset),
+                    _ => 4
+                };
+                if (op.OperandType is System.Reflection.Emit.OperandType.InlineMethod or System.Reflection.Emit.OperandType.InlineField or System.Reflection.Emit.OperandType.InlineType or System.Reflection.Emit.OperandType.InlineTok)
+                {
+                    var token = MetadataTokens.EntityHandle(BitConverter.ToInt32(il, offset));
+                    if (token.Kind == HandleKind.MethodSpecification)
+                    {
+                        var ms = pr.GetMethodSpecification((MethodSpecificationHandle)token);
+                        if (ms.Method.Kind == HandleKind.MemberReference)
+                        {
+                            var mr = pr.GetMemberReference((MemberReferenceHandle)ms.Method);
+                            string callee = pr.GetString(mr.Name);
+                            string parent = ResolveMemberParent(pr, p, mr.Parent, out _, out _) ?? "";
+                            if ((parent == Q + "EntityRefExtensions" && callee is "Has" or "Get" or "GetData") ||
+                                ((parent == Q + "Frame" || parent == FrameBase) &&
+                                 callee is "Has" or "Get" or "TryGet" or "TryGetPointer" or "GetComponentIterator" or "FindAsset"))
+                            {
+                                var typeArgs = ms.DecodeSignature(p, null);
+                                bannedGenerics.Add($"{parent}.{callee}<{string.Join(",", typeArgs)}>");
+                            }
+                        }
+                    }
+                    else if (token.Kind == HandleKind.MemberReference)
+                    {
+                        var mr = pr.GetMemberReference((MemberReferenceHandle)token);
+                        string parent = ResolveMemberParent(pr, p, mr.Parent, out string scopeAsm, out _) ?? "";
+                        if (scopeAsm == "UnityEngine.IMGUIModule")
+                            spectreImguiRefs.Add($"{tn}: {parent}.{pr.GetString(mr.Name)}");
+                    }
+                    else if (token.Kind == HandleKind.TypeReference)
+                    {
+                        var tr = pr.GetTypeReference((TypeReferenceHandle)token);
+                        if (ResolveAssemblyScope(pr, tr.ResolutionScope) == "UnityEngine.IMGUIModule")
+                            spectreImguiRefs.Add($"{tn}: {p.GetTypeFromReference(pr, (TypeReferenceHandle)token, 0)}");
+                    }
+                }
+                offset += size;
+            }
         }
     }
+
+    Check(spectreImguiRefs.Count == 0, "Spectre types have zero references to UnityEngine.IMGUIModule" +
+        (spectreImguiRefs.Count > 0 ? ": " + string.Join("; ", spectreImguiRefs.Take(5)) : ""));
 
     Check(scannedInterop >= 30, $"IL unstripping-stub scan checked {scannedInterop} Unity/IL2CPP methods");
     Check(unresolvedInterop.Count == 0, "all referenced Unity/IL2CPP methods resolved" +

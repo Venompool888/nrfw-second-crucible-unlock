@@ -104,6 +104,12 @@ namespace CrucibleUnlock
         private string _versionLabelText;
         private bool _versionLabelRed;
 
+        partial void InitializeBundledModules();
+        partial void LateInitializeBundledModules();
+        partial void UpdateBundledModules();
+        partial void LateUpdateBundledModules();
+        partial void QuitBundledModules();
+
         public override void OnInitializeMelon()
         {
             var build = NrfwBuildInfo.LogStartup(PluginName, message => LoggerInstance.Msg(message), message => LoggerInstance.Warning(message));
@@ -138,7 +144,9 @@ namespace CrucibleUnlock
             LoggerInstance.Msg($"boss_trace_drop_amount = {_bossTraceDropAmount.Value}");
             LoggerInstance.Msg($"bowgun_weapon_class = {BowgunWeaponClass}（Crossbow，内置）");
             LoggerInstance.Msg($"目标：quest step GUID {StepGuid} / PrimeState GUID {PrimeStateGuid}");
+            LoggerInstance.Msg("内置模块：Arsenal, BowgunRepair, EchoCombo, Necromancy, Spectre, TieShanKao");
             LoggerInstance.Msg("=====================================================");
+            InitializeBundledModules();
         }
 
         public override void OnLateInitializeMelon()
@@ -326,6 +334,7 @@ namespace CrucibleUnlock
                     LoggerInstance.Error("[offer-gate] installation failed; vanilla offering checks only: " + gateError);
                 }
             }
+            LateInitializeBundledModules();
         }
 
         public override void OnUpdate()
@@ -351,6 +360,7 @@ namespace CrucibleUnlock
                     LoggerInstance.Warning("[boss-motion] dropped records=" + _lastMotionDropped);
                 }
             }
+            UpdateBundledModules();
         }
 
         public override void OnLateUpdate()
@@ -358,6 +368,7 @@ namespace CrucibleUnlock
             if (_phase2RepairActive) WarrickPhase2TargetRepair.Tick();
             if (_motionActive) BossMotionTrace.LateUpdate();
             BrokenVowGroundMark.Tick();
+            LateUpdateBundledModules();
         }
 
         private void StartMotionTrace()
@@ -410,6 +421,7 @@ namespace CrucibleUnlock
             }
             // Process exit releases the detours. Avoid touching IL2CPP during teardown.
             LoggerInstance.Msg("[session] application quit; temporary unlock ends with this process");
+            QuitBundledModules();
         }
 
         // ---------------- 解锁流程 ----------------

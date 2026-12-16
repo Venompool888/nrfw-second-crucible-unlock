@@ -29,7 +29,7 @@ The repository doesn't use a GitHub Wiki, so this page works as the wiki's front
 
 The latest download is **[`v0.11.0`](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases/tag/v0.11.0)**: Crucible Unlock 0.11.0, Necromancy 0.26.4 and Bowgun Audio Sync 0.3.3. The quick install guide shows how to check your Build ID, install MelonLoader, choose the DLLs and put them in `Mods`. You don't need to edit any settings to get started.
 
-Newer builds on `main` (Crucible Unlock 0.12.1, Necromancy 0.27.2 and so on) and the two new plugins, Echo Combo and Spectre, are **not released yet**. See [Plugin versions](#plugin-versions). The excavation line has no download.
+Newer builds on `main` consolidate the six stable modules (Bowgun Audio Sync, Necromancy, Echo Combo, Spectre, Arsenal & Plague Whip, and Tie Shan Kao) directly into `CrucibleUnlock.dll`, alongside the standalone `NRFWDarakDualBoss.dll` (2 DLLs total on `main`, **not packaged into a release yet**). See [Plugin versions](#plugin-versions). The excavation line has no download.
 
 ## Two lines: public and excavation
 
@@ -40,7 +40,7 @@ Newer builds on `main` (Crucible Unlock 0.12.1, Necromancy 0.27.2 and so on) and
 | How to get it | Download from [Releases](https://github.com/Venompool888/nrfw-second-crucible-unlock/releases) | No download; built from source into a separate game copy with the repo's tools |
 | Multiplayer | Yes (same versions) | Forced offline |
 | Save | The game's normal save (Steam Cloud) | A separate save, copied once from the public save, never synced after that |
-| Plugins | 5 | 19 |
+| Plugins | 2 DLLs (7 bundled modules + 1 standalone plugin) | 19 |
 
 The two lines are **fully independent**. Their trunks never merge, and each line keeps and versions its own copy of the three core plugins (Crucible Unlock, Necromancy, Bowgun Audio Sync), so only compare version numbers within one line. A fix that should reach the other line gets its own "port" ticket. See the [development process](docs/DEVELOPMENT-PROCESS.md) (Chinese).
 
@@ -57,7 +57,8 @@ Full details, status and settings: **[public line details](docs/wiki/public-line
 - **Necromancer:** restores the cut Raise, Revive and Heal Minions runes and the minion system, 21 Boss summon runes sold by Eleanor, the Necromancy Codex, a ghost look, ground rises (unreleased) and the Echo Knight entrance. Guide: [English](docs/necromancy.md) · [中文](src/Necromancy/README.md).
 - **Echo Combo:** unreleased new plugin. Offline, hostile Echo Knights blink behind you into a triple sweep; the combo table is editable.
 - **Spectre:** unreleased new plugin. The invisibility rune that ships in the game but was never released, sold by Eleanor. Offline it gives lasting invisibility that drains Focus and lets you move.
-- **Arsenal & Plague Whip (`NRFWArsenal.dll`):** unreleased new plugin (pending L3 playtest). Ports 82 unreleased items (11 shield-exclusive runes with custom icons & combat HUD icons, 9 plug-and-play runes, 7 shields, 4 gauntlets, 1 greataxe, 6 bows, 4 elemental quivers, 3 offhand lights, 6 armor sets + 2 headpieces, 2 bombs, 7 Lv41 clear gems, and the Bleed system), buckler boomerang ricochet, and the **Plague Whip** (83rd item, 32-bone GPU soft physics, innate plague VFX, tip-distance scaling, 4 plague runes & riposte support). Disabled in online rooms by default (`allow_online_coop = false`).
+- **Arsenal & Plague Whip (bundled in `CrucibleUnlock.dll`):** unreleased module (pending L3 playtest). Ports 82 unreleased items (11 shield-exclusive runes with custom icons & combat HUD icons, 9 plug-and-play runes, 7 shields, 4 gauntlets, 1 greataxe, 6 bows, 4 elemental quivers, 3 offhand lights, 6 armor sets + 2 headpieces, 2 bombs, 7 Lv41 clear gems, and the Bleed system), buckler boomerang ricochet, and the **Plague Whip** (83rd item, 32-bone GPU soft physics, innate plague VFX, tip-distance scaling, 4 plague runes & riposte support). Disabled in online rooms by default (`allow_online_coop = false`).
+- **Tie Shan Kao & Darak Dual Boss:** `main` also includes the Tie Shan Kao gesture & synced audio module (bundled in `CrucibleUnlock.dll`, `F8` / empty gesture wheel slot) and standalone `NRFWDarakDualBoss.dll` (offline only, pending L3 playtest).
 
 ## What the excavation line changes
 
@@ -80,14 +81,16 @@ Full details: **[excavation line details](docs/wiki/excavation-line.md)** (a sna
 
 ## Plugin versions
 
-| Plugin | DLL | Download `v0.11.0` | Public trunk | Excavation trunk |
+| Plugin / Module | DLL | Download `v0.11.0` | Public trunk | Excavation trunk |
 |---|---|---|---|---|
-| Crucible Unlock | `CrucibleUnlock.dll` | 0.11.0 | 0.12.1 | 0.11.0-t050.1 |
-| Necromancy | `NRFWNecromancy.dll` | 0.26.4 | 0.27.2 | 0.26.6 |
-| Bowgun Audio Sync (needs Crucible Unlock) | `NRFWBowgunAudioSync.dll` | 0.3.3 | 0.3.5 | 0.3.3 |
-| Echo Combo | `NRFWEchoCombo.dll` | — | 0.1.0 | — |
-| Spectre | `NRFWSpectre.dll` | — | 0.1.1 | — |
-| Arsenal & Plague Whip | `NRFWArsenal.dll` | — | 0.1.0 (T-163) | `NRFWArsenal` + `NRFWExotics` |
+| Crucible Unlock | `CrucibleUnlock.dll` | 0.11.0 | 0.12.4+ (bundles the 6 modules below) | 0.11.0-t050.1 |
+| Necromancy | `NRFWNecromancy.dll` (`v0.11.0`) / bundled in `CrucibleUnlock.dll` (`main`) | 0.26.4 | Bundled in core (0.27.7 base) | 0.26.6 |
+| Bowgun Audio Sync | `NRFWBowgunAudioSync.dll` (`v0.11.0`) / bundled in `CrucibleUnlock.dll` (`main`) | 0.3.3 | Bundled in core (0.3.6 base) | 0.3.3 |
+| Echo Combo | Bundled in `CrucibleUnlock.dll` | — | Bundled in core (0.1.1 base) | — |
+| Spectre | Bundled in `CrucibleUnlock.dll` | — | Bundled in core (0.1.2 base) | — |
+| Arsenal & Plague Whip | Bundled in `CrucibleUnlock.dll` | — | Bundled in core (0.1.0 base) | `NRFWArsenal` + `NRFWExotics` |
+| Tie Shan Kao | Bundled in `CrucibleUnlock.dll` | — | Bundled in core (1.2.0 base) | — |
+| Darak Dual Boss | `NRFWDarakDualBoss.dll` | — | 0.1.0 | 0.1.0 |
 | Excavation mode and 15 overlays | see [excavation details](docs/wiki/excavation-line.md#插件与版本) | — | — | own versions |
 
 ## Multiplayer

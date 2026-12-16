@@ -193,16 +193,64 @@ internal static class Program
         {
             var mr = modPe.GetMetadataReader();
             var asmDef = mr.GetAssemblyDefinition();
-            Check(mr.GetString(asmDef.Name) == "NRFWEchoCombo", "Built assembly name is NRFWEchoCombo");
-            var modText = System.Text.Encoding.Unicode.GetString(modBytes);
-            Check(modText.Contains(expectedVersion), "Built DLL embeds expected version " + expectedVersion);
+            string asmName = mr.GetString(asmDef.Name);
+            Check(asmName == "NRFWEchoCombo" || asmName == "CrucibleUnlock",
+                $"Built assembly name is NRFWEchoCombo or CrucibleUnlock (actual: {asmName})");
+            var userStrings = new List<string>();
+            var us = MetadataTokens.UserStringHandle(1);
+            while (!us.IsNil) { userStrings.Add(mr.GetUserString(us)); us = mr.GetNextHandle(us); }
             var build = Nrfw.NrfwBuildInfo.ReadPluginMetadata(modDll);
             Check(build.Version == expectedVersion || (build.Version?.StartsWith(expectedVersion + "-", StringComparison.Ordinal) ?? false),
                 "Informational version matches " + expectedVersion);
-            Check(modText.Contains("combo START"), "Built DLL embeds combo START log marker");
-            Check(modText.Contains("combo BLINK_OUT"), "Built DLL embeds combo BLINK_OUT log marker");
-            Check(modText.Contains("combo BLINK_IN"), "Built DLL embeds combo BLINK_IN log marker");
-            Check(modText.Contains("blink-vfx"), "Built DLL embeds blink-vfx log marker");
+            Check(userStrings.Any(s => s.Contains("combo START", StringComparison.Ordinal)), "Built DLL embeds combo START log marker");
+            Check(userStrings.Any(s => s.Contains("combo BLINK_OUT", StringComparison.Ordinal)), "Built DLL embeds combo BLINK_OUT log marker");
+            Check(userStrings.Any(s => s.Contains("combo BLINK_IN", StringComparison.Ordinal)), "Built DLL embeds combo BLINK_IN log marker");
+            Check(userStrings.Any(s => s.Contains("blink-vfx", StringComparison.Ordinal)), "Built DLL embeds blink-vfx log marker");
+
+            var opcodes = typeof(System.Reflection.Emit.OpCodes).GetFields(BindingFlags.Public | BindingFlags.Static)
+                .Where(f => f.FieldType == typeof(System.Reflection.Emit.OpCode))
+                .Select(f => (System.Reflection.Emit.OpCode)f.GetValue(null)!)
+                .ToDictionary(c => unchecked((ushort)c.Value));
+            foreach (var th in mr.TypeDefinitions)
+            {
+                string typeFullName = p.GetTypeFromDefinition(mr, th, 0);
+                if (typeFullName != "EchoCombo" && !typeFullName.StartsWith("EchoCombo.", StringComparison.Ordinal)) continue;
+                foreach (var mh in mr.GetTypeDefinition(th).GetMethods())
+                {
+                    var md = mr.GetMethodDefinition(mh);
+                    if (md.RelativeVirtualAddress == 0) continue;
+                    var il = modPe.GetMethodBody(md.RelativeVirtualAddress).GetILBytes();
+                    for (int offset = 0; offset < il.Length;)
+                    {
+                        ushort code = il[offset++];
+                        if (code == 0xFE) code = (ushort)(0xFE00 | il[offset++]);
+                        var op = opcodes[code];
+                        int size = op.OperandType switch
+                        {
+                            System.Reflection.Emit.OperandType.InlineNone => 0,
+                            System.Reflection.Emit.OperandType.ShortInlineBrTarget or System.Reflection.Emit.OperandType.ShortInlineI or System.Reflection.Emit.OperandType.ShortInlineVar => 1,
+                            System.Reflection.Emit.OperandType.InlineVar => 2,
+                            System.Reflection.Emit.OperandType.InlineI8 or System.Reflection.Emit.OperandType.InlineR => 8,
+                            System.Reflection.Emit.OperandType.InlineSwitch => 4 + 4 * BitConverter.ToInt32(il, offset),
+                            _ => 4
+                        };
+                        if (op.OperandType == System.Reflection.Emit.OperandType.InlineMethod)
+                        {
+                            var token = MetadataTokens.EntityHandle(BitConverter.ToInt32(il, offset));
+                            if (token.Kind == HandleKind.MemberReference)
+                            {
+                                var mref = mr.GetMemberReference((MemberReferenceHandle)token);
+                                string targetType = mref.Parent.Kind == HandleKind.TypeReference
+                                    ? p.GetTypeFromReference(mr, (TypeReferenceHandle)mref.Parent, 0) : null;
+                                string keyMethod = mr.GetString(mref.Name);
+                                if (targetType == Q + "QuantumGame+FramesContainer" && keyMethod == "get_Verified")
+                                    Check(false, "EchoCombo must use only the offline verified Frame supplied to the simulation hook");
+                            }
+                        }
+                        offset += size;
+                    }
+                }
+            }
 
             int checkedCalls = 0, stubHits = 0;
             foreach (var mrh in mr.MemberReferences)
@@ -216,8 +264,6 @@ internal static class Program
                     continue;
                 var msig = mref.DecodeMethodSignature(p, (object)null);
                 string keyMethod = mr.GetString(mref.Name);
-                if (targetType == Q + "QuantumGame+FramesContainer" && keyMethod == "get_Verified")
-                    Check(false, "Use only the offline verified Frame supplied to the simulation hook");
                 string keyArgs = string.Join(",", msig.ParameterTypes);
                 if (stubMap.TryGetValue((targetType, keyMethod, msig.ReturnType, keyArgs), out bool isStub))
                 {

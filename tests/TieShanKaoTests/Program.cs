@@ -21,11 +21,11 @@ string repoRoot = FindRepoRoot();
 using var export = args.Length == 0 ? null : JsonDocument.Parse(File.ReadAllBytes(args[0]));
 var source = export?.RootElement;
 var rows = source?.GetProperty("clip").GetProperty("tracks").EnumerateArray().ToDictionary(t => t.GetProperty("name").GetString()!, t => t.GetProperty("values").EnumerateArray().Select(x => x.GetSingle()).ToArray());
-var path = Path.Combine(repoRoot, "src", "TieShanKao", "bin", "Release", "TieShanKao.dll");
+var path = Path.Combine(repoRoot, "src", "CrucibleUnlock", "bin", "Release", "CrucibleUnlock.dll");
 var artifact = Assembly.LoadFile(path);
-Test(artifact.GetManifestResourceNames().OrderBy(n => n).SequenceEqual(new[] {
-    "ball.png", "ball1.wav", "ball2.wav", "ball3.wav", "ball4.wav", "cues.json", "dance.bin", "icon.png"
-}), "assets");
+var expectedAssets = new[] { "ball.png", "ball1.wav", "ball2.wav", "ball3.wav", "ball4.wav", "cues.json", "dance.bin", "icon.png" };
+var actualAssets = artifact.GetManifestResourceNames().ToHashSet(StringComparer.Ordinal);
+Test(expectedAssets.All(actualAssets.Contains), "assets");
 
 var clip = new Motion(artifact.GetManifestResourceStream("dance.bin")!);
 var pose = new Quaternion[clip.Bones.Length];
