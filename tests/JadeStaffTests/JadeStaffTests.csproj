@@ -18,6 +18,7 @@
     <Compile Include="../../src/JadeStaff/JadeStaffBank.cs" Link="JadeStaffBank.cs" />
     <Compile Include="../../src/JadeStaff/JadeResolvedHits.cs" Link="JadeResolvedHits.cs" />
     <Compile Include="../../src/JadeStaff/JadeStaffTrail.cs" Link="JadeStaffTrail.cs" />
+    <Compile Include="../../src/JadeStaff/JadeEmerald.cs" Link="JadeEmerald.cs" />
     <Compile Include="../../src/JadeStaff/JadeJabMotion.cs" Link="JadeJabMotion.cs" />
     <Compile Include="../../src/JadeStaff/JadeComboChainTrace.cs" Link="JadeComboChainTrace.cs" />
     <Compile Include="../../src/JadeStaff/JadeSpinRecovery.cs" Link="JadeSpinRecovery.cs" />

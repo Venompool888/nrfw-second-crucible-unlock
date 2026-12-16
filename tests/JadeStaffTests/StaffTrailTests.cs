@@ -9,6 +9,10 @@ internal static class StaffTrailTests
     internal static void Check(JadeStaffBeats jabs, JadeStaffBeats spin, JadeStaffBeats finish, Action<bool, string> check)
     {
         var trail = new JadeStaffTrail();
+        check(JadeEmerald.Flow(jabs, 16) == JadeFlow.Strike && JadeEmerald.Flow(jabs, 21) == JadeFlow.Quiet &&
+            JadeEmerald.Flow(spin, 30) == JadeFlow.Strike && JadeEmerald.Flow(finish, 12) == JadeFlow.Strike &&
+            JadeEmerald.Flow(finish, 30) == JadeFlow.Quiet && JadeEmerald.Flow(finish, 47) == JadeFlow.Quiet &&
+            JadeEmerald.Flow(default, 0) == JadeFlow.Rest, "Both jade ends pulse on staff beats and settle before feet");
         void Step(JadeStaffBeats beats, int request, float frame, float t, float x)
         {
             var pos = Vector3.UnitX * x;
