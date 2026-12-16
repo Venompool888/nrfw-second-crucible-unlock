@@ -10,8 +10,11 @@ namespace NRFWJadeStaff
         private readonly int[] _remaining = { 5, 5, 12 };
         private readonly long?[] _drop = new long?[3];
         private JadeActionTimingSpec? _spec;
+        private JadeStaffBeats _windows;
         private int _stage, _request, _tick, _sampled, _registered, _observable, _lastFrame;
-        private ulong _target;
+        private ulong _target, _firstTarget;
+        private int _sameTarget;
+        private bool _mixed;
         private long? _health;
 
         internal bool Active => _spec != null;
@@ -26,27 +29,39 @@ namespace NRFWJadeStaff
                 spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124Guid ? 1 : 2;
             if (_remaining[_stage] == 0) return;
             _spec = spec;
+            _windows = JadeStaffBeats.From(spec);
             _request = request;
             _tick = -1;
-            _target = 0;
+            _target = _firstTarget = 0;
+            _sameTarget = 0;
+            _mixed = false;
             _health = null;
             _sampled = _registered = _observable = _lastFrame = 0;
             Array.Clear(_drop);
         }
 
+        internal void SetWindows(in JadeStaffBeats windows) => _windows = windows;
+
         internal void Sample(int tick, long time, ulong target, int? currentIds, long? health)
         {
             if (_spec == null || tick <= _tick) return;
             _lastFrame = (int)Math.Round(time * (double)JadeStaffPolicy.TargetFramerate / JadeStaffPolicy.RawFpOne);
-            foreach (var hit in _spec.HitWindows)
+            for (int i = 0; i < _windows.Count; ++i)
             {
-                if (time < JadeStaffPolicy.FrameToRawFP(hit.StartFrame) || time >= JadeStaffPolicy.FrameToRawFP(hit.EndFrame + 1)) continue;
-                int bit = 1 << hit.SubDamageId;
+                var hit = _windows[i];
+                if (time < JadeStaffPolicy.FrameToRawFP(hit.Start) || time >= JadeStaffPolicy.FrameToRawFP(hit.Stop)) continue;
+                int bit = 1 << i;
                 _sampled |= bit;
                 if (currentIds.HasValue) _observable |= bit;
             }
 
             int ids = currentIds.GetValueOrDefault() & ((1 << _spec.HitWindows.Length) - 1);
+            if (ids != 0 && target != 0)
+            {
+                if (_firstTarget == 0) _firstTarget = target;
+                if (target == _firstTarget) _sameTarget |= ids;
+                else _mixed = true;
+            }
             int added = ids & ~_registered;
             if (added != 0 && ids == added && (ids & (ids - 1)) == 0 &&
                 tick == _tick + 1 && target != 0 && target == _target && _health.HasValue && health.HasValue)
@@ -66,7 +81,8 @@ namespace NRFWJadeStaff
             string Drop(int i) => _drop[i]?.ToString() ?? "?";
             string third = spec.HitWindows.Length == 3 ? "/" + Drop(2) : "";
             return $"Studio contact clip={spec.ClipId} req={_request} lastF={_lastFrame} sampled={_sampled} " +
-                $"observable={_observable} registered={_registered} hpDropRaw={Drop(0)}/{Drop(1)}{third}";
+                $"observable={_observable} registered={_registered} sameTarget={_sameTarget} mixed={(_mixed ? 1 : 0)} " +
+                $"hpDropRaw={Drop(0)}/{Drop(1)}{third}";
         }
     }
 }

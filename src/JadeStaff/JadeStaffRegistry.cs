@@ -107,6 +107,32 @@ namespace NRFWJadeStaff
             return false;
         }
 
+
+        // Snapshot contact bounds once per execution. Live edits are published between actions.
+        internal static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec, out JadeStaffBeats beats, out JadeChargeContact contact)
+        {
+            beats = JadeStaffBeats.From(spec);
+            contact = default;
+            var reach = JadeStaffReach.From(spec);
+            if (reach.Action == 0 || !TryGetRegisteredAction(reach.Action, out var action))
+                return reach;
+            var colliders = action.TimelineData?.WeaponColliders;
+            if (colliders == null) return reach;
+            const float framesPerRaw = JadeStaffPolicy.TargetFramerate / (float)JadeStaffPolicy.RawFpOne;
+            for (int i = 0; i < colliders.Count; i++)
+            {
+                var col = colliders[i];
+                if (col == null) continue;
+                int start = (int)MathF.Round(col.StartTime.RawValue * framesPerRaw);
+                int end = (int)MathF.Round(col.EndTime.RawValue * framesPerRaw);
+                beats.SetWindow(col.SubDamageId, start, end);
+                if (JadeStaffPolicy.IsFootCollider(col.ColliderIdRef.Id.Value)) continue;
+                reach = reach.Include(start, end);
+                if (JadeChargeGrip.IsRelease(reach.Action)) contact.Include(start, end);
+            }
+            return reach;
+        }
+
         internal static bool TryGetRegisteredSpec(long actionGuid, out JadeActionTimingSpec spec)
         {
             var s = _session;

@@ -37,6 +37,9 @@ internal static class StaffBeatsTests
             }
             check(played.All(n => n == 2), "No cooldown loss or replay on skipped, repeated or corrected pose frames");
             check(!playback.TryPlay(specs[1].ActionGuid, 21, 1), "Rebinding the view cannot replay a jab for the same request");
+            check(playback.TryPlay(specs[2].ActionGuid, 22, 0) && playback.TryPlay(specs[3].ActionGuid, 23, 0) &&
+                !playback.TryPlay(specs[1].ActionGuid, 21, 2) && playback.TryPlay(specs[1].ActionGuid, 24, 2),
+                "A predicted chain rolling back through other actions cannot repeat a previous request");
         }
         foreach (JadeTone tone in Enum.GetValues<JadeTone>())
         {

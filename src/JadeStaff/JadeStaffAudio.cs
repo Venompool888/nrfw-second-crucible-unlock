@@ -102,7 +102,7 @@ namespace NRFWJadeStaff
             internal long CurrentActionGuid;
             internal int CurrentReqId;
             internal int VoiceCountInAction;
-            internal JadeBeatPlayback Played;
+            internal readonly JadeBeatPlayback Played = new();
             internal bool DeferredB2VoicePending;
             internal bool DeferredB2SwipePending;
             internal JadeChargeSound WindUp;
@@ -120,7 +120,7 @@ namespace NRFWJadeStaff
         }
 
         private static volatile bool _enabled = JadeStaffPolicy.DefaultEnableCustomWwiseAudio;
-        private static volatile bool _b2ThrustAudio;
+        private static volatile int _b2ThrustAudio = -1; // -1 follows the take, 0/1 are explicit live overrides
         private static bool _firstVoiceLogged;
         private static bool _firstVoiceEmptyLogged;
         private static bool _firstWeaponDlgLogged;
@@ -316,7 +316,7 @@ namespace NRFWJadeStaff
 
         internal static bool IsEnabled => _enabled;
 
-        internal static void SetB2ThrustAudio(bool enabled) => _b2ThrustAudio = enabled;
+        internal static void SetB2ThrustAudio(bool? enabled) => _b2ThrustAudio = enabled.HasValue ? (enabled.Value ? 1 : 0) : -1;
 
         internal static void SetEnabled(bool enabled)
         {
@@ -335,7 +335,7 @@ namespace NRFWJadeStaff
             StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
-            _b2ThrustAudio = false;
+            SetB2ThrustAudio(null);
         }
 
         internal static void Shutdown()
@@ -344,7 +344,7 @@ namespace NRFWJadeStaff
             StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
-            _b2ThrustAudio = false;
+            SetB2ThrustAudio(null);
             _voiceArgs4 = null;
             _weaponArgs3 = null;
             _firstVoiceLogged = false;
@@ -512,7 +512,7 @@ namespace NRFWJadeStaff
                         JadeTone.Kick => WeaponB2124Kicks[2],
                         JadeTone.Spin => new WeaponCue(beat.Cue, WeaponChannel.MeleeAction, ActPolearmSpin),
                         JadeTone.Sweep or JadeTone.LowSweep => new WeaponCue(beat.Cue, WeaponChannel.MeleeAction, ActSwipeHorizontal),
-                        _ => WeaponB2Thrust[i]
+                        _ => (_b2ThrustAudio != 0 ? WeaponB2Thrust : WeaponB2)[i]
                     };
                     TryTriggerWeaponCue(hero, weaponView, state, cue, now, authoredBeat: true);
                     if (hero.EntityRef.Raw == JadeStaffMod.BoundHeroRaw)
@@ -1013,7 +1013,7 @@ namespace NRFWJadeStaff
         private static ReadOnlySpan<WeaponCue> GetWeaponCuesForAction(long actionGuid, bool isStudioSplitB2124) => actionGuid switch
         {
             JadeStaffPolicy.ActionJadeB1Guid => WeaponB1,
-            JadeStaffPolicy.ActionJadeB2Guid => _b2ThrustAudio ? WeaponB2Thrust : WeaponB2,
+            JadeStaffPolicy.ActionJadeB2Guid => _b2ThrustAudio == 1 ? WeaponB2Thrust : WeaponB2,
             JadeStaffPolicy.ActionJadeB2124Guid => isStudioSplitB2124 ? WeaponB2124Spin : WeaponB2124,
             JadeStaffPolicy.ActionJadeB2124KicksGuid => WeaponB2124Kicks,
             JadeStaffPolicy.ActionChargeD2Guid => WeaponChargeD2,

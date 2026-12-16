@@ -16,20 +16,27 @@ internal static class StudioContactTests
         var roots = JadeLiveTuning.BuildAdjustedRootMotion(clip.RootPosition, spec.TotalFrames,
             spec.StartupFrames, spec.ActiveFrames, 0, 0, 1, true,
             JadeStaffPolicy.DefaultExtraForwardMeters(spec.ActionGuid), out _);
-        int count = 0, triples = 0, marginal = 0, stray = 0;
+        bool spin = spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124Guid;
+        bool vault = spec.ActionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid;
+        float[] offsets = vault ? new[] { -.68f, -.25f, 0, .25f, .68f } : new[] { -.25f, 0, .25f };
+        float[] heights = spin ? new[] { 1.20f, 1.70f, 2.20f } : new[] { 1.20f, 1.70f };
+        int count = 0, covered = 0, marginal = 0, stray = 0;
         foreach (double speed in new[] { .8, 1.0, 1.10, 1.50, 1.75 })
         {
             var regions = JadeStudioCombo.ApplyCadence(spec,
                 JadeStaffPolicy.ResolveTimeScaleRegions(spec, JadeStaffPolicy.GetMoveFeelSpec(spec.ActionGuid), speed));
-            foreach (float height in new[] { 1.20f, 1.70f })
+            foreach (float height in heights)
             foreach (float gap in new[] { .95f, 1.25f, 1.55f, 1.75f })
-            foreach (float x in new[] { -.68f, -.25f, 0, .25f, .68f })
+            foreach (float x in offsets)
             foreach (float push in new[] { 0f, .25f })
             {
                 int result = Simulate(gap, x, height, push, (float)JadeStaffPolicy.VaultFootColliderRadius);
                 ++count;
-                if (result == 7) ++triples;
-                if (result == 7 && Simulate(gap, x, height, push, (float)JadeStaffPolicy.FootColliderRadius) != 7) ++marginal;
+                // Raw 3D shapes only. Spin's overhead pass is above short targets. Do not
+                // assume the engine's additional ground projection or extend-to-owner volume.
+                int required = spin ? (height > 2 ? 3 : 1) : 7;
+                if ((result & required) == required) ++covered;
+                if (vault && result == 7 && Simulate(gap, x, height, push, (float)JadeStaffPolicy.FootColliderRadius) != 7) ++marginal;
             }
             foreach (var (gap, x) in new[] { (7f, 0f), (1.25f, 4f), (-4f, 0f) })
                 stray |= Simulate(gap, x, 1.7f, 0, (float)JadeStaffPolicy.VaultFootColliderRadius);
@@ -77,9 +84,10 @@ internal static class StudioContactTests
                 return mask;
             }
         }
-        check(triples == count && stray == 0,
-            $"Studio sweep + R + L geometric overlap {triples}/{count}, .50m gains={marginal}, stray mask={stray}");
-        Console.WriteLine($"Studio Kicks geometric replay {triples}/{count}, .50m gains={marginal}, far/side/rear mask={stray}");
+        string report = $"Studio {spec.ClipId} geometric replay {covered}/{count}, far/side/rear mask={stray}" +
+            (vault ? $", .50m gains={marginal}" : "");
+        check(covered == count && stray == 0, report);
+        Console.WriteLine(report);
     }
 
     private static Vector3 V(Vec3 p) => new(p.X, p.Y, p.Z);

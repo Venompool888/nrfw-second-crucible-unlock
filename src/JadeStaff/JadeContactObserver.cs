@@ -65,8 +65,13 @@ namespace NRFWJadeStaff
                 }
 
                 trace ??= Traces[hero] = new JadeContactTrace();
-                if (!trace.Active) trace.Begin(spec, request);
-                if (!trace.Active) return;
+                if (!trace.Active)
+                {
+                    trace.Begin(spec, request);
+                    if (!trace.Active) return;
+                    JadeStaffRegistry.ReadStaffReach(spec, out var windows, out _);
+                    trace.SetWindows(windows);
+                }
 
                 var target = ac->ActionCtx.Target;
                 int? ids = null;

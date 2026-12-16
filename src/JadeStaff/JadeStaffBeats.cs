@@ -5,22 +5,24 @@ namespace NRFWJadeStaff
 {
     internal enum JadeTone { Jab1, Jab2, Jab3, Sweep, Spin, LowSweep, Kick }
 
-    internal struct JadeBeatPlayback
+    internal sealed class JadeBeatPlayback
     {
-        private long _action;
-        private int _request, _mask;
+        private readonly (long Action, int Request, int Mask)[] _recent = new (long, int, int)[4];
+        private int _next;
 
         internal bool TryPlay(long action, int request, int index)
         {
-            if (_action != action || _request != request)
-            {
-                _action = action;
-                _request = request;
-                _mask = 0;
-            }
             int bit = 1 << index;
-            if ((_mask & bit) != 0) return false;
-            _mask |= bit;
+            for (int i = 0; i < _recent.Length; ++i)
+            {
+                ref var played = ref _recent[i];
+                if (played.Action != action || played.Request != request) continue;
+                if ((played.Mask & bit) != 0) return false;
+                played.Mask |= bit;
+                return true;
+            }
+            _recent[_next] = (action, request, bit);
+            _next = (_next + 1) % _recent.Length;
             return true;
         }
     }

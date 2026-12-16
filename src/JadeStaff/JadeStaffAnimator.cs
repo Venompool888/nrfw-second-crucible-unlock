@@ -430,8 +430,9 @@ namespace NRFWJadeStaff
             if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
             {
                 state.ChargeContact = default;
-                state.Beats = JadeStaffBeats.From(activeSpec);
-                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default : ReadStaffReach(activeSpec, ref state.Beats, out state.ChargeContact);
+                state.Beats = default;
+                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default :
+                    JadeStaffRegistry.ReadStaffReach(activeSpec, out state.Beats, out state.ChargeContact);
                 state.HasCrossfadeSource = !resume && state.ActiveLastFrame && state.HasLastAppliedPose;
                 bool joined = studio != null && !state.Blend.Releasing && state.LastClip?.StudioTiming is { Studio: { } prior } previous &&
                     prior.Start + previous.NextAttackStartFrame == studio.Start &&
@@ -603,31 +604,6 @@ namespace NRFWJadeStaff
             }
             return grip.Fit(pose, palm, scale, seconds, clip, state.StaffReach);
         }
-
-        // Snapshot contact bounds once per execution. Live edits are published between actions.
-        private static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec, ref JadeStaffBeats beats, out JadeChargeContact contact)
-        {
-            contact = default;
-            var reach = JadeStaffReach.From(spec);
-            if (reach.Action == 0 || !JadeStaffRegistry.TryGetRegisteredAction(reach.Action, out var action))
-                return reach;
-            var colliders = action.TimelineData?.WeaponColliders;
-            if (colliders == null) return reach;
-            const float framesPerRaw = JadeStaffPolicy.TargetFramerate / (float)JadeStaffPolicy.RawFpOne;
-            for (int i = 0; i < colliders.Count; i++)
-            {
-                var col = colliders[i];
-                if (col == null) continue;
-                int start = (int)MathF.Round(col.StartTime.RawValue * framesPerRaw);
-                int end = (int)MathF.Round(col.EndTime.RawValue * framesPerRaw);
-                beats.SetWindow(col.SubDamageId, start, end);
-                if (JadeStaffPolicy.IsFootCollider(col.ColliderIdRef.Id.Value)) continue;
-                reach = reach.Include(start, end);
-                if (JadeChargeGrip.IsRelease(reach.Action)) contact.Include(start, end);
-            }
-            return reach;
-        }
-
         private static bool BodyWasReset(HeroAnimState state, RigBinding rig)
         {
             var pelvis = rig.Joints[0];

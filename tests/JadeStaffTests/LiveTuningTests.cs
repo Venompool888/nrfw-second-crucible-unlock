@@ -92,6 +92,11 @@ internal static class LiveTuningTests
             check(JadeLiveTuning.ResolveB2ThrustAudioEnabled(thrust), "b2-thrust-feel enables B2 thrust audio");
             check(!JadeLiveTuning.ResolveB2ThrustAudioEnabled(baseline), "baseline keeps B2 default audio");
             check(!JadeLiveTuning.ResolveB2ThrustAudioEnabled(thrust with { Enabled = false }), "disabled config disables B2 thrust audio");
+            check(JadeLiveTuning.B2ThrustAudioOverride(null) == null &&
+                  JadeLiveTuning.B2ThrustAudioOverride(thrust with { Enabled = false }) == null &&
+                  JadeLiveTuning.B2ThrustAudioOverride(baseline) == false &&
+                  JadeLiveTuning.B2ThrustAudioOverride(thrust) == true,
+                  "Unconfigured Studio defaults to thrust while explicit live sweep and thrust selections remain distinct");
 
             // Verify fast-aggressive exact numbers
             check(Near(fast.GlobalSpeedScale, 1.18) && Near(fast.CharacterSpeedStatWeight, 1.25) && Near(fast.TestSpeedStatBonus, 0.15),

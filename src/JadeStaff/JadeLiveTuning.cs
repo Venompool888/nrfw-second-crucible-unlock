@@ -578,10 +578,11 @@ namespace NRFWJadeStaff
             _ => VisCrushLight,
         };
 
+        internal static bool? B2ThrustAudioOverride(JadeLiveTuningConfig? config) =>
+            config is { Enabled: true } && config.TryGetAction(KeyJadeB2, out var b2) ? b2.ThrustAudio : null;
+
         internal static bool ResolveB2ThrustAudioEnabled(JadeLiveTuningConfig? config) =>
-            config is { Enabled: true } &&
-            config.TryGetAction(KeyJadeB2, out var b2) &&
-            b2.ThrustAudio;
+            B2ThrustAudioOverride(config) == true;
 
         internal static bool CanApplyStudioReloadClips(
             Func<long, bool>? hasRegisteredAction,
