@@ -634,6 +634,7 @@ namespace NRFWJadeStaff
         internal const double StudioB1WindupBaseTimeScale = 1.15; // ~159ms wall-clock to F11 (immune to 60-110ms taps, crisp opener)
         internal const double StudioB1WindupMaxTimeScale = 1.25; // ~147ms wall-clock floor even with high AttackSpeed gear
         internal const double StudioB1WindupMinTimeScale = 0.85;
+        internal const bool DefaultIncludeB1Opener = false;
         internal const int ChargeD2IncrementalStaminaCost = 12; // B1(12)+12=24 or B2(14)+12=26 total stamina
         internal const double NormalComboStaminaRecoveryFreezeSeconds = 0.12; // Scimitar parity (0.10s) vs inherited 0.30s
         internal const double ColliderExtendToOwnerRadiusMultiplier = 0.75; // Exact QDB Scimitar/chippedDaggers value
@@ -731,7 +732,9 @@ namespace NRFWJadeStaff
             ? (hasKicks
                 ? new[] { ActionJadeB1Guid, ActionJadeB2Guid, ActionJadeB2124Guid, ActionJadeB2124KicksGuid }
                 : new[] { ActionJadeB1Guid, ActionJadeB2Guid, ActionJadeB2124Guid })
-            : new[] { ActionJadeB2Guid, ActionJadeB2124Guid };
+            : (hasKicks
+                ? new[] { ActionJadeB2Guid, ActionJadeB2124Guid, ActionJadeB2124KicksGuid }
+                : new[] { ActionJadeB2Guid, ActionJadeB2124Guid });
 
         internal static bool TryResolveB1(JadeMotionClip? clip, JadeMotionClip? b2, out JadeActionTimingSpec spec)
         {

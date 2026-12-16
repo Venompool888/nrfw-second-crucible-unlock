@@ -271,6 +271,7 @@ namespace NRFWJadeStaff
 
             JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB1, out var b1Clip);
             bool hasB1 = JadeStaffPolicy.TryResolveB1(b1Clip, b2Clip, out var b1Spec);
+            bool includeB1InCombo = hasB1 && JadeStaffMod.IncludeB1Opener;
             if (hasB1)
             {
                 var b1 = BuildCustomAction(f, actionTemplate, b1Spec, b1Clip, isSpecial: false, attachProjectile: false, publication);
@@ -281,8 +282,7 @@ namespace NRFWJadeStaff
             var b2Action = BuildCustomAction(f, actionTemplate, b2Spec, b2Clip, isSpecial: false, attachProjectile: false, publication);
             var b2124Action = BuildCustomAction(f, actionTemplate, b2124Spec, b2124Clip, isSpecial: false, attachProjectile: false, publication);
             JadeMotionClip? kicksClip = null;
-            bool hasKicks = hasB1 &&
-                JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB2124Kicks, out kicksClip) &&
+            bool hasKicks = JadeStaffAssets.TryGetMotionClip(JadeStaffPolicy.ClipJadeB2124Kicks, out kicksClip) &&
                 kicksClip?.StudioTiming?.ActionGuid == JadeStaffPolicy.ActionJadeB2124KicksGuid;
             if (hasKicks)
             {
@@ -334,7 +334,7 @@ namespace NRFWJadeStaff
 
             var customSelection = CloneAsset(f, baseSelection, "NRFW/JadeStaff/Actions");
             var map = customSelection.SelectionData ?? throw new InvalidOperationException("SelectionData missing");
-            var normalActions = JadeStaffPolicy.NormalComboActions(hasB1, hasKicks);
+            var normalActions = JadeStaffPolicy.NormalComboActions(includeB1InCombo, hasKicks);
             WriteSelectionSlot(map, ArmamentActionType.NormalCombos, normalActions, "jadeStaff.NormalCombos");
             WriteSelectionSlot(map, ArmamentActionType.Specials,
                 new[]
@@ -425,9 +425,11 @@ namespace NRFWJadeStaff
             if (normalCount != normalActions.Length || specialCount != JadeStaffPolicy.StaticRuneSlotCount)
                 throw new InvalidOperationException("RuntimeArmament combo verify failed normal=" + normalCount + " specials=" + specialCount);
 
-            JadeStaffMod.Write(hasB1 && hasKicks
-                ? "normal combo=B1>B2>B2124_Spin>B2124_Kicks"
-                : hasB1 ? "normal combo=B1>B2>B2124" : "normal combo=B2>B2124 (B1 missing or incompatible)");
+            JadeStaffMod.Write(includeB1InCombo && hasKicks
+                ? "normal combo=B1>B2>B2124_Spin>B2124_Kicks (stages=4)"
+                : includeB1InCombo ? "normal combo=B1>B2>B2124 (stages=3)"
+                : hasKicks ? "normal combo=B2>B2124_Spin>B2124_Kicks (stages=3, includeB1=false)"
+                : "normal combo=B2>B2124 (stages=2, B1 omitted)");
 
             // 7. Register the 5 item storage records for the weapon.
             var oldItem = new AssetRefHeroItemData { Id = itemGuid };

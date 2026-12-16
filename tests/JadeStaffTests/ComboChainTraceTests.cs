@@ -297,5 +297,29 @@ internal static class ComboChainTraceTests
             assert(totalEmitted == JadeComboChainTrace.MaxChains && capped.Finished,
                 "MaxChains=24 caps emitted chains");
         }
+
+        // 13. 3-stage chain starting at B2 -> Spin -> Kicks -> idle completes cleanly, and Spin -> B2 restarts cleanly.
+        {
+            var trace = new JadeComboChainTrace();
+            var lines = Feed(trace, new[]
+            {
+                MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 1, 0, 100, 1000, attackDown: true, attackWasPressed: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 1, 54, 139, 1650, queuedPluginIndex: 9),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 2, 0, 140, 1666, comboNextGuid: JadeStaffPolicy.ActionJadeB2124KicksGuid, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 2, 66, 182, 2350, queuedPluginIndex: 9, canAffordKicks: true, intNext: true, intKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124KicksGuid, 3, 0, 183, 2366),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124KicksGuid, 3, 86, 217, 2933),
+                MakeSample(0L, 0, 0, 218, 2950),
+                MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 4, 0, 230, 3150, attackDown: true, attackWasPressed: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2124Guid, 5, 94, 300, 4300, canAffordKicks: true),
+                MakeSample(JadeStaffPolicy.ActionJadeB2Guid, 6, 0, 301, 4316),
+                MakeSample(0L, 0, 0, 310, 4466),
+            });
+            assert(lines.Count == 4 &&
+                lines[0].StartsWith("[combo-diag] #1 outcome=Kicks->idle reason=COMPLETED_KICKS") &&
+                lines[1].StartsWith("[combo-diag] #2 outcome=Spin->B2") &&
+                lines[3].StartsWith("[combo-diag] #3 outcome=B2->idle reason=STOPPED_BEFORE_SPIN"),
+                "3-stage B2->Spin->Kicks completes COMPLETED_KICKS and Spin->B2 restarts cleanly");
+        }
     }
 }

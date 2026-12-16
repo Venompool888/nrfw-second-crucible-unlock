@@ -39,6 +39,7 @@ namespace NRFWJadeStaff
         private static int _focusCost = JadeStaffPolicy.DefaultFocusCost;
         private static float _attackSpeedScale = 1.0f;
         private static bool _enableCustomWwiseAudio = JadeStaffPolicy.DefaultEnableCustomWwiseAudio;
+        private static bool _includeB1Opener = JadeStaffPolicy.DefaultIncludeB1Opener;
         private static string _starterGrant = JadeStaffPolicy.DefaultStarterGrant;
         private static volatile string _grantedCharacters = "";
         private static int _grantDirty;
@@ -55,6 +56,7 @@ namespace NRFWJadeStaff
         internal static int ConfiguredFocusCost => _focusCost;
         internal static float ConfiguredAttackSpeedScale => _attackSpeedScale;
         internal static bool EnableCustomWwiseAudio => _enableCustomWwiseAudio;
+        internal static bool IncludeB1Opener => _includeB1Opener;
         internal static string ConfiguredStarterGrant => _starterGrant;
         internal static string ActiveSkinKey => _skinKey;
         internal static ulong BoundHeroRaw => unchecked((ulong)Interlocked.Read(ref _heroRaw));
@@ -91,6 +93,8 @@ namespace NRFWJadeStaff
                 description: "Global combat pacing multiplier for all Jade Staff moves (0.75..1.50; default 1.0 applies Moon Studios nonlinear TimeScaleRegions).").Value);
             _enableCustomWwiseAudio = category.CreateEntry("enable_custom_wwise_audio", JadeStaffPolicy.DefaultEnableCustomWwiseAudio,
                 description: "Enable native NRFW Wwise Cerim gender-adaptive voice & weapon SFX cues for Jade Staff moves (uses in-game volume sliders and 3D reverb).").Value;
+            _includeB1Opener = category.CreateEntry("include_b1_opener", JadeStaffPolicy.DefaultIncludeB1Opener,
+                description: "Include B1 opener in normal combo (false = seamless 3-stage B2->Spin->Kicks; true = 4-stage B1->B2->Spin->Kicks).").Value;
             _stockFillmore = category.CreateEntry("stock_fillmore_shop", true,
                 description: "Stock Golden Unique Jade Bo Staff at Fillmore's shop in offline mode.").Value;
             string lang = (category.CreateEntry("text_language", "zh",
@@ -104,7 +108,7 @@ namespace NRFWJadeStaff
                   " secondFocusCost=" + JadeStaffPolicy.ComputeSecondThrowFocusCost(_focusCost) +
                   " runeIcons=" + (UseExternalRuneIcons ? "external" : "stone") +
                   " speedScale=" + _attackSpeedScale.ToString("0.00") +
-                  " wwiseAudio=" + _enableCustomWwiseAudio + " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
+                  " wwiseAudio=" + _enableCustomWwiseAudio + " includeB1=" + _includeB1Opener + " fillmore=" + _stockFillmore + " enabled=" + masterEnabled);
             Write("UNINSTALL NOTICE: custom-GUID Jade Staff lives in your save while carried/equipped; unequip & discard it or back up your save before uninstalling NRFWJadeStaff.");
 
             if (!masterEnabled)
