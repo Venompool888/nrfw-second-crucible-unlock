@@ -8,6 +8,18 @@ internal static class EmeraldTests
 {
     internal static void Run(Action<bool, string> check)
     {
+        var resting = JadeEmerald.Plague(JadeFlow.Rest);
+        var striking = JadeEmerald.Plague(JadeFlow.Strike);
+        check(resting == (1f, 0f, false), "Rest uses the native dark mist alone, without bright dots");
+        check(striking == (1f, 1f, true), "A staff strike uses both native densities and the Plague material");
+        check(JadeEmerald.Plague(JadeFlow.Quiet) == (0f, 0f, false) &&
+            JadeEmerald.Plague((JadeFlow)255) == (0f, 0f, false), "Sheathing and unknown states stop all emission");
+        var smoke = JadeEmerald.PlagueTint(.039f, .039f, .078f);
+        var mask = JadeEmerald.PlagueTint(1.4528301f, 1.4528301f, 4f);
+        check(smoke.Y == .078f && mask.Y == 4f && smoke.X < smoke.Z && smoke.Z < smoke.Y &&
+            Math.Abs(mask.Z / mask.Y - smoke.Z / smoke.Y) < .00001f, "Keep native dark and HDR peaks in one emerald hue");
+        check(JadeEmerald.PlagueTint(0, 0, 0).Y < .04f, "The black accent must not turn into a luminous green point");
+        check(JadeEmerald.PlagueTint(float.NaN, 0, 1).IsFinite, "Invalid donor color cannot poison the material");
         var p = new Vec3[] {
             new(0,0,0), new(.02f,0,.44f), new(.02f,0,-.44f),
             new(-.021f,.001f,.445f), new(-.04f,.002f,1.44f), new(-.04f,-.002f,1.44f),

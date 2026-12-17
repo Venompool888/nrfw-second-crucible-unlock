@@ -112,6 +112,23 @@ namespace NRFWJadeStaff
             return JadeFlow.Quiet;
         }
 
+        // Plague's dim element has AmountIdle=1, the bright element has AmountIdle=0.
+        internal static (float Mist, float Accent, bool Sweep) Plague(JadeFlow flow) => flow switch
+        {
+            JadeFlow.Rest => (1, 0, false),
+            JadeFlow.Strike => (1, 1, true),
+            _ => (0, 0, false)
+        };
+
+        internal static Vec3 PlagueTint(float r, float g, float b)
+        {
+            // Retain the difference between the very dark particles and the HDR
+            // distortion mask. Give the original black specks only a trace of jade.
+            float peak = MathF.Max(r, MathF.Max(g, b));
+            peak = float.IsFinite(peak) ? Math.Clamp(peak, .018f, 4f) : .018f;
+            return new Vec3(.055f * peak, peak, .405f * peak);
+        }
+
         internal const int MoteWidth = 32;
         internal static byte[] MoteSprite()
         {

@@ -99,7 +99,7 @@ namespace NRFWJadeStaff
                 description: "Wwise staff motion and confirmed contacts (0..1, 0 = native cues only). Follows master and sound FX sliders.").Value);
             // Keep the existing preference for players who disabled enchantment particles.
             EnablePlagueParticles = category.CreateEntry("enable_staff_trail", true,
-                description: "Plague enchantment particles on the classic jade sections. Visual only.").Value;
+                description: "Emerald Plague mist and sweep on the classic jade sections. Visual only.").Value;
             EnableEmeraldEnds = category.CreateEntry("enable_emerald_ends", true,
                 description: "Translucent jade with internal lights on the classic staff ends and bridge. Disable for the opaque version.").Value;
             _includeB1Opener = category.CreateEntry("include_b1_opener", JadeStaffPolicy.DefaultIncludeB1Opener,

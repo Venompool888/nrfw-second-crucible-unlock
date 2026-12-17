@@ -3,7 +3,7 @@ using System;
 using System.Collections.Generic;
 using Il2Cpp;
 using Il2CppInterop.Runtime;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.Forsaken.Effects;
 using Il2CppMoon.Pooling;
@@ -12,9 +12,8 @@ using Object = UnityEngine.Object;
 
 namespace NRFWJadeStaff
 {
-    // Ask the equipped view for its Plague visual. Only instantiate the two
-    // ParticleTrail leaves under an inactive parent. Never attach the enchantment
-    // controller, change the damage school, start its sound loop or edit the prefab.
+    // Only clone visual leaves. The controller would also attach to melee effects
+    // and start the enchantment sound loop. Never mutate the donor or its materials.
     internal sealed class JadePlagueGlow
     {
         private IntPtr _pool;
@@ -22,8 +21,9 @@ namespace NRFWJadeStaff
         private int _index = -1;
         private float _pollAt;
         private GameObject? _host;
-        private readonly List<ParticleTrail> _trails = new(6);
-        private readonly List<Material> _materials = new(6);
+        private readonly List<(ParticleTrail Emitter, bool Bright)> _trails = new(6);
+        private readonly List<Trail> _sweeps = new(3);
+        private readonly List<Material> _materials = new(9);
         private JadeFlow? _flow;
         private bool _disabled;
 
@@ -53,14 +53,18 @@ namespace NRFWJadeStaff
                 }
                 if (flow == _flow) return;
                 _flow = flow;
-                foreach (var trail in _trails)
+                var state = JadeEmerald.Plague(flow);
+                foreach (var (particles, bright) in _trails)
+                    particles.DensityScale = bright ? state.Accent : state.Mist;
+                foreach (var sweep in _sweeps)
                 {
-                    trail.DensityScale = flow switch { JadeFlow.Strike => 1, JadeFlow.Rest => .38f, _ => 0 };
+                    sweep.Opacity = state.Sweep ? 1 : 0;
+                    sweep.Emit = state.Sweep;
                 }
                 if (!_host!.activeSelf)
                 {
                     _host.SetActive(true);
-                    JadeStaffMod.Write($"emerald Plague layers={_trails.Count} sections={layout.Sections} tint=jade");
+                    JadeStaffMod.Write($"emerald Plague layers={_trails.Count} sections={layout.Sections} tint=jade trailPoison={_sweeps.Count}");
                 }
             }
             catch (Exception ex)
@@ -113,7 +117,6 @@ namespace NRFWJadeStaff
                 throw new InvalidOperationException("unexpected Plague layers");
             _host = JadeRender.Child(root, "NRFW_EmeraldPlague");
             Transform parent = _host.transform;
-            var fade = EmeraldFade();
             for (int section = 0; section < layout.Sections; section++)
             {
                 var span = layout.Section(section);
@@ -122,28 +125,77 @@ namespace NRFWJadeStaff
                 for (int i = 0; i < elements.Length; ++i)
                 {
                     var source = elements[i]?.ParticleTrail;
-                    if (source == null || source.transform.childCount != 0 ||
-                        source.name is not ("SparksTrail" or "SparksTrailBright") ||
-                        source.gameObject.GetComponents(Il2CppType.Of<Component>()).Length != 4)
+                    if (source == null || source.name is not ("SparksTrail" or "SparksTrailBright"))
                         throw new InvalidOperationException("unexpected Plague particle hierarchy");
-                    AttachLayer(source, parent, from, to, source.name == "SparksTrailBright", section == 2, fade);
+                    AttachLayer(source, parent, from, to, source.name == "SparksTrailBright");
                 }
+            }
+
+            // A missing classic-trail binding must not also remove the passive mist.
+            GameObject? group = null;
+            int firstMaterial = _materials.Count;
+            try
+            {
+                var sweep = effect.Trail;
+                if (sweep == null || sweep.MaterialOverride == null)
+                    throw new InvalidOperationException("missing Plague sweep material");
+                group = JadeRender.Child(parent, "NRFW_PlagueSweeps");
+                foreach (var (mist, bright) in _trails)
+                    if (!bright) AttachSweep(sweep, group.transform, mist.Base, mist.Tip);
+                group.SetActive(true);
+            }
+            catch (Exception ex)
+            {
+                JadeRender.Destroy(group);
+                _sweeps.Clear();
+                ReleaseMaterials(firstMaterial);
+                JadeStaffMod.Write("WARN Plague sweep unavailable, keeping native mist: " + ex.Message);
             }
         }
 
-        private static ParticleSystem.MinMaxGradient EmeraldFade()
+        private Material Tint(Material source, string property)
         {
-            // The dim layer reaches black at 2/3 lifetime, while its alpha is
-            // still 1/3. Preserve the timing but fade through deep jade instead.
-            var colors = new Il2CppStructArray<GradientColorKey>(2);
-            colors[0] = new GradientColorKey(Color.white, 0);
-            colors[1] = new GradientColorKey(new Color(.38f, .60f, .52f, 1), .668f);
-            var alpha = new Il2CppStructArray<GradientAlphaKey>(2);
-            alpha[0] = new GradientAlphaKey(1, 0);
-            alpha[1] = new GradientAlphaKey(0, 1);
-            var fade = new Gradient();
-            fade.SetKeys(colors, alpha);
-            return new ParticleSystem.MinMaxGradient(fade);
+            if (!source.HasProperty(property)) throw new InvalidOperationException("missing Plague " + property);
+            var color = source.GetColor(property);
+            var rgb = JadeEmerald.PlagueTint(color.r, color.g, color.b);
+            var mat = new Material(source) { hideFlags = HideFlags.DontSave };
+            _materials.Add(mat);
+            mat.SetColor(property, new Color(rgb.X, rgb.Y, rgb.Z, color.a));
+            return mat;
+        }
+
+        private static GameObject CloneLeaf(GameObject source, Transform parent)
+        {
+            if (source.transform.childCount != 0 || source.GetComponents(Il2CppType.Of<Component>()).Length != 4)
+                throw new InvalidOperationException("unexpected Plague leaf hierarchy");
+            var go = Object.Instantiate((Object)source, parent, false).TryCast<GameObject>()
+                ?? throw new InvalidOperationException("Plague leaf instantiation failed");
+            go.hideFlags = HideFlags.DontSave;
+            go.layer = parent.gameObject.layer;
+            return go;
+        }
+
+        private void AttachSweep(Trail source, Transform parent, Transform from, Transform to)
+        {
+            // The Plague-specific shader, noise mask and swirl come from MaterialOverride.
+            // The leaf's ordinary renderer instead points at a generic heat material.
+            var go = CloneLeaf(source.gameObject, parent);
+            var sweep = go.GetComponent(Il2CppType.Of<Trail>())?.TryCast<Trail>();
+            var renderer = go.GetComponent<MeshRenderer>();
+            var filter = go.GetComponent<MeshFilter>();
+            if (sweep == null || renderer == null || filter == null)
+                throw new InvalidOperationException("incomplete Plague sweep");
+            filter.sharedMesh = null;
+            sweep.FirstTransformRef = new MoonReference<Transform>(from);
+            sweep.SecondTransformRef = new MoonReference<Transform>(to);
+            if (sweep.FirstTransformRef.SafeResolve(null)?.Pointer != from.Pointer ||
+                sweep.SecondTransformRef.SafeResolve(null)?.Pointer != to.Pointer)
+                throw new InvalidOperationException("unresolved Plague sweep anchors");
+            var material = Tint(source.MaterialOverride, "_Tint");
+            sweep.MaterialOverride = material;
+            renderer.sharedMaterial = material;
+            _sweeps.Add(sweep);
+            go.SetActive(true);
         }
 
         private static Transform Anchor(Transform parent, float z)
@@ -156,54 +208,38 @@ namespace NRFWJadeStaff
         }
 
         private void AttachLayer(ParticleTrail source, Transform parent, Transform from, Transform to,
-            bool bright, bool center, ParticleSystem.MinMaxGradient fade)
+            bool bright)
         {
-            var go = Object.Instantiate((Object)source.gameObject, parent, false).TryCast<GameObject>()
-                ?? throw new InvalidOperationException("Plague layer instantiation failed");
-            go.hideFlags = HideFlags.DontSave;
-            go.layer = parent.gameObject.layer;
+            var go = CloneLeaf(source.gameObject, parent);
             var trail = go.GetComponent(Il2CppType.Of<ParticleTrail>())?.TryCast<ParticleTrail>();
             var particles = go.GetComponent(Il2CppType.Of<ParticleSystem>())?.TryCast<ParticleSystem>();
             var renderer = go.GetComponent<ParticleSystemRenderer>();
             if (trail == null || particles == null || renderer == null || renderer.sharedMaterial == null)
                 throw new InvalidOperationException("incomplete Plague particle layer");
 
-            // Density is per metre of blade and per metre of motion. A pair of
-            // near-metre rods would otherwise fill the entire disc during Spin.
+            // Leave both original motion profiles, gradients, particle sizes, noise,
+            // velocity limits and lifetimes intact. In particular, the dim layer
+            // needs its native minimum speed even with the staff held still.
             trail.Base = from;
             trail.Tip = to;
             trail.Particles = particles;
-            trail.MinLength = .08f;
-            trail.MinCutOffSpeed = .2f;
-            trail.Density = (bright ? 10 : 28) * (center ? .55f : 1);
-            trail.MaxSpeed = 36;
-            trail.BaseLifetime = bright ? .027f : .040f;
-            trail.TipLifetime = bright ? .085f : .145f;
-            _trails.Add(trail);
-
-            var mat = new Material(renderer.sharedMaterial) { hideFlags = HideFlags.DontSave };
-            _materials.Add(mat);
-            if (!mat.HasProperty("_TintColor")) throw new InvalidOperationException("Plague tint unavailable");
-            mat.SetColor("_TintColor", bright ? new Color(.40f, 1.55f, .73f, 1) : new Color(.035f, .76f, .31f, .82f));
-            if (mat.HasProperty("_EmissiveColor"))
-                mat.SetColor("_EmissiveColor", bright ? new Color(.40f, 1.80f, .80f, 1) : new Color(.04f, .80f, .30f, 1));
-            renderer.sharedMaterial = mat;
+            renderer.sharedMaterial = Tint(renderer.sharedMaterial, "_TintColor");
             var main = particles.main;
-            main.simulationSpace = ParticleSystemSimulationSpace.World;
-            main.playOnAwake = true;
-            main.maxParticles = center ? 24 : bright ? 64 : 192;
-            main.startColor = new ParticleSystem.MinMaxGradient(bright ?
-                new Color(.82f, 1, .92f, 1) : new Color(.50f, 1, .74f, .86f));
-            if (!bright)
-            {
-                var lifetime = particles.colorOverLifetime;
-                lifetime.color = fade;
-            }
+            // Bound the oversized donor buffers per span. At 100 m/s a metre of
+            // bright particles (20/m², up to .15 s) needs at most 300 live slots.
+            main.maxParticles = System.Math.Min(main.maxParticles, bright ? 512 : 10000);
+            _trails.Add((trail, bright));
             // OnEnable clears the native trail history. All pointers must already
             // refer to our instance before the inactive parent is made visible.
             renderer.enabled = true;
             trail.enabled = true;
             go.SetActive(true);
+        }
+
+        private void ReleaseMaterials(int first)
+        {
+            for (int i = first; i < _materials.Count; ++i) JadeRender.Destroy(_materials[i]);
+            _materials.RemoveRange(first, _materials.Count - first);
         }
 
         internal void Dispose()
@@ -212,8 +248,8 @@ namespace NRFWJadeStaff
             JadeRender.Destroy(_host);
             _host = null;
             _trails.Clear();
-            foreach (var material in _materials) JadeRender.Destroy(material);
-            _materials.Clear();
+            _sweeps.Clear();
+            ReleaseMaterials(0);
             try
             {
                 if (_pool != IntPtr.Zero && PoolingSystem.Active?.Pointer == _pool &&
