@@ -12,7 +12,7 @@ internal static class Program
     private static readonly string[] ExpectedInstall =
     {
         "verify-build", "music-guard", "runtime-unlock", "phase2-repair",
-        "progression-repair", "trace-drop", "broken-vow", "trace-pickup",
+        "progression-repair", "crucible-teleport-guard", "trace-drop", "broken-vow", "trace-pickup",
         "husk-name", "echo-cap", "bowgun-input", "third-entry", "ritual-preflight",
         "hud-preflight", "voice-preflight", "enemy-restoration", "third-runtime", "third-hud", "third-spawning", "fourth-entry", "fourth-runtime", "fourth-keepers", "keepers-boss-sim", "ritual-animator", "ritual-view", "keepers-boss-view", "broken-vow-ground",
         "floor-shuffler-heal", "offering-gate",
@@ -204,7 +204,7 @@ internal static class Program
         {
             var mod = Initialize();
             mod.OnApplicationQuit();
-            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,floor-shuffler-stop,offering-gate-stop,third-flush,fourth-flush,phase2-stop", string.Join(",", Boundary.Calls));
+            Equal("third-hud-stop,third-entry-stop,third-spawning-stop,third-runtime-stop,enemy-stop,fourth-entry-stop,fourth-runtime-stop,crucible-teleport-guard-stop,floor-shuffler-stop,offering-gate-stop,third-flush,fourth-flush,phase2-stop", string.Join(",", Boundary.Calls));
         });
         Run("T-042 heal installation failure keeps the offering gate and every accepted repair", () =>
         {
