@@ -123,6 +123,7 @@ namespace SandboxTools
                 _originSummarySnapshot = "未记录";
                 _heroPosSummarySnapshot = "加载中";
                 _sessionModeSnapshot = "待检测";
+                CreepHeartCaretakerRuntime.OnAfterCreateSystems();
                 Log("simulation session initialized: sandbox tracking state reset.");
             }
             catch (Exception e)
@@ -204,13 +205,16 @@ namespace SandboxTools
                         break;
 
                     case CheatRouteAction.DespawnTracked:
-                        int cleared = ClearTrackedSpawnsInternal(__0);
+                        int cleared = ClearTrackedSpawnsInternal(__0) + CreepHeartCaretakerRuntime.ClearIfActive(__0, "cheat-despawn-all", Log);
                         Log("cheat-router DespawnEnemies cleared " + cleared + " tracked sandbox entity(ies).");
                         SetStatus("刷怪器已清理 " + cleared + " 个追踪实体");
                         break;
 
                     case CheatRouteAction.DestroyTrackedEntity:
-                        DestroyTrackedEntityInternal(__0, command.Data.DestroyEntityData.Entity);
+                        if (!CreepHeartCaretakerRuntime.TryDestroyTracked(__0, command.Data.DestroyEntityData.Entity, Log))
+                        {
+                            DestroyTrackedEntityInternal(__0, command.Data.DestroyEntityData.Entity);
+                        }
                         break;
                 }
 
@@ -280,12 +284,14 @@ namespace SandboxTools
                             break;
 
                         case SimRequestKind.ClearTrackedSpawns:
-                            int cleared = ClearTrackedSpawnsInternal(__0);
+                            int cleared = ClearTrackedSpawnsInternal(__0) + CreepHeartCaretakerRuntime.ClearIfActive(__0, "clear-all", Log);
                             SetStatus("已清理 " + cleared + " 个沙盒生成实体");
                             Log("cleared tracked sandbox spawns: count=" + cleared);
                             break;
                     }
                 }
+
+                CreepHeartCaretakerRuntime.ProcessFrame(__0, hero, playerRef, _settings.SpawnForwardDistance, Log, SetStatus);
             }
             catch (Exception e)
             {
@@ -467,6 +473,28 @@ namespace SandboxTools
                 return;
             }
 
+            if (spawnData.NPC.Id.Value == CreepHeartCaretakerPolicy.CaretakerNpcGuid)
+            {
+                bool useForward = spawnData.Position.X.RawValue == 0 && spawnData.Position.Y.RawValue == 0 && spawnData.Position.Z.RawValue == 0;
+                TransformComponent* ht = GetSimTransform(frame, hero);
+                if (useForward && ht == null)
+                {
+                    Warn("cheat-router caretaker spawn aborted: missing hero transform.");
+                    return;
+                }
+                FP forwardDist = new FP { RawValue = (long)System.Math.Round(_settings.SpawnForwardDistance * 65536.0) };
+                FP fx = ht != null ? ht->Forward.X : default;
+                FP fz = ht != null ? ht->Forward.Z : default;
+                FP px = ht != null ? ht->RawPosition.X : default;
+                FP py = ht != null ? ht->RawPosition.Y : default;
+                FP pz = ht != null ? ht->RawPosition.Z : default;
+                FP hr = ht != null ? ht->Rotation : default;
+                CreepHeartCaretakerRuntime.TryHandleCheatCommand(
+                    frame, hero, spawnData.Position, spawnData.AngleRotation, useForward, forwardDist,
+                    fx, fz, px, py, pz, hr, Log, SetStatus);
+                return;
+            }
+
             FPVector3 targetPos = spawnData.Position;
             if (targetPos.X.RawValue == 0 && targetPos.Y.RawValue == 0 && targetPos.Z.RawValue == 0)
             {
@@ -601,6 +629,12 @@ namespace SandboxTools
 
         private static bool IsOfflineSinglePlayer(Frame frame)
         {
+            if (!Nrfw.FrameWriteGate.Allows(frame))
+            {
+                _sessionModeSnapshot = "挖掘模式未确认就绪（沙盒写入已锁定）";
+                return false;
+            }
+
             int state = _sessionOfflineState;
             if (state != 0) return state == 1;
 

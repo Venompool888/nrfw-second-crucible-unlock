@@ -323,6 +323,55 @@ using (var pluginPe = new PEReader(pluginStream))
             Check(fieldLoadOffset >= 0 && safetyCallOffset > fieldLoadOffset && hasConditionalBranchBetween,
                 $"OnUpdate guards UpdateTimeScaleSafety behind _timeScaleOverrideActive (ldsfld@{fieldLoadOffset}, call@{safetyCallOffset})");
         }
+
+        // T-179 regression checks: FrameWriteGate.Allows guards Caretaker runtime + IsOfflineSinglePlayer.
+        TypeDefinitionHandle FindTypeDefHandle(string ns, string name) =>
+            plugin.TypeDefinitions.FirstOrDefault(th =>
+            {
+                var td = plugin.GetTypeDefinition(th);
+                return plugin.GetString(td.Namespace) == ns && plugin.GetString(td.Name) == name;
+            });
+
+        MethodDefinitionHandle FindMethodInType(TypeDefinitionHandle th, string methodName) =>
+            th.IsNil ? default : plugin.GetTypeDefinition(th).GetMethods()
+                .FirstOrDefault(mh => plugin.GetString(plugin.GetMethodDefinition(mh).Name) == methodName);
+
+        var gateType = FindTypeDefHandle("Nrfw", "FrameWriteGate");
+        var caretakerType = FindTypeDefHandle("SandboxTools", "CreepHeartCaretakerRuntime");
+        var gateAllows = FindMethodInType(gateType, "Allows");
+        var buildCtx = FindMethodInType(caretakerType, "BuildContext");
+        var processFrame = FindMethodInType(caretakerType, "ProcessFrame");
+        var tryCheat = FindMethodInType(caretakerType, "TryHandleCheatCommand");
+        var clearActive = FindMethodInType(caretakerType, "ClearIfActive");
+        var isOffline = FindUniqueMethodHandle("IsOfflineSinglePlayer");
+
+        Check(!gateAllows.IsNil, "Nrfw.FrameWriteGate.Allows compiled into plugin");
+        Check(!buildCtx.IsNil && !processFrame.IsNil && !tryCheat.IsNil && !isOffline.IsNil,
+            "Caretaker runtime gating methods present in compiled plugin");
+        if (!gateAllows.IsNil && !buildCtx.IsNil)
+        {
+            Check(GetCilInstructions(pluginPe, plugin.GetMethodDefinition(buildCtx))
+                .Any(ins => ins.Opcode == 0x28 && ins.Handle == gateAllows),
+                "CreepHeartCaretakerRuntime.BuildContext calls Nrfw.FrameWriteGate.Allows");
+            Check(!clearActive.IsNil && !GetCilInstructions(pluginPe, plugin.GetMethodDefinition(clearActive))
+                .Any(ins => ins.Opcode == 0x28 && ins.Handle == gateAllows),
+                "negative: gate audit distinguishes ClearIfActive from FrameWriteGate.Allows callers");
+        }
+        if (!buildCtx.IsNil && !processFrame.IsNil && !tryCheat.IsNil)
+        {
+            Check(GetCilInstructions(pluginPe, plugin.GetMethodDefinition(processFrame))
+                .Any(ins => ins.Opcode == 0x28 && ins.Handle == buildCtx),
+                "CreepHeartCaretakerRuntime.ProcessFrame builds confirmed-ready context via BuildContext");
+            Check(GetCilInstructions(pluginPe, plugin.GetMethodDefinition(tryCheat))
+                .Any(ins => ins.Opcode == 0x28 && ins.Handle == buildCtx),
+                "CreepHeartCaretakerRuntime.TryHandleCheatCommand builds confirmed-ready context via BuildContext");
+        }
+        if (!gateAllows.IsNil && !isOffline.IsNil)
+        {
+            Check(GetCilInstructions(pluginPe, plugin.GetMethodDefinition(isOffline))
+                .Any(ins => ins.Opcode == 0x28 && ins.Handle == gateAllows),
+                "SandboxToolsSimulation.IsOfflineSinglePlayer checks Nrfw.FrameWriteGate.Allows");
+        }
     }
 
     // 6. Scan IL bodies of every referenced UnityEngine.*/Unity.*/Il2Cpp* method in vendor/generated

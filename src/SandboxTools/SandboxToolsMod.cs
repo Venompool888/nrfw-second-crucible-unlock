@@ -90,6 +90,7 @@ namespace SandboxTools
                 description: "Maximum concurrently tracked sandbox-spawned entities per session (1 - 64).");
             _prefSpawnDistance = category.CreateEntry("spawn_forward_distance", SandboxToolsPolicy.DefaultSpawnDistance,
                 description: "Default distance in meters in front of the player when spawning dummies/NPCs (1.5 - 12.0).");
+            CreepHeartCaretakerRuntime.RegisterPreferences(category);
 
             _settings = SandboxToolsPolicy.NormalizeSettings(
                 _prefEnabled.Value,
@@ -209,6 +210,7 @@ namespace SandboxTools
             try
             {
                 CaptureHeroMainThread();
+                CreepHeartCaretakerRuntime.OnUpdateMainThread();
 
                 bool focused = Application.isFocused;
                 long nowMs = Environment.TickCount64;
@@ -621,13 +623,17 @@ namespace SandboxTools
         internal static string GetHubStatusSummary()
         {
             if (!_enabled) return "未启用";
-            return _sessionModeSnapshot + " | 追踪生成体=" + _trackedSpawnCountSnapshot + " | 景点=" + SandboxToolsPolicy.ScenicSpots.Length;
+            return _sessionModeSnapshot + " | 追踪生成体=" + _trackedSpawnCountSnapshot + " | 景点=" + SandboxToolsPolicy.ScenicSpots.Length + " | 看守人=" + CreepHeartCaretakerRuntime.GetStatusSummary();
         }
 
         internal static bool TryExecuteHubAction(string actionId, string arg)
         {
             if (!_enabled || string.IsNullOrWhiteSpace(actionId)) return false;
             string cmd = actionId.Trim().ToLowerInvariant();
+            if (CreepHeartCaretakerRuntime.TryHandleHubAction(cmd, SetStatus))
+            {
+                return true;
+            }
             if (cmd == "return_sacrament")
             {
                 EnqueueTeleportSpot(SandboxToolsPolicy.GetSafeReturnSpot());

@@ -231,6 +231,16 @@ namespace SandboxTools
             new SandboxMethodDependencySpec("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.MoonQuantumGame", "get_IsOffline", "System.Boolean", Array.Empty<string>(), false),
             new SandboxMethodDependencySpec("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.TransformComponent", "get_Rotation", "Il2CppPhoton.Deterministic.FP", Array.Empty<string>(), false),
             new SandboxMethodDependencySpec("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.TransformComponent", "get_Forward", "Il2CppPhoton.Deterministic.FPVector3", Array.Empty<string>(), false),
+            new SandboxMethodDependencySpec("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.AiUtils", "ExistsAlive", "System.Boolean", new[] { "Il2CppQuantum.Frame", "Il2CppQuantum.EntityRef" }, true),
+            new SandboxMethodDependencySpec("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.Frame", "get_InstanceDataStorage", "Il2CppQuantum.InstanceDataStorageSystem", Array.Empty<string>(), false),
+            new SandboxMethodDependencySpec("Il2Cppmoon.quantum.forsaken", "Il2CppQuantum.Frame", "get_Context", "Il2CppQuantum.FrameContextUser", Array.Empty<string>(), false),
+            new SandboxMethodDependencySpec("Il2CppQuantum.Engine", "Il2CppQuantum.DynamicAssetDB", "FindAsset", "Il2CppQuantum.AssetObject", new[] { "Il2CppQuantum.AssetGuid" }, false),
+            new SandboxMethodDependencySpec("Il2CppQuantum.Engine", "Il2CppQuantum.IResourceManager", "GetAsset", "Il2CppQuantum.AssetObject", new[] { "Il2CppQuantum.AssetGuid" }, false),
+            new SandboxMethodDependencySpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.Core", "get_ResourceManager", "Il2CppQuantum.IResourceManager", Array.Empty<string>(), true),
+            new SandboxMethodDependencySpec("Il2Cpp__forsaken", "Il2CppMoon.Forsaken.Core", "get_AssetCtx", "Il2Cpp.IAssetWrapperResolver", Array.Empty<string>(), true),
+            new SandboxMethodDependencySpec("Il2Cpp__forsaken", "Il2CppMoon.Pooling.PoolingSystem", "get_Active", "Il2CppMoon.Pooling.PoolingSystem", Array.Empty<string>(), true),
+            new SandboxMethodDependencySpec("Il2Cpp__forsaken", "Il2CppMoon.Pooling.PoolingSystem", "TryResolvePrefab", "System.Boolean", new[] { "Il2CppMoon.Pooling.PooledPrefabRef", "System.Int32&" }, false),
+            new SandboxMethodDependencySpec("Il2Cpp__forsaken", "Il2Cpp.RuntimeAssetResolutionContext", "TryFindWrapperImpl", "System.Boolean", new[] { "Il2CppQuantum.AssetGuid", "Il2Cpp.AssetBase&", "System.Boolean" }, false),
         };
 
         public static readonly SandboxEnumExpectation[] EnumExpectations =
