@@ -8,6 +8,7 @@ internal static class ResolvedHitTests
 {
     internal static void Run(JadeActionTimingSpec[] specs, Action<bool, string> check)
     {
+        CheckRegistration(check);
         var ledger = new JadeResolvedHits();
         const ulong hero = 270;
         int req = 4, main = 223, tick = 250;
@@ -102,5 +103,31 @@ internal static class ResolvedHitTests
         check(bank.Hit(JadeImpact.Heavy,0).Length < bank.Hit(JadeImpact.Crack,1).Length &&
             bank.Hit(JadeImpact.Crack,1).Length < bank.Hit(JadeImpact.Strong,2).Length,
             "Three contacts leave progressively more space for decay");
+    }
+
+    private static unsafe void CheckRegistration(Action<bool, string> check)
+    {
+        long handle = 9;
+        int id = 235, stage = 4;
+        const long image = 0x180000000;
+        long register = image + 0x5fee080, invoker = image + 0x563260;
+        check(JadeDamageRegistration.Supports(0x060080a8, 0x18, register, invoker) &&
+              !JadeDamageRegistration.Supports(0x060080a9, 0x18, register, invoker) &&
+              !JadeDamageRegistration.Supports(0x060080a8, 0x0f, register, invoker) &&
+              !JadeDamageRegistration.Supports(0x060080a8, 0x18, register, invoker + 8) &&
+              !JadeDamageRegistration.Supports(0x060080a8, 0x18, 0, 0),
+            "Only the audited native Register and direct-slot invoker pair can subscribe");
+        nint method = 0x7310;
+        var registration = new JadeDamageRegistration(0x6820, method);
+        Span<nint> args = stackalloc nint[5];
+        registration.Pack(args, (nint)(&handle), (nint)(&id), (nint)(&stage));
+        check(args[0] == (nint)(&handle) && args[1] == (nint)(&id) && args[2] == registration.Listener &&
+              args[3] == method && args[3] != (nint)(&method) && args[4] == (nint)(&stage),
+            "Only value arguments use stack slots, the registered MethodInfo must outlive the call");
+        check(registration.Matches(args[2], args[3], 235, 4) &&
+              !registration.Matches(args[2], (nint)(&method), 235, 4) &&
+              !registration.Matches(0, method, 235, 4) && !registration.Matches(args[2], method, 236, 4) &&
+              !registration.Matches(args[2], method, 235, 1) && !default(JadeDamageRegistration).Matches(0, 0, 235, 4),
+            "Reject stale handler addresses, foreign receivers and unexpected events or delivery stages");
     }
 }

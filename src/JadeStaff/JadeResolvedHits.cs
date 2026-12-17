@@ -6,6 +6,30 @@ namespace NRFWJadeStaff
     internal enum JadeImpact { None, Heavy, Crack, Strong, Guard, Boot, Finish }
     internal readonly record struct JadeImpactCue(long Action, int Request, JadeImpact Sound, int Variant);
 
+    internal readonly record struct JadeDamageRegistration(nint Listener, nint Method)
+    {
+        internal const int EventId = 235, Confirmed = 4;
+
+        // Build 22928553 reports IntPtr, but invoker 2309 forwards slot 3
+        // unchanged. Require this exact pairing regardless of the image base.
+        internal static bool Supports(uint token, int type, long register, long invoker) =>
+            token == 0x060080a8 && type == 0x18 && register > 0x5fee080 && invoker > 0x563260 &&
+            register - 0x5fee080 == invoker - 0x563260;
+
+        internal void Pack(Span<nint> args, nint handleSlot, nint idSlot, nint stageSlot)
+        {
+            args[0] = handleSlot;
+            args[1] = idSlot;
+            args[2] = Listener;
+            args[3] = Method;
+            args[4] = stageSlot;
+        }
+
+        internal bool Matches(nint listener, nint method, int id, int stage) =>
+            Listener != 0 && Method != 0 && Listener == listener && Method == method &&
+            id == EventId && stage == Confirmed;
+    }
+
     // Bridge the two clocks with value copies only. Frame.AddEvent stamps the simulation
     // frame number (not GameFrameNumber). The view may consume several ticks together.
     internal sealed class JadeResolvedHits

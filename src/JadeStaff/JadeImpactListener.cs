@@ -3,6 +3,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Threading;
 using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.Runtime;
 using Il2CppMoon.Forsaken;
 using Il2CppQuantum;
 using Il2CppQuantum.EventsSync;
@@ -42,14 +43,14 @@ namespace NRFWJadeStaff
                 if (frame == null || JadeStaffMod.BoundHeroRaw == 0 || !JadeStaffRegistry.WeaponViewReady ||
                     !JadeStaffWeaponVisual.HasStaffBinding || !JadeStaffMod.IsOfflineFrame(frame))
                 {
-                    if (_dispatcher != null) Detach();
+                    if (_dispatcher != null && _boundHero != 0) Detach();
                     JadeStaffAccent.Stop();
                     return;
                 }
                 JadeStaffAccent.Pump();
                 if (_failed || !JadeStaffAccent.HasHits)
                 {
-                    if (_dispatcher != null) Detach();
+                    if (_dispatcher != null && _boundHero != 0) Detach();
                     return;
                 }
                 var bus = QuantumEvents.Dispatcher;
@@ -58,6 +59,7 @@ namespace NRFWJadeStaff
                 ulong hero = JadeStaffMod.BoundHeroRaw;
                 if (bus.Pointer == _dispatcher?.Pointer && _boundWorld == world && _boundHero == hero) return;
                 if (_dispatcher != null) Detach();
+                if (_failed) return;
 
                 // On 22928553 Dispatch calls method->methodPointer(listener, event, stage,
                 // method). Use the interop delegate's own target and MethodInfo, keeping
@@ -69,15 +71,16 @@ namespace NRFWJadeStaff
                 IntPtr method = _receiver.method;
                 if (listener == null || method == IntPtr.Zero || _receiver.method_ptr == IntPtr.Zero ||
                     Marshal.ReadIntPtr(method) != _receiver.method_ptr ||
-                    EventDamageResolved.ID != 235 || (int)EventStage.Confirmed != 4)
+                    EventDamageResolved.ID != JadeDamageRegistration.EventId ||
+                    (int)EventStage.Confirmed != JadeDamageRegistration.Confirmed)
                     throw new InvalidOperationException("unsupported damage listener layout");
 
                 _handle = bus.NewHandle();
                 _boundHero = hero;
                 _boundWorld = world;
                 _dispatcher = bus;
-                bus.Register(_handle, EventDamageResolved.ID, listener, method, EventStage.Confirmed);
-                JadeStaffMod.Write("Studio staff registered for confirmed damage responses");
+                RegisterChecked(bus, _handle, new JadeDamageRegistration(listener.Pointer, method));
+                JadeStaffMod.Write("Studio staff registered for confirmed damage responses handler=verified");
             }
             catch (Exception e)
             {
@@ -85,6 +88,44 @@ namespace NRFWJadeStaff
                 Detach();
                 JadeStaffMod.Write("WARN Studio staff contact audio unavailable: " + e.Message);
             }
+        }
+
+        // Build 22928553: generated Register uses ldarga on the handler argument.
+        // The native invoker retains that address, so a later Dispatch would call
+        // through a dead stack slot. Pass the rooted delegate's MethodInfo directly.
+        private static unsafe void RegisterChecked(MoonEventDispatcher bus, MoonEventRegistrationHandle handle,
+            JadeDamageRegistration registration)
+        {
+            var cls = Il2CppClassPointerStore<MoonEventDispatcher>.NativeClassPtr;
+            if (cls == IntPtr.Zero || handle.IsDefault || registration.Listener == 0)
+                throw new InvalidOperationException("missing damage registration target");
+            var register = IL2CPP.il2cpp_class_get_method_from_name(cls, "Register", 5);
+            if (register == IntPtr.Zero || IL2CPP.il2cpp_method_get_param_count(register) != 5)
+                throw new InvalidOperationException("unsupported Register signature");
+            var handlerType = IL2CPP.il2cpp_method_get_param(register, 3);
+            int type = handlerType == IntPtr.Zero ? -1 : IL2CPP.il2cpp_type_get_type(handlerType);
+            var info = UnityVersionHandler.Wrap((Il2CppMethodInfo*)register);
+            if (info == null || !JadeDamageRegistration.Supports(IL2CPP.il2cpp_method_get_token(register),
+                type, info.MethodPointer.ToInt64(), info.InvokerMethod.ToInt64()))
+                throw new InvalidOperationException($"unsupported damage registration ABI type=0x{type:x}");
+
+            int before = bus.m_eventHandlers.m_count;
+            int id = JadeDamageRegistration.EventId, stage = JadeDamageRegistration.Confirmed;
+            Span<nint> args = stackalloc nint[5];
+            registration.Pack(args, (nint)(&handle), (nint)(&id), (nint)(&stage));
+            IntPtr error = IntPtr.Zero;
+            fixed (nint* data = args)
+                IL2CPP.il2cpp_runtime_invoke(register, bus.Pointer, (void**)data, ref error);
+            Il2CppInterop.Runtime.Il2CppException.RaiseExceptionIfNecessary(error);
+
+            // New entries append to the dense array. Read the boxed entry back
+            // before yielding to Dispatch. Pump unregisters on any discrepancy.
+            var handlers = bus.m_eventHandlers;
+            if (before < 0 || handlers.m_count != before + 1)
+                throw new InvalidOperationException("damage handler count mismatch");
+            var entry = handlers.m_entryValues[before];
+            if (!registration.Matches(entry.Listener.Pointer, entry.Handler, entry.EventId, (int)entry.Stages))
+                throw new InvalidOperationException("damage handler readback mismatch");
         }
 
         private static void OnResolved(EventDamageResolved e, EventStage stage)
@@ -123,10 +164,16 @@ namespace NRFWJadeStaff
             _dispatcher = null;
             try
             {
-                if (bus != null && !_handle.IsDefault) bus.Unregister(_handle);
+                if (bus != null && !_handle.IsDefault && !bus.Unregister(_handle) && _failed)
+                    JadeStaffMod.Write("WARN Studio staff damage handle not found during failure cleanup");
             }
-            catch (Exception ex) { JadeStaffMod.ReportError("staff-response-detach", ex); }
-            _handle = default;
+            catch (Exception ex)
+            {
+                _failed = true;
+                _dispatcher = bus; // keep the outstanding handle for shutdown
+                JadeStaffMod.ReportError("staff-response-detach", ex);
+            }
+            if (_dispatcher == null) _handle = default;
             _boundHero = 0;
             _logs = 0;
             Hits.Clear();
