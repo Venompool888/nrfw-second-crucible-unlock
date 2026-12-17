@@ -1,7 +1,6 @@
 #nullable enable
 using System;
 using Il2CppInterop.Runtime;
-using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UnityEngine;
 using UnityEngine.Rendering;
 using Object = UnityEngine.Object;
@@ -70,7 +69,7 @@ namespace NRFWJadeStaff
     {
         private GameObject? _host;
         private ParticleSystem? _system;
-        private Il2CppStructArray<ParticleSystem.Particle>? _buffer;
+        private JadeParticleBuffer? _buffer;
         private Material? _material;
         private Texture2D? _sprite;
         private bool _playing;
@@ -79,6 +78,7 @@ namespace NRFWJadeStaff
         {
             if (_system != null) return;
             const string name = "NRFW_JadeCore";
+            _buffer = new JadeParticleBuffer(capacity);
             _host = JadeRender.Child(staff, name);
             _system = _host.AddComponent(Il2CppType.Of<ParticleSystem>())?.TryCast<ParticleSystem>()
                 ?? throw new InvalidOperationException("ParticleSystem missing");
@@ -92,7 +92,6 @@ namespace NRFWJadeStaff
             main.scalingMode = ParticleSystemScalingMode.Hierarchy;
             var emission = _system.emission;
             emission.enabled = false;
-            _buffer = new Il2CppStructArray<ParticleSystem.Particle>(capacity);
             _sprite = JadeRender.Texture(name, JadeEmerald.MoteWidth, JadeEmerald.MoteWidth, JadeEmerald.MoteSprite());
             _material = JadeRender.Translucent(_sprite, 2998);
             renderer.renderMode = ParticleSystemRenderMode.Billboard;
@@ -100,12 +99,11 @@ namespace NRFWJadeStaff
             renderer.receiveShadows = false;
             renderer.sharedMaterial = _material;
             _host.SetActive(true);
-            JadeStaffMod.Write(name + " active: " + _material.shader.name);
         }
 
         internal void Set(int i, Vector3 position, float size, Color32 color)
         {
-            _buffer![i] = new ParticleSystem.Particle
+            _buffer!.Particles[i] = new ParticleSystem.Particle
             {
                 m_Position = position,
                 m_StartSize = new Vector3(size, size, size),
@@ -116,14 +114,18 @@ namespace NRFWJadeStaff
             };
         }
 
-        internal void Draw(int count)
+        internal void Draw()
         {
-            if (!_playing)
+            var system = _system ?? throw new InvalidOperationException("Missing particle system");
+            bool starting = !_playing;
+            if (starting)
             {
-                _system!.Play(false);
+                system.Play(false);
                 _playing = true;
             }
-            _system!.SetParticles(_buffer, count);
+            _buffer!.Upload(system);
+            if (starting)
+                JadeStaffMod.Write($"NRFW_JadeCore active: native upload count={_buffer.Particles.Length}");
         }
 
         internal void Clear()

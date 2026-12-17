@@ -4,6 +4,7 @@
     <TargetFramework>net6.0</TargetFramework>
     <ImplicitUsings>disable</ImplicitUsings>
     <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
     <NoWarn>$(NoWarn);NETSDK1138</NoWarn>
   </PropertyGroup>
   <ItemGroup>
@@ -19,6 +20,7 @@
     <Compile Include="../../src/JadeStaff/JadeWwiseBank.cs" Link="JadeWwiseBank.cs" />
     <Compile Include="../../src/JadeStaff/JadeResolvedHits.cs" Link="JadeResolvedHits.cs" />
     <Compile Include="../../src/JadeStaff/JadeEmerald.cs" Link="JadeEmerald.cs" />
+    <Compile Include="../../src/JadeStaff/JadeParticleBuffer.cs" Link="JadeParticleBuffer.cs" />
     <Compile Include="../../src/JadeStaff/JadeJabMotion.cs" Link="JadeJabMotion.cs" />
     <Compile Include="../../src/JadeStaff/JadeComboChainTrace.cs" Link="JadeComboChainTrace.cs" />
     <Compile Include="../../src/JadeStaff/JadeSpinRecovery.cs" Link="JadeSpinRecovery.cs" />

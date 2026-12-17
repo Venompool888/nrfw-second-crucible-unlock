@@ -121,7 +121,7 @@ namespace NRFWJadeStaff
                         : new Color32(14, 232, 117, (byte)(flow == JadeFlow.Strike ? m.Alpha * 1.6f : m.Alpha));
                     _lights.Set(i, new Vector3(p.X, p.Y, p.Z), m.Size, color);
                 }
-                _lights.Draw(_layout.Count);
+                _lights.Draw();
             }
             catch (Exception ex)
             {
