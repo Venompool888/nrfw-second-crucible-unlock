@@ -192,11 +192,29 @@ internal static class StudioComboTests
             Math.Abs(spinDmg + kicksDmg - bases[2].HitWindows.Sum(h => 1.0 + h.DamageCompoundingMod)) < 1e-6,
             "Studio Spin (1.17x) + Kicks (1.83x) preserves exact 3.00x total damage multiplier");
 
+        check(!JadeStudioCombo.UseColliderCurves(specs[0], clips[0]) &&
+            !JadeStudioCombo.UseColliderCurves(JadeStaffPolicy.DefaultB2Spec, null) &&
+            clips.Skip(1).All(c => JadeStudioCombo.UseColliderCurves(c.StudioTiming!, c)),
+            "Only the three Studio staff attacks replace the donor animation with collider curves");
+        rejects(() => JadeStudioCombo.UseColliderCurves(specs[1], null), "Missing staff track cannot replace the donor");
+        rejects(() => JadeStudioCombo.UseColliderCurves(specs[3] with {
+            Studio = specs[3].Studio! with { LeftFoot = Array.Empty<WeaponPose6DoF>() } }, clips[3]),
+            "Missing left foot cannot silently erase a hit");
+        check(specs[3].HitWindows.Select(h => JadeStudioCombo.ColliderId(specs[3], h.Part)).SequenceEqual(new[] {
+                JadeStaffPolicy.RightBladeColliderIdGuid, JadeStaffPolicy.VaultFootColliderIdGuid, JadeStaffPolicy.VaultFootColliderIdGuid }) &&
+            JadeStudioCombo.ColliderId(JadeStaffPolicy.DefaultB2124Spec, JadeHitPart.LeftFoot) == JadeStaffPolicy.FootColliderIdGuid &&
+            JadeStaffPolicy.IsFootCollider(JadeStaffPolicy.VaultFootColliderIdGuid) &&
+            !JadeStaffPolicy.IsFootCollider(JadeStaffPolicy.ThrustTipColliderIdGuid) &&
+            JadeStaffPolicy.VaultFootColliderRadius == .5 && JadeStaffPolicy.FootColliderRadius == .45,
+            "Vault feet share the .50m foot slot, never the .45m run or live thrust-tip slots");
         // Stage 3 has 2 staff hits (no foot tracks); Stage 4 has 2nd sweep + RightFoot + LeftFoot (only left knocks down)
         check(specs[2].HitWindows.Length == 2 && specs[2].HitWindows.All(h => h.Part == JadeHitPart.Staff && !h.KnockDown) &&
             specs[2].Studio!.RightFoot.Length == 0 && specs[2].Studio!.LeftFoot.Length == 0,
             "Stage 3 Spin owns 2 staff spins and zero foot tracks");
         var kickHits = specs[3].HitWindows;
+        StudioContactTests.CheckDraws(check);
+        CheckContactTrace(specs[3], check);
+        StaffBeatsTests.Check(specs, check);
         check(kickHits.Length == 3 &&
             kickHits[0].Part == JadeHitPart.Staff && !kickHits[0].KnockDown &&
             kickHits[1].Part == JadeHitPart.RightFoot && !kickHits[1].KnockDown &&
@@ -284,6 +302,9 @@ internal static class StudioComboTests
                     $"Local Studio 254F stage {i} advances strictly through lunge with zero extra recovery drift (unscaled={deltaZ:F3}m, scaled={scaledZ:F3}m)");
             }
             CheckKicks3DOverlap(realCombo[3], check);
+            StudioContactTests.CheckJabs(realCombo[1], JadeStudioCombo.DirectoryFor(local), check);
+            foreach (var stage in realCombo.Skip(1)) StudioContactTests.Replay(stage, check);
+            StaffTrailTests.Replay(realCombo, check);
             Console.WriteLine("Studio 254F local export validated across all 4 stages.");
         }
     }
@@ -370,7 +391,14 @@ internal static class StudioComboTests
         double spinMs = DurationMs(regions[2], specs[2].NextAttackStartFrame);
         double kicksMs = DurationMs(regions[3], specs[3].NextAttackStartFrame);
         check(b1Ms is > 500 and < 600, $"Studio B1 responsive cadence (~554ms, actual={b1Ms:F1}ms)");
-        check(b2Ms is > 600 and < 700, $"Studio B2 responsive cadence (~649ms, actual={b2Ms:F1}ms)");
+        check(b2Ms is > 600 and < 700, $"Studio B2 responsive cadence (~692ms, actual={b2Ms:F1}ms)");
+        foreach (bool opener in new[] { true, false })
+        {
+            var b2 = Schedule(specs[1], 1.10, b2IsOpener: opener);
+            double[] onsets = specs[1].HitWindows.Select(h => DurationMs(b2, h.StartFrame)).ToArray();
+            check(onsets[1] - onsets[0] is > 102 and < 111 && onsets[2] - onsets[1] is > 150 and < 160,
+                $"At 1.10x the three jabs have distinct pulls (opener={opener}, gaps={onsets[1]-onsets[0]:F1}/{onsets[2]-onsets[1]:F1}ms)");
+        }
         check(spinMs is > 610 and < 710, $"Studio Spin responsive cadence (~658ms, actual={spinMs:F1}ms)");
         check(kicksMs is > 625 and < 725, $"Studio Kicks responsive cadence (~699ms, actual={kicksMs:F1}ms)");
 
@@ -584,6 +612,58 @@ internal static class StudioComboTests
         check(reach[3].Include(8, 35).Apply(pose, 36) == pose, "Live Stage 4 End extension delays post-sweep pole fold");
         check(JadeStaffReach.From(JadeStaffPolicy.DefaultB1Spec).Apply(pose, 10) == pose &&
             reach[0].Apply(WeaponPose6DoF.Hidden, 10) == WeaponPose6DoF.Hidden, "Preserve legacy and hidden tracks");
+    }
+
+    private static void CheckContactTrace(JadeActionTimingSpec spec, Action<bool, string> check)
+    {
+        var trace = new JadeContactTrace();
+        const long hp = JadeStaffPolicy.RawFpOne;
+        void Step(int tick, int frame, int mask, long? health, ulong target = 1) =>
+            trace.Sample(tick, JadeStaffPolicy.FrameToRawFP(frame), target, mask, health * hp);
+        trace.Begin(spec, 1);
+        Step(4, 8, 0, 100);
+        Step(5, 9, 1, 90);
+        Step(5, 9, 1, 80); // replaying a verified tick cannot double count
+        Step(6, 30, 2, 90);
+        Step(7, 44, 4, 10, 2); // another target's health is not a delta
+        var row = trace.End();
+        check(row != null && row.Contains("registered=7") && row.Contains("hpDropRaw=655360/0/?"),
+            "Verified contact trace separates registration, zero damage, repeated tick and target swap");
+        trace.Begin(spec, 2);
+        Step(9, 9, 0, 90);
+        Step(10, 12, 0, 75);
+        Step(12, 36, 2, 60);
+        check(trace.End() is string sparse && sparse.Contains("registered=2") && sparse.Contains("hpDropRaw=?/?/?"),
+            "Without matching registration and consecutive samples, HP changes stay unattributed");
+        trace.Begin(spec, 3);
+        Step(13, 3, 0, null, 0);
+        check(trace.End() == null, "Aborted windups do not consume the hit trace budget");
+        trace.Begin(spec, 4);
+        Step(20, 7, 0, 90);
+        Step(21, 9, 1, 75);
+        Step(22, 20, 0, 100, 2);
+        Step(23, 30, 2, 95, 2);
+        Step(24, 43, 0, 120, 3);
+        Step(25, 44, 4, 100, 3);
+        check(trace.End() is string mixed && mixed.Contains("registered=7") && mixed.Contains("sameTarget=1 mixed=1"),
+            "Switching targets between windows cannot prove a single-target triple even with three HP drops");
+        trace.Begin(spec, 5);
+        Step(30, 7, 0, 100, 1);
+        Step(31, 9, 1, 90, 1);
+        Step(32, 30, 2, 85, 1);
+        Step(33, 44, 4, 70, 1);
+        check(trace.End() is string triple && triple.Contains("sameTarget=7 mixed=0"),
+            "A new execution on one target resets the previous mixed result");
+        trace.Begin(spec, 6);
+        var live = JadeStaffBeats.From(spec);
+        live.SetWindow(1, 26, 29);
+        trace.SetWindows(live);
+        Step(40, 28, 0, 50);
+        check(trace.End() is string tuned && tuned.Contains("sampled=2 observable=2"),
+            "Verified trace uses the same inclusive live window as the view");
+        check(JadeContactTrace.Match(153, 42, 153, 42, 1) == 2 &&
+            JadeContactTrace.Match(153, 42, 150, 42, 1) == 0 && JadeContactTrace.Match(153, 42, 153, 43, 2) == 0 &&
+            JadeContactTrace.Match(153, 42, 153, 42, 3) == 0, "Ignore stale registrations, unrelated attacks and invalid sub IDs");
     }
 
     private static void CheckKicks3DOverlap(JadeMotionClip kicksClip, Action<bool, string> check)

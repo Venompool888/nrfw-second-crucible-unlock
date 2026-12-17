@@ -8,6 +8,7 @@ using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.Forsaken.Effects;
 using Il2CppMoon.TheLoop;
+using Il2CppMoon.Wwise;
 using Il2CppQuantum;
 using UnityEngine;
 using UnityEngine.Rendering;
@@ -65,6 +66,8 @@ namespace NRFWJadeStaff
 
             internal Vector3 TipLocalA;
             internal Vector3 TipLocalB;
+            internal JadeEmeraldView? Emerald;
+            internal readonly JadeSoundEmitter?[] Emitters = new JadeSoundEmitter?[4];
 
             internal readonly List<Renderer> HiddenRenderers = new();
             internal readonly HashSet<IntPtr> HiddenRendererPtrs = new();
@@ -104,6 +107,9 @@ namespace NRFWJadeStaff
 
             internal void Dispose()
             {
+                foreach (var emitter in Emitters) emitter?.Dispose();
+                Emerald?.Dispose();
+                Emerald = null;
                 if (PrimaryOriginalRendererPtr != IntPtr.Zero)
                 {
                     StatesByOriginalRenderer.Remove(PrimaryOriginalRendererPtr);
@@ -263,6 +269,8 @@ namespace NRFWJadeStaff
             return false;
         }
 
+        internal static bool HasStaffBinding => WeaponViewByHero.Count > 0;
+
         internal static bool TryGetWeaponViewForHero(IntPtr heroPtr, out HeroWeaponView weaponView)
         {
             weaponView = null!;
@@ -344,7 +352,8 @@ namespace NRFWJadeStaff
             JadePoseBlend? returningGrip = null,
             Quat? nativeGrip = null,
             Transform? leftGrip = null,
-            Transform? rightWrist = null)
+            Transform? rightWrist = null,
+            JadeFlow flow = JadeFlow.Rest)
         {
             if (heroWeaponViewPtr == IntPtr.Zero || rootJnt == null ||
                 !StatesByView.TryGetValue(heroWeaponViewPtr, out var state) || state == null || !state.IsAlive)
@@ -443,6 +452,7 @@ namespace NRFWJadeStaff
 
             if (state.StaffRenderer != null)
                 state.StaffRenderer.enabled = pose.Visible;
+            state.Emerald?.Update(state.View, pose.Visible, flow);
 
             if (pose.Visible)
                 SyncMeleeTrailLocators(state);
@@ -459,7 +469,41 @@ namespace NRFWJadeStaff
             RestoreRestTransform(state);
         }
 
-        internal static void Shutdown()
+        internal static SoundHost? MotionHost(IntPtr view, JadeBeat beat, int index, Transform[]? feet, out JadeOrigin origin)
+        {
+            origin = default;
+            try
+            {
+                if (!StatesByView.TryGetValue(view, out var state) || !state.IsAlive) return null;
+                Transform? anchor;
+                Vector3 offset;
+                if (beat.Tone == JadeTone.Kick)
+                {
+                    if (feet == null || feet.Length < 4) return null;
+                    origin = beat.Origin(index, 0, 0);
+                    anchor = feet[origin == JadeOrigin.RightFoot ? 3 : 1]; // L heel, L toe, R heel, R toe
+                    offset = Vector3.zero;
+                }
+                else
+                {
+                    anchor = state.CustomRoot;
+                    if (anchor == null || !state.AnimatorControlled || state.LastAnimatorControlFrame != Time.frameCount ||
+                        state.HandRoot == null || !state.StaffRenderer!.enabled) return null;
+                    var grip = state.HandRoot.position;
+                    origin = beat.Origin(index, (anchor.TransformPoint(state.TipLocalA) - grip).sqrMagnitude,
+                        (anchor.TransformPoint(state.TipLocalB) - grip).sqrMagnitude);
+                    offset = origin == JadeOrigin.TipA ? state.TipLocalA : state.TipLocalB;
+                }
+                if (anchor == null) return null;
+                var emitter = state.Emitters[(int)origin] ??= new JadeSoundEmitter();
+                return emitter.At(anchor, offset);
+            }
+            catch (Exception e) { JadeStaffMod.ReportError("staff-motion-source", e); return null; }
+        }
+
+        internal static void Shutdown() => ResetForWorldChange();
+
+        internal static void ResetForWorldChange()
         {
             foreach (var state in new List<StaffVisualState>(StatesByView.Values))
             {
@@ -556,6 +600,7 @@ namespace NRFWJadeStaff
 
                 if (!state.AnimatorControlled)
                 {
+                    state.Emerald?.Update(state.View, state.StaffRenderer != null && state.StaffRenderer.enabled);
                     try
                     {
                         var melee = __instance.MeleeEffects;
@@ -745,6 +790,8 @@ namespace NRFWJadeStaff
             if (state.StaffFilter == null || state.StaffRenderer == null || state.CustomRoot == null)
                 return;
 
+            state.Emerald?.Dispose();
+            state.Emerald = null;
             state.DestroyOwnedMaterials();
 
             bool isEmissiveSkin = string.Equals(bundle.SkinId, JadeStaffPolicy.EmissiveSkinKey, StringComparison.OrdinalIgnoreCase);
@@ -759,6 +806,7 @@ namespace NRFWJadeStaff
             for (int i = 0; i < mats.Length; ++i)
                 ilMats[i] = mats[i];
             state.StaffRenderer.sharedMaterials = ilMats;
+            state.Emerald = JadeEmeraldView.Attach(bundle, state.CustomRoot, state.StaffFilter, state.StaffRenderer);
 
             // Compute rest grip orientation & ±1.40m native melee locators aligned to shipped 2H halberds:
             // - All 16 shipped 2H halberds run strictly coaxial along +Y through weaponRoot (0,0,0) with zero X/Z tilt.
@@ -871,9 +919,10 @@ namespace NRFWJadeStaff
             }
             if (state.StaffRenderer != null && !state.StaffRenderer.enabled)
                 state.StaffRenderer.enabled = true;
+            state.Emerald?.Update(state.View, true);
         }
 
-        // Align only the native melee anchors. Do not add a renderer or change enchantments.
+        // Keep native melee anchors and enchantments independent of the cosmetic particles.
         private static void SyncMeleeTrailLocators(StaffVisualState state)
         {
             if (state.HandRoot == null || state.CustomRoot == null) return;

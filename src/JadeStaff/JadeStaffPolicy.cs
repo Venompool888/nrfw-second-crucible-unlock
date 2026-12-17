@@ -257,7 +257,7 @@ namespace NRFWJadeStaff
     internal static class JadeStaffPolicy
     {
         internal const string PluginName = "NRFW Jade Staff";
-        internal const string Version = "0.1.2";
+        internal const string Version = "0.1.2-t207.8";
         internal const string ExpectedBuildId = "22928553";
         internal const long ExpectedGameAssemblyBytes = 217805824L;
         internal const long ExpectedMetadataBytes = 31206504L;
@@ -424,8 +424,10 @@ namespace NRFWJadeStaff
         internal const long FallbackTemplateActionSelectionGuid = 1915619474133158127L; // wakizashis.actions
         internal const long FallbackTemplateColliderGuid = 4300916674396351440L;      // chippedDaggers collider
         internal const long RightBladeColliderIdGuid = 4388869135888560572L;
-        // Second native collider slot on the same armament. Only the foot curves use this box.
+        // The run and fallback tracks retain their original secondary slot.
         internal const long FootColliderIdGuid = 2411375789850285290L;
+        internal const long VaultFootColliderIdGuid = 1731633911635451282L; // weaponColliderFoot, both sides
+        internal static bool IsFootCollider(long id) => id is FootColliderIdGuid or VaultFootColliderIdGuid;
         // Third native QDB WeaponColliderID ("extendedBlade") used for per-hit thrust-tip collider overrides.
         internal const long ThrustTipColliderIdGuid = 623318829370360859L;
         internal const long ThrowAxeProjectileTemplateGuid = 986322588293530617L;
@@ -654,6 +656,7 @@ namespace NRFWJadeStaff
         internal const double StaffColliderExtentZ = 0.26;
         internal const double StaffColliderOffsetY = 0.0;
         internal const double FootColliderRadius = 0.45;
+        internal const double VaultFootColliderRadius = 0.50;
 
         // Razor-Rang 2-phase projectile flight tuning (Buckler-parity height, OutQuad ramp, 38 m/s launch, soft-lock assist).
         internal const double RazorRangSpawnForwardOffsetMeters = 0.42; // safe chest-front spawn (prevents wall clip)

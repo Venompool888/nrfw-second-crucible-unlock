@@ -1302,6 +1302,8 @@ bool NearD(double a, double b, double eps = 1e-4) => Math.Abs(a - b) <= eps;
 }
 
 StudioComboTests.Run(Assert, AssertThrows<InvalidDataException>);
+EmeraldTests.Run(Assert);
+ParticleBufferTests.Run(Assert, AssertThrows<InvalidOperationException>, AssertThrows<ArgumentOutOfRangeException>);
 RazorRangFlightTests.Run(Assert);
 LiveTuningTests.Run(Assert);
 ComboChainTraceTests.Run(Assert);

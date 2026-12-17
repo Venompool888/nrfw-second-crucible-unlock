@@ -156,7 +156,7 @@ namespace NRFWJadeStaff
             ResetForWorldChange();
             _stagedConfig = null;
             _pendingStudioReload = null;
-            JadeStaffAudio.SetB2ThrustAudio(false);
+            JadeStaffAudio.SetB2ThrustAudio(null);
             WriteStatusSnapshot();
         }
 
@@ -244,7 +244,7 @@ namespace NRFWJadeStaff
 
                 long cid = col.ColliderIdRef.Id.Value;
                 if (cid == 0L) cid = JadeStaffPolicy.RightBladeColliderIdGuid;
-                bool isFoot = cid == JadeStaffPolicy.FootColliderIdGuid ||
+                bool isFoot = JadeStaffPolicy.IsFootCollider(cid) ||
                               (matchedSpec != null && matchedSpec.Part != JadeHitPart.Staff);
 
                 arr[i] = new ColliderBaseline(
@@ -585,7 +585,7 @@ namespace NRFWJadeStaff
             ApplyStaffColliderDimensions(session.StaffColliderData, colliderCfg);
 
             // 3. Update B2 thrust Wwise audio toggle.
-            JadeStaffAudio.SetB2ThrustAudio(JadeLiveTuning.ResolveB2ThrustAudioEnabled(cfg));
+            JadeStaffAudio.SetB2ThrustAudio(JadeLiveTuning.B2ThrustAudioOverride(cfg));
 
             // 4. Resolve overall character speed multiplier (without double-counting StatType.Speed).
             bool respectStats = tuningEnabled ? cfg!.RespectCharacterSpeedStats : true;

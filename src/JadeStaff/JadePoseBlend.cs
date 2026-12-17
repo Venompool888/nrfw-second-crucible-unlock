@@ -54,6 +54,22 @@ namespace NRFWJadeStaff
                 ? this with { End = MathF.Max(End, stop) }
                 : this with { First = MathF.Min(First, start), End = MathF.Max(End, stop) };
 
+        private float FoldStart => End + (Action == JadeStaffPolicy.ActionJadeB2124KicksGuid ? 7f : 1f);
+
+        // Only cue a return on the first frame of actual contraction. A queued
+        // follow-up leaves B2 at the handoff before this point.
+        internal int? FoldCue
+        {
+            get
+            {
+                if (Action is not (JadeStaffPolicy.ActionJadeB2Guid or JadeStaffPolicy.ActionJadeB2124KicksGuid))
+                    return null;
+                int frame = (int)FoldStart + 1;
+                int limit = Action == JadeStaffPolicy.ActionJadeB2124KicksGuid ? Handoff + 5 : Total - 9;
+                return frame < limit ? frame : null;
+            }
+        }
+
         private static float Ease(float frame, float from, float to)
         {
             float t = Math.Clamp((frame - from) / MathF.Max(1f, to - from), 0, 1);
@@ -68,7 +84,7 @@ namespace NRFWJadeStaff
                 // Keep shaft full 1.0x across Sweep #2 (F9..23, End=24) and pole plant (End..End+7 = F24..31, abs 191..198),
                 // fold across +7..+14 -> 0.115x (abs 205), stay folded through B1 loop (Handoff=57, abs 224),
                 // then finish unfolding by Total-11 (F76, abs 243).
-                float foldStart = End + 7f;
+                float foldStart = FoldStart;
                 if (frame <= foldStart) return pose;
                 float unfoldStart = Handoff + 5;
                 float unfoldEnd = MathF.Max(unfoldStart + 1f, Total - 11);
@@ -77,7 +93,7 @@ namespace NRFWJadeStaff
             }
             // Guard interpolation on either side. Rapid consecutive hits stay fully extended.
             float ready = First - 2;
-            float release = End + 1;
+            float release = FoldStart;
             if (frame >= ready && frame <= release) return pose;
             bool opener = Action == JadeStaffPolicy.ActionJadeB1Guid;
             bool finisher = Action == JadeStaffPolicy.ActionJadeB2124Guid;

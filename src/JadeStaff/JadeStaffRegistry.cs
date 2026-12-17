@@ -107,6 +107,31 @@ namespace NRFWJadeStaff
             return false;
         }
 
+        // Snapshot contact bounds once per execution. Live edits are published between actions.
+        internal static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec, out JadeStaffBeats beats, out JadeChargeContact contact)
+        {
+            beats = JadeStaffBeats.From(spec);
+            contact = default;
+            var reach = JadeStaffReach.From(spec);
+            if (reach.Action == 0 || !TryGetRegisteredAction(reach.Action, out var action))
+                return reach;
+            var colliders = action.TimelineData?.WeaponColliders;
+            if (colliders == null) return reach;
+            const float framesPerRaw = JadeStaffPolicy.TargetFramerate / (float)JadeStaffPolicy.RawFpOne;
+            for (int i = 0; i < colliders.Count; i++)
+            {
+                var col = colliders[i];
+                if (col == null) continue;
+                int start = (int)MathF.Round(col.StartTime.RawValue * framesPerRaw);
+                int end = (int)MathF.Round(col.EndTime.RawValue * framesPerRaw);
+                beats.SetWindow(col.SubDamageId, start, end);
+                if (JadeStaffPolicy.IsFootCollider(col.ColliderIdRef.Id.Value)) continue;
+                reach = reach.Include(start, end);
+                if (JadeChargeGrip.IsRelease(reach.Action)) contact.Include(start, end);
+            }
+            return reach;
+        }
+
         internal static bool TryGetRegisteredSpec(long actionGuid, out JadeActionTimingSpec spec)
         {
             var s = _session;
@@ -825,7 +850,7 @@ namespace NRFWJadeStaff
                 }
             }
 
-            if (copy.Animations != null && copy.Animations.Count > 0 && copy.Animations[0] != null)
+            if (!JadeStudioCombo.IsStaffChain(spec) && copy.Animations != null && copy.Animations.Count > 0 && copy.Animations[0] != null)
                 copy.Animations[0].FrameCount = spec.TotalFrames;
 
             var meleeBase = copy.TryCast<MeleeAttackDataBase>();
@@ -895,7 +920,7 @@ namespace NRFWJadeStaff
                 RebuildSteeringCurve(td, spec, totalDuration);
                 RebuildRootMotionCurve(td, spec, clip, totalDuration);
                 if (!attachProjectile && spec.HitWindows.Length > 0)
-                    RebuildStaffColliders(td, spec, clip, totalDuration);
+                    RebuildStaffColliders(copy, spec, clip, totalDuration);
                 if (isSpecial && attachProjectile && spec.ProjectileSpawnFrame > 0)
                     AttachRazorRangProjectileEvent(td, spec.ProjectileSpawnFrame, JadeStaffPolicy.ProjectileForThrow(spec.ActionGuid));
             }
@@ -1064,7 +1089,7 @@ namespace NRFWJadeStaff
             if (action == null || spec == null || clip == null) return;
 
             action.Segments?.Clear();
-            if (action.Animations != null && action.Animations.Count > 0 && action.Animations[0] != null)
+            if (!JadeStudioCombo.IsStaffChain(spec) && action.Animations != null && action.Animations.Count > 0 && action.Animations[0] != null)
                 action.Animations[0].FrameCount = spec.TotalFrames;
 
             var td = action.TimelineData;
@@ -1088,16 +1113,18 @@ namespace NRFWJadeStaff
                 RebuildSteeringCurve(td, spec, totalDuration);
                 RebuildRootMotionCurve(td, spec, clip, totalDuration);
                 if (spec.HitWindows.Length > 0)
-                    RebuildStaffColliders(td, spec, clip, totalDuration);
+                    RebuildStaffColliders(action, spec, clip, totalDuration);
             }
 
             ApplyActionCost(action, Il2Cpp.ResourceType.Stamina, spec.StaminaCost);
             JadeHeavyAndParryMoves.ApplyPacingAndFeel(action, spec.ActionGuid, spec, JadeStaffMod.ConfiguredAttackSpeedScale);
         }
 
-        internal static void RebuildStaffColliders(TimelineActionData td, JadeActionTimingSpec spec, JadeMotionClip? clip, FP totalDuration)
+        private static void RebuildStaffColliders(ActionData action, JadeActionTimingSpec spec, JadeMotionClip? clip, FP totalDuration)
         {
-            var list = td.WeaponColliders;
+            bool curves = JadeStudioCombo.UseColliderCurves(spec, clip);
+            var list = action.TimelineData.WeaponColliders;
+            if (curves && list == null) throw new InvalidOperationException("Missing Studio collider list");
             if (list == null) return;
             list.Clear();
 
@@ -1107,6 +1134,15 @@ namespace NRFWJadeStaff
                 AddColliderTrack(list, spec, totalDuration, JadeHitPart.RightFoot, studio.RightFoot);
                 AddColliderTrack(list, spec, totalDuration, JadeHitPart.LeftFoot, studio.LeftFoot);
             }
+            if (!curves) return;
+
+            // Both the initial clone and Studio reload must enter Quantum's curve path.
+            // A valid donor animation wins even for a missing bone. Bind a private empty
+            // list (never edit the donor). The motion and view already use our own tracks.
+            action.Animations = new();
+            if (action.Animations.Count != 0 || list.Count != spec.HitWindows.Length)
+                throw new InvalidOperationException("Incomplete Studio collision binding for " + spec.ClipId);
+            JadeStaffMod.Write($"Studio contact clip={spec.ClipId} source=curves animations=0 windows={list.Count}");
         }
 
         private static void AddColliderTrack(Il2CppSystem.Collections.Generic.List<QuantumWeaponCollider> list,
@@ -1198,9 +1234,9 @@ namespace NRFWJadeStaff
 
                 list.Add(new QuantumWeaponCollider
                 {
-                    BoneId = (CharacterBoneId)JadeStaffPolicy.CharacterBoneRightHandWeaponSocket,
-                    ColliderIdRef = new AssetRefWeaponColliderID { Id = JadeStaffMod.MakeGuid(
-                        part == JadeHitPart.Staff ? JadeStaffPolicy.RightBladeColliderIdGuid : JadeStaffPolicy.FootColliderIdGuid) },
+                    BoneId = JadeStudioCombo.IsStaffChain(spec) ? CharacterBoneId.None :
+                        (CharacterBoneId)JadeStaffPolicy.CharacterBoneRightHandWeaponSocket,
+                    ColliderIdRef = new AssetRefWeaponColliderID { Id = JadeStaffMod.MakeGuid(JadeStudioCombo.ColliderId(spec, part)) },
                     StartTime = start,
                     EndTime = end,
                     WindowsStartTime = start,
@@ -1383,14 +1419,15 @@ namespace NRFWJadeStaff
                 primarySlot.ExtendToOwnerRadiusMultiplier = extendRadiusMult;
             }
 
-            // Always allocate all 3 native QDB collider slots so hot-reloading Studio 254F or toggling
-            // per-hit useThrustTipCollider works immediately without recreating WeaponColliderData:
-            // [0]=RightBlade (full staff), [1]=Foot (Studio kicks), [2]=ThrustTip (extendedBlade).
-            var slots = new Il2CppReferenceArray<WeaponColliderData.WeaponCollider>(3);
+            // Keep the existing three slot indices across reloads. The two vault kicks share
+            // the native weaponColliderFoot sphere. Our heel-to-toe tracks are already centred.
+            var slots = new Il2CppReferenceArray<WeaponColliderData.WeaponCollider>(4);
             slots[0] = primarySlot;
-            slots[1] = new WeaponColliderData.WeaponCollider
+            slots[1] = FootSlot(JadeStaffPolicy.FootColliderIdGuid, JadeStaffPolicy.FootColliderRadius);
+            slots[3] = FootSlot(JadeStaffPolicy.VaultFootColliderIdGuid, JadeStaffPolicy.VaultFootColliderRadius);
+            WeaponColliderData.WeaponCollider FootSlot(long id, double radius) => new()
             {
-                ColliderID = new AssetRefWeaponColliderID { Id = JadeStaffMod.MakeGuid(JadeStaffPolicy.FootColliderIdGuid) },
+                ColliderID = new AssetRefWeaponColliderID { Id = JadeStaffMod.MakeGuid(id) },
                 ColliderType = WeaponColliderData.WeaponColliderType.Sphere,
                 Origin = WeaponColliderData.WeaponColliderOrigin.Root,
                 IsPrimaryCollider = false,
@@ -1401,9 +1438,9 @@ namespace NRFWJadeStaff
                 RotOffset = new FPQuaternion { W = MakeFp(1) },
                 Extents = new FPVector3
                 {
-                    X = MakeFp(JadeStaffPolicy.FootColliderRadius),
-                    Y = MakeFp(JadeStaffPolicy.FootColliderRadius),
-                    Z = MakeFp(JadeStaffPolicy.FootColliderRadius),
+                    X = MakeFp(radius),
+                    Y = MakeFp(radius),
+                    Z = MakeFp(radius),
                 },
             };
             slots[2] = new WeaponColliderData.WeaponCollider

@@ -112,6 +112,8 @@ namespace NRFWJadeStaff
             Quarantine.Clear();
             LoggedFirstActions.Clear();
             ComboTraces.Clear();
+            JadeContactObserver.Reset();
+            JadeImpactListener.ClearSimulation();
             ComboChainTraces.Clear();
             JadeRunSimulation.Reset();
             TrackedHeroes.Clear();
@@ -217,11 +219,18 @@ namespace NRFWJadeStaff
             }
             else CastsByHero.Remove(hero.Raw);
 
+            if (hero.Raw == JadeStaffMod.BoundHeroRaw && session.Specs.TryGetValue(activeActionGuid, out var activeSpec) &&
+                JadeStudioCombo.IsStaffChain(activeSpec))
+                JadeImpactListener.Track(hero.Raw, f.Number, ac->ActionCtx.DamageId,
+                    ((int*)&ac->CurrentExecutionRequestId)[ActionComponent.ActionLayer], activeActionGuid);
+
             // Only verified, offline samples from the matching Studio take. Reuse the existing
             // action observation hook and leave all simulation state untouched.
             if (session.B2124Spec.Studio is { UseComboCadence: true })
             {
-                if (!ComboTraces.TryGetValue(hero.Raw, out var trace) && activeActionGuid == JadeStaffPolicy.ActionJadeB1Guid)
+                JadeContactObserver.Observe(f, session, hero.Raw, ac, activeActionGuid);
+                if (!ComboTraces.TryGetValue(hero.Raw, out var trace) &&
+                    activeActionGuid is JadeStaffPolicy.ActionJadeB1Guid or JadeStaffPolicy.ActionJadeB2Guid)
                     ComboTraces[hero.Raw] = trace = new JadeStudioCombo.CadenceTrace();
                 if (trace != null && !trace.Finished)
                 {

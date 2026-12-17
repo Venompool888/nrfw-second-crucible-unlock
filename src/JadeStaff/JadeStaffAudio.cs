@@ -12,7 +12,7 @@ using UnityEngine;
 
 namespace NRFWJadeStaff
 {
-    // Native Wwise soundscape for NRFW Jade Staff (zero winmm.dll, zero external WAV, zero Harmony hooks):
+    // Wwise spatial sound with optional local motion and confirmed contact accents.
     // - Gender-adaptive Cerim voice efforts via WwiseGlobalDefinitions.Instance.Voices.TimelineVoiceEvent
     //   using exact 4-arg Main.pck order: [VoiceGender, VocalizationType, VoiceCharacter, ArmorAccessoryMaterial]
     //   (automatically routes Male/Female voice, custom voice switch, and equipped HelmetFutz).
@@ -102,6 +102,8 @@ namespace NRFWJadeStaff
             internal long CurrentActionGuid;
             internal int CurrentReqId;
             internal int VoiceCountInAction;
+            internal readonly JadeBeatPlayback Played = new();
+            internal int MotionLogs;
             internal bool DeferredB2VoicePending;
             internal bool DeferredB2SwipePending;
             internal JadeChargeSound WindUp;
@@ -119,7 +121,7 @@ namespace NRFWJadeStaff
         }
 
         private static volatile bool _enabled = JadeStaffPolicy.DefaultEnableCustomWwiseAudio;
-        private static volatile bool _b2ThrustAudio;
+        private static volatile int _b2ThrustAudio = -1; // -1 follows the take, 0/1 are explicit live overrides
         private static bool _firstVoiceLogged;
         private static bool _firstVoiceEmptyLogged;
         private static bool _firstWeaponDlgLogged;
@@ -195,7 +197,7 @@ namespace NRFWJadeStaff
         private static readonly WeaponCue[] WeaponB2124Kicks =
         {
             new(8, WeaponChannel.MeleeAction, ActPolearmSpin, WeaponStaff, SpeedFast),
-            new(27, WeaponChannel.MeleeSpecial, Sp2HLeapSpin, WeaponHalberd, SpeedFast),
+            new(JadeStaffBeats.VaultFrame, WeaponChannel.MeleeSpecial, Sp2HLeapSpin, WeaponHalberd, SpeedFast),
             // The Studio dispatcher expands FireKickFastHeavy to both rightFoot and leftFoot start frames.
             new(30, WeaponChannel.FireAndForget, FireKickFastHeavy, IsImpactClass: true),
         };
@@ -315,13 +317,15 @@ namespace NRFWJadeStaff
 
         internal static bool IsEnabled => _enabled;
 
-        internal static void SetB2ThrustAudio(bool enabled) => _b2ThrustAudio = enabled;
+        internal static void SetB2ThrustAudio(bool? enabled) => _b2ThrustAudio = enabled.HasValue ? (enabled.Value ? 1 : 0) : -1;
 
         internal static void SetEnabled(bool enabled)
         {
             _enabled = enabled;
             if (!enabled)
             {
+                JadeImpactListener.Detach();
+                JadeStaffAccent.Stop();
                 StopAllWindUps(fadeMs: 25);
                 StopAllProjectileSounds(fadeMs: 25);
             }
@@ -329,18 +333,22 @@ namespace NRFWJadeStaff
 
         internal static void ResetForWorldChange()
         {
+            JadeImpactListener.Detach();
+            JadeStaffAccent.Stop();
             StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
-            _b2ThrustAudio = false;
+            SetB2ThrustAudio(null);
         }
 
         internal static void Shutdown()
         {
+            JadeImpactListener.Detach();
+            JadeStaffAccent.Stop();
             StopAllWindUps(fadeMs: 0);
             StopAllProjectileSounds(fadeMs: 0);
             HeroStates.Clear();
-            _b2ThrustAudio = false;
+            SetB2ThrustAudio(null);
             _voiceArgs4 = null;
             _weaponArgs3 = null;
             _firstVoiceLogged = false;
@@ -439,7 +447,10 @@ namespace NRFWJadeStaff
             int curFrame,
             bool holdingInput,
             JadeActionTimingSpec? studioTiming,
-            JadeChargeContact chargeContact)
+            JadeChargeContact chargeContact,
+            in JadeStaffBeats beats,
+            in JadeStaffReach reach,
+            Transform[]? feet)
         {
             if (!_enabled || hero == null || hero.Pointer == IntPtr.Zero)
                 return;
@@ -492,6 +503,53 @@ namespace NRFWJadeStaff
             }
 
             // 2. Weapon / spatial cues.
+            if (beats.Count > 0)
+            {
+                for (int i = 0; i < JadeStaffBeats.MotionSlots; ++i)
+                {
+                    if (beats.Motion(i, reach) is not { } beat) continue;
+                    if (!beat.Crossed(prevFrame, curFrame) || !state.Played.TryPlay(actionGuid, reqId, i)) continue;
+                    WeaponCue? cue = beat.Tone switch
+                    {
+                        JadeTone.Away => null,
+                        JadeTone.Cartwheel => WeaponB2124Kicks[1],
+                        JadeTone.Kick => WeaponB2124Kicks[2],
+                        JadeTone.Spin => new WeaponCue(beat.Cue, WeaponChannel.MeleeAction, ActPolearmSpin),
+                        JadeTone.Sweep or JadeTone.LowSweep => new WeaponCue(beat.Cue, WeaponChannel.MeleeAction, ActSwipeHorizontal),
+                        _ => (_b2ThrustAudio != 0 ? WeaponB2Thrust : WeaponB2)[i]
+                    };
+                    ulong local = JadeStaffMod.BoundHeroRaw;
+                    if (!JadeStaffAccent.Ready || local == 0 || hero.EntityRef.Raw != local)
+                    {
+                        if (cue.HasValue) TryTriggerWeaponCue(hero, weaponView, state, cue.Value, now, authoredBeat: true);
+                        continue;
+                    }
+                    // A playing ID on the private tip doesn't prove audible output.
+                    // Keep one game-owned weapon cue per swing, even on a miss.
+                    bool native = beat.NativeOnWeapon && cue.HasValue &&
+                        TryTriggerWeaponCue(hero, weaponView, state, cue.Value, now, authoredBeat: true);
+                    JadeOrigin origin = default;
+                    SoundHost? source = weaponView != null
+                        ? JadeStaffWeaponVisual.MotionHost(weaponView.Pointer, beat, i, feet, out origin) : null;
+                    bool fallback = source == null;
+                    if (fallback)
+                        source = beat.Tone == JadeTone.Kick ? ResolveHeroSoundHost(hero) : ResolveWeaponSoundHost(weaponView, hero);
+                    bool kick = beat.Tone == JadeTone.Kick;
+                    if (kick && cue.HasValue)
+                        native = TryTriggerWeaponCue(hero, weaponView, state, cue.Value, now, authoredBeat: true, source: source);
+                    bool submitted = !kick && JadeStaffAccent.Play(beat.Tone, reqId, source);
+                    if (state.MotionLogs < 22)
+                    {
+                        ++state.MotionLogs;
+                        string placement = fallback ? "fallback" : origin.ToString();
+                        string layer = !submitted ? "none" : JadeStaffAccent.HasRecording(beat.Tone) ? "recorded" : "synth";
+                        string route = native ? (kick ? "foot" : "weapon") : cue.HasValue ? "failed" : "none";
+                        JadeStaffMod.Write($"Studio motion req={reqId} slot={i} tone={beat.Tone} frame={beat.Cue} " +
+                            $"source={placement} layer={layer} native={route}");
+                    }
+                }
+                return;
+            }
             ReadOnlySpan<WeaponCue> weapons = GetWeaponCuesForAction(actionGuid, isStudioSplitB2124);
             for (int i = 0; i < weapons.Length; ++i)
             {
@@ -733,29 +791,33 @@ namespace NRFWJadeStaff
             }
         }
 
-        private static void TryTriggerWeaponCue(
+        private static bool TryTriggerWeaponCue(
             HeroView hero,
             HeroWeaponView? weaponView,
             HeroAudioState state,
             WeaponCue cue,
-            float now)
+            float now,
+            bool authoredBeat = false,
+            SoundHost? source = null)
         {
-            if (cue.IsImpactClass)
+            // BeatPlayback already de-duplicates by action/request/sub-ID. A wall-clock
+            // cooldown here loses individual jabs or kicks at speed or after dropped frames.
+            if (!authoredBeat && cue.IsImpactClass)
             {
                 if (cue.EventId != FireChargeWindUp && state.LastImpactTimes.TryGetValue(cue.EventId, out float lastT) &&
                     now - lastT < SameImpactDedup)
-                    return;
+                    return false;
             }
-            else
+            else if (!authoredBeat)
             {
                 if (now - state.LastWhooshTime < WeaponWhooshMinInterval)
-                    return;
+                    return false;
             }
 
             try
             {
-                SoundHost? host = ResolveWeaponSoundHost(weaponView, hero);
-                if (host == null) return;
+                SoundHost? host = source ?? ResolveWeaponSoundHost(weaponView, hero);
+                if (host == null) return false;
 
                 bool posted = false;
                 uint postId = 0u;
@@ -770,15 +832,15 @@ namespace NRFWJadeStaff
                 }
                 else
                 {
-                    if (!WwiseGlobalDefinitions.IsInitialized) return;
+                    if (!WwiseGlobalDefinitions.IsInitialized) return false;
                     var weaponsDef = WwiseGlobalDefinitions.Instance?.Weapons;
                     DialogueEventReference? dlg = cue.Channel == WeaponChannel.MeleeSpecial
                         ? weaponsDef?.MeleeSpecialsEvent
                         : weaponsDef?.MeleeActionEvent;
-                    if (dlg == null) return;
+                    if (dlg == null) return false;
 
                     ISoundHost? ihost = AsISoundHost(host);
-                    if (ihost == null) return;
+                    if (ihost == null) return false;
 
                     // Exact Combat.pck HIRC 3-arg order: [WeaponType, ActionEventId, AttackSpeed]
                     var args = _weaponArgs3 ??= new Il2CppStructArray<uint>(3);
@@ -826,10 +888,12 @@ namespace NRFWJadeStaff
                             " postId=" + postId + " isValid=" + isValid + " status=" + status);
                     }
                 }
+                return posted;
             }
             catch (Exception e)
             {
                 JadeStaffMod.ReportError("wwise-weapon", e);
+                return false;
             }
         }
 
@@ -982,7 +1046,7 @@ namespace NRFWJadeStaff
         private static ReadOnlySpan<WeaponCue> GetWeaponCuesForAction(long actionGuid, bool isStudioSplitB2124) => actionGuid switch
         {
             JadeStaffPolicy.ActionJadeB1Guid => WeaponB1,
-            JadeStaffPolicy.ActionJadeB2Guid => _b2ThrustAudio ? WeaponB2Thrust : WeaponB2,
+            JadeStaffPolicy.ActionJadeB2Guid => _b2ThrustAudio == 1 ? WeaponB2Thrust : WeaponB2,
             JadeStaffPolicy.ActionJadeB2124Guid => isStudioSplitB2124 ? WeaponB2124Spin : WeaponB2124,
             JadeStaffPolicy.ActionJadeB2124KicksGuid => WeaponB2124Kicks,
             JadeStaffPolicy.ActionChargeD2Guid => WeaponChargeD2,

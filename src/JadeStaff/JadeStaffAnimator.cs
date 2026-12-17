@@ -47,6 +47,7 @@ namespace NRFWJadeStaff
             internal IntPtr HeroPtr;
             internal IntPtr LastWeaponViewPtr;
             internal JadeCueCursor Cues;
+            internal JadeStaffBeats Beats;
             internal bool DrivingWeapon;
             internal int LastAppliedFrame = -1;
             internal bool ActiveLastFrame;
@@ -429,7 +430,9 @@ namespace NRFWJadeStaff
             if (actionChanged || state.Blend.Releasing || !state.ActiveLastFrame)
             {
                 state.ChargeContact = default;
-                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default : ReadStaffReach(activeSpec, out state.ChargeContact);
+                state.Beats = default;
+                state.StaffReach = JadeRun187.IsRun(actionGuid) ? default :
+                    JadeStaffRegistry.ReadStaffReach(activeSpec, out state.Beats, out state.ChargeContact);
                 state.HasCrossfadeSource = !resume && state.ActiveLastFrame && state.HasLastAppliedPose;
                 bool joined = studio != null && !state.Blend.Releasing && state.LastClip?.StudioTiming is { Studio: { } prior } previous &&
                     prior.Start + previous.NextAttackStartFrame == studio.Start &&
@@ -475,10 +478,6 @@ namespace NRFWJadeStaff
                 state.PoseRestores = 0;
                 JadeStaffAudio.OnActionChanged(hero, weaponView, prevActionGuid, actionGuid, reqId);
             }
-            if (clipFrame > previousFrame)
-                JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame,
-                    holdingInput, clip.StudioTiming, state.ChargeContact);
-
             float renderTime = state.Blend.SampleTime(tick, actionTimeSec, alpha, clip);
             float poseTime = state.Blend.TargetPoseTime(renderTime);
             clip.Sample(
@@ -545,7 +544,8 @@ namespace NRFWJadeStaff
                 {
                     weaponPose = FitChargeGrip(state, rig, clip, clampedTime, weaponPose);
                     state.LastAppliedWeapon = JadeStaffWeaponVisual.ApplyAnimatorWeaponPose(
-                        weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid);
+                        weaponPtr, rig.RootJnt, weaponPose, weight, actionGuid,
+                        flow: JadeEmerald.Flow(state.Beats, poseTime * clip.FrameRate));
                     if (state.ChargeView.Action != 0)
                         state.ChargeView.Observe(clampedTime * clip.FrameRate, state.LastAppliedWeapon,
                             state.LastChargePalm, state.PalmScale);
@@ -556,6 +556,11 @@ namespace NRFWJadeStaff
                     state.LastAppliedWeapon = WeaponPose6DoF.Hidden;
                 }
             }
+
+            // Preserve the original cue clock, but sample the displayed feet and staff after posing.
+            if (clipFrame > previousFrame)
+                JadeStaffAudio.TriggerActionFrameEvents(hero, weaponView, actionGuid, reqId, previousFrame, clipFrame,
+                    holdingInput, clip.StudioTiming, state.ChargeContact, state.Beats, state.StaffReach, rig.Feet);
 
             state.LastClip = clip;
             state.LastSpec = activeSpec;
@@ -600,29 +605,6 @@ namespace NRFWJadeStaff
             }
             return grip.Fit(pose, palm, scale, seconds, clip, state.StaffReach);
         }
-
-        // Snapshot contact bounds once per execution. Live edits are published between actions.
-        private static JadeStaffReach ReadStaffReach(JadeActionTimingSpec? spec, out JadeChargeContact contact)
-        {
-            contact = default;
-            var reach = JadeStaffReach.From(spec);
-            if (reach.Action == 0 || !JadeStaffRegistry.TryGetRegisteredAction(reach.Action, out var action))
-                return reach;
-            var colliders = action.TimelineData?.WeaponColliders;
-            if (colliders == null) return reach;
-            const float framesPerRaw = JadeStaffPolicy.TargetFramerate / (float)JadeStaffPolicy.RawFpOne;
-            for (int i = 0; i < colliders.Count; i++)
-            {
-                var col = colliders[i];
-                if (col == null || col.ColliderIdRef.Id.Value == JadeStaffPolicy.FootColliderIdGuid) continue;
-                int start = (int)MathF.Round(col.StartTime.RawValue * framesPerRaw);
-                int end = (int)MathF.Round(col.EndTime.RawValue * framesPerRaw);
-                reach = reach.Include(start, end);
-                if (JadeChargeGrip.IsRelease(reach.Action)) contact.Include(start, end);
-            }
-            return reach;
-        }
-
         private static bool BodyWasReset(HeroAnimState state, RigBinding rig)
         {
             var pelvis = rig.Joints[0];
