@@ -122,10 +122,10 @@ namespace NRFWJadeStaff
 
         internal static Vec3 PlagueTint(float r, float g, float b)
         {
-            // Retain the difference between the very dark particles and the HDR
-            // distortion mask. Give the original black specks only a trace of jade.
+            // The shipped mist peaks at .078 before vertex tint. Lift it into
+            // the midtones while preserving the separate HDR sweep.
             float peak = MathF.Max(r, MathF.Max(g, b));
-            peak = float.IsFinite(peak) ? Math.Clamp(peak, .018f, 4f) : .018f;
+            peak = float.IsFinite(peak) ? Math.Clamp(peak, .88f, 4f) : .88f;
             return new Vec3(.055f * peak, peak, .405f * peak);
         }
 

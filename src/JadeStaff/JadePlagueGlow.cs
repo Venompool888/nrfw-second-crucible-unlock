@@ -3,6 +3,7 @@ using System;
 using System.Collections.Generic;
 using Il2Cpp;
 using Il2CppInterop.Runtime;
+using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Il2CppMoon;
 using Il2CppMoon.Forsaken;
 using Il2CppMoon.Forsaken.Effects;
@@ -64,7 +65,7 @@ namespace NRFWJadeStaff
                 if (!_host!.activeSelf)
                 {
                     _host.SetActive(true);
-                    JadeStaffMod.Write($"emerald Plague layers={_trails.Count} sections={layout.Sections} tint=jade trailPoison={_sweeps.Count}");
+                    JadeStaffMod.Write($"emerald Plague layers={_trails.Count} sections={layout.Sections} tint=jade trailPoison={_sweeps.Count} fade=alpha-only");
                 }
             }
             catch (Exception ex)
@@ -217,14 +218,33 @@ namespace NRFWJadeStaff
             if (trail == null || particles == null || renderer == null || renderer.sharedMaterial == null)
                 throw new InvalidOperationException("incomplete Plague particle layer");
 
-            // Leave both original motion profiles, gradients, particle sizes, noise,
+            // Leave both original motion profiles, particle sizes, noise,
             // velocity limits and lifetimes intact. In particular, the dim layer
             // needs its native minimum speed even with the staff held still.
             trail.Base = from;
             trail.Tip = to;
             trail.Particles = particles;
-            renderer.sharedMaterial = Tint(renderer.sharedMaterial, "_TintColor");
+            var material = Tint(renderer.sharedMaterial, "_TintColor");
+            material.renderQueue = 3000;
+            renderer.sharedMaterial = material;
             var main = particles.main;
+            // On 22928553 the mist starts between black and white and turns
+            // black at 67% life. Keep the alpha fade, remove both RGB multipliers.
+            // The bright layer has no lifetime color module.
+            main.startColor = new ParticleSystem.MinMaxGradient(Color.white);
+            if (!bright)
+            {
+                var fade = new Gradient();
+                fade.SetKeys(new Il2CppStructArray<GradientColorKey>(new[]
+                {
+                    new GradientColorKey(Color.white, 0f), new GradientColorKey(Color.white, 1f)
+                }), new Il2CppStructArray<GradientAlphaKey>(new[]
+                {
+                    new GradientAlphaKey(1f, 0f), new GradientAlphaKey(0f, 1f)
+                }));
+                var lifetime = particles.colorOverLifetime;
+                lifetime.color = new ParticleSystem.MinMaxGradient(fade);
+            }
             // Bound the oversized donor buffers per span. At 100 m/s a metre of
             // bright particles (20/m², up to .15 s) needs at most 300 live slots.
             main.maxParticles = System.Math.Min(main.maxParticles, bright ? 512 : 10000);

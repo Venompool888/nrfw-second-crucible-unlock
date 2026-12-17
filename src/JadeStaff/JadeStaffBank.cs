@@ -87,7 +87,7 @@ namespace NRFWJadeStaff
         }
 
         internal short[] Motion(JadeTone tone, int variant) => Select(_motion[(int)tone], variant);
-        internal bool ReplacesNative(JadeTone tone, bool submitted) => submitted && _recorded[(int)tone];
+        internal bool HasRecording(JadeTone tone) => _recorded[(int)tone];
         internal short[] Hit(JadeImpact sound, int variant) =>
             !HasHits || sound == JadeImpact.None ? Array.Empty<short>() : Select(_hits[(int)sound], variant);
 

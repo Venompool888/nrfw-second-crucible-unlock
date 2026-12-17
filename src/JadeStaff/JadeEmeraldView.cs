@@ -49,6 +49,7 @@ namespace NRFWJadeStaff
         private readonly JadePlagueGlow _glow = new();
         private GameObject? _host;
         private Material? _surface;
+        private Material? _lining;
         private Camera? _camera;
         private float _checkCamera;
         private int _lastFrame = -1;
@@ -75,11 +76,27 @@ namespace NRFWJadeStaff
                 mr.renderingLayerMaskExt = renderer.renderingLayerMaskExt;
                 mr.shadowCastingMode = ShadowCastingMode.Off;
                 mr.receiveShadows = false;
+                // Only the far side writes opaque depth. The camera can see the
+                // motes through the near side, but never the scene behind them.
+                var inner = JadeRender.Child(host.transform, "NRFW_JadeInnerWall");
+                var inside = inner.AddComponent(Il2CppType.Of<MeshFilter>())?.TryCast<MeshFilter>()
+                    ?? throw new InvalidOperationException("jade lining filter unavailable");
+                var wall = inner.AddComponent(Il2CppType.Of<MeshRenderer>())?.TryCast<MeshRenderer>()
+                    ?? throw new InvalidOperationException("jade lining renderer unavailable");
+                inside.sharedMesh = assets.Glass;
+                view._lining = TryCreateLining(Shader.Find("forsaken/baseSimple_Unlit"))
+                    ?? TryCreateLining(renderer.sharedMaterial?.shader)
+                    ?? throw new InvalidOperationException("opaque jade shader unavailable");
+                wall.sharedMaterial = view._lining;
+                wall.renderingLayerMaskExt = renderer.renderingLayerMaskExt;
+                wall.shadowCastingMode = ShadowCastingMode.Off;
+                wall.receiveShadows = false;
+                inner.SetActive(true);
                 view._visible = renderer.enabled;
                 host.SetActive(view._visible);
                 JadeStaffMod.Write("emerald glass: mesh=" + bundle.ModelName + " shader=" + view._surface.shader.name +
-                    $" length={assets.Layout.End - assets.Layout.Start:F3}m x2");
-                // Last step. A missing transparent shader must never hide part of the staff.
+                    $" innerWall={view._lining.shader.name} sections={assets.Layout.Sections}");
+                // Last step. A missing shader must never hide part of the staff.
                 filter.sharedMesh = assets.Grip;
                 return view;
             }
@@ -89,6 +106,32 @@ namespace NRFWJadeStaff
                 JadeStaffMod.Write("WARN emerald glass unavailable: " + ex.Message);
                 return null;
             }
+        }
+
+        private static Material? TryCreateLining(Shader? shader)
+        {
+            if (shader == null || !shader.isSupported ||
+                shader.name is not ("forsaken/baseSimple_Unlit" or "forsaken/baseSimple")) return null;
+            var mat = new Material(shader) { hideFlags = HideFlags.DontSave };
+            try
+            {
+                if (!mat.HasProperty("_cullMode") || !mat.HasProperty("_Tint") || !mat.HasProperty("_Color"))
+                {
+                    JadeRender.Destroy(mat);
+                    return null;
+                }
+                // Both shipped passes write depth and bind Cull to _cullMode.
+                // _Color is a texture, not the tint, on these shaders.
+                mat.renderQueue = 2000;
+                mat.SetFloat("_cullMode", (float)CullMode.Front);
+                mat.SetFloat("_DitheredAlpha", 1f);
+                mat.SetFloat("_Cutoff", 0f);
+                mat.SetTexture("_Color", Texture2D.whiteTexture);
+                if (mat.HasProperty("_EmissiveTex")) mat.SetTexture("_EmissiveTex", Texture2D.blackTexture);
+                mat.SetColor("_Tint", new Color(.022f, .30f, .19f, 1f));
+                return mat;
+            }
+            catch { JadeRender.Destroy(mat); throw; }
         }
 
         internal void Update(HeroWeaponView? weapon, bool visible, JadeFlow flow = JadeFlow.Rest)
@@ -151,9 +194,11 @@ namespace NRFWJadeStaff
             _glow.Dispose();
             _lights.Dispose();
             JadeRender.Destroy(_surface);
+            JadeRender.Destroy(_lining);
             JadeRender.Destroy(_host);
             _host = null;
             _surface = null;
+            _lining = null;
             _camera = null;
         }
     }

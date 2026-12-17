@@ -524,26 +524,28 @@ namespace NRFWJadeStaff
                         if (cue.HasValue) TryTriggerWeaponCue(hero, weaponView, state, cue.Value, now, authoredBeat: true);
                         continue;
                     }
+                    // A playing ID on the private tip doesn't prove audible output.
+                    // Keep one game-owned weapon cue per swing, even on a miss.
+                    bool native = beat.NativeOnWeapon && cue.HasValue &&
+                        TryTriggerWeaponCue(hero, weaponView, state, cue.Value, now, authoredBeat: true);
                     JadeOrigin origin = default;
                     SoundHost? source = weaponView != null
                         ? JadeStaffWeaponVisual.MotionHost(weaponView.Pointer, beat, i, feet, out origin) : null;
                     bool fallback = source == null;
                     if (fallback)
                         source = beat.Tone == JadeTone.Kick ? ResolveHeroSoundHost(hero) : ResolveWeaponSoundHost(weaponView, hero);
-                    // The move fires even on a miss. Avoid layering a second template whoosh
-                    // over an accepted recording. The two feet retain their own native cues.
                     bool kick = beat.Tone == JadeTone.Kick;
+                    if (kick && cue.HasValue)
+                        native = TryTriggerWeaponCue(hero, weaponView, state, cue.Value, now, authoredBeat: true, source: source);
                     bool submitted = !kick && JadeStaffAccent.Play(beat.Tone, reqId, source);
-                    bool recorded = JadeStaffAccent.ReplacesNative(beat.Tone, submitted);
-                    if (cue.HasValue && !recorded)
-                        TryTriggerWeaponCue(hero, weaponView, state, cue.Value, now, authoredBeat: true, source: source);
                     if (state.MotionLogs < 22)
                     {
                         ++state.MotionLogs;
                         string placement = fallback ? "fallback" : origin.ToString();
-                        string layer = recorded ? "recorded" : submitted ? "synth+native" : cue.HasValue ? "native" : "none";
+                        string layer = !submitted ? "none" : JadeStaffAccent.HasRecording(beat.Tone) ? "recorded" : "synth";
+                        string route = native ? (kick ? "foot" : "weapon") : cue.HasValue ? "failed" : "none";
                         JadeStaffMod.Write($"Studio motion req={reqId} slot={i} tone={beat.Tone} frame={beat.Cue} " +
-                            $"source={placement} layer={layer}");
+                            $"source={placement} layer={layer} native={route}");
                     }
                 }
                 return;
@@ -789,7 +791,7 @@ namespace NRFWJadeStaff
             }
         }
 
-        private static void TryTriggerWeaponCue(
+        private static bool TryTriggerWeaponCue(
             HeroView hero,
             HeroWeaponView? weaponView,
             HeroAudioState state,
@@ -804,18 +806,18 @@ namespace NRFWJadeStaff
             {
                 if (cue.EventId != FireChargeWindUp && state.LastImpactTimes.TryGetValue(cue.EventId, out float lastT) &&
                     now - lastT < SameImpactDedup)
-                    return;
+                    return false;
             }
             else if (!authoredBeat)
             {
                 if (now - state.LastWhooshTime < WeaponWhooshMinInterval)
-                    return;
+                    return false;
             }
 
             try
             {
                 SoundHost? host = source ?? ResolveWeaponSoundHost(weaponView, hero);
-                if (host == null) return;
+                if (host == null) return false;
 
                 bool posted = false;
                 uint postId = 0u;
@@ -830,15 +832,15 @@ namespace NRFWJadeStaff
                 }
                 else
                 {
-                    if (!WwiseGlobalDefinitions.IsInitialized) return;
+                    if (!WwiseGlobalDefinitions.IsInitialized) return false;
                     var weaponsDef = WwiseGlobalDefinitions.Instance?.Weapons;
                     DialogueEventReference? dlg = cue.Channel == WeaponChannel.MeleeSpecial
                         ? weaponsDef?.MeleeSpecialsEvent
                         : weaponsDef?.MeleeActionEvent;
-                    if (dlg == null) return;
+                    if (dlg == null) return false;
 
                     ISoundHost? ihost = AsISoundHost(host);
-                    if (ihost == null) return;
+                    if (ihost == null) return false;
 
                     // Exact Combat.pck HIRC 3-arg order: [WeaponType, ActionEventId, AttackSpeed]
                     var args = _weaponArgs3 ??= new Il2CppStructArray<uint>(3);
@@ -886,10 +888,12 @@ namespace NRFWJadeStaff
                             " postId=" + postId + " isValid=" + isValid + " status=" + status);
                     }
                 }
+                return posted;
             }
             catch (Exception e)
             {
                 JadeStaffMod.ReportError("wwise-weapon", e);
+                return false;
             }
         }
 

@@ -38,6 +38,7 @@ namespace NRFWJadeStaff
     internal readonly record struct JadeBeat(JadeTone Tone, int Start, int Stop)
     {
         internal bool Jab => Tone is JadeTone.Jab1 or JadeTone.Jab2 or JadeTone.Jab3;
+        internal bool NativeOnWeapon => Tone is not (JadeTone.Kick or JadeTone.Away);
         // Choose once at the cue. The voice stays on that end for the rest of its life.
         internal JadeOrigin Origin(int index, float reachA, float reachB) =>
             Tone == JadeTone.Kick ? (index == 1 ? JadeOrigin.RightFoot : JadeOrigin.LeftFoot) :

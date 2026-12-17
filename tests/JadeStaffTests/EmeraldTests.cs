@@ -2,6 +2,7 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Numerics;
 using NRFWJadeStaff;
 
 internal static class EmeraldTests
@@ -10,15 +11,17 @@ internal static class EmeraldTests
     {
         var resting = JadeEmerald.Plague(JadeFlow.Rest);
         var striking = JadeEmerald.Plague(JadeFlow.Strike);
-        check(resting == (1f, 0f, false), "Rest uses the native dark mist alone, without bright dots");
+        check(resting == (1f, 0f, false), "Rest uses the native mist alone, without bright dots");
         check(striking == (1f, 1f, true), "A staff strike uses both native densities and the Plague material");
         check(JadeEmerald.Plague(JadeFlow.Quiet) == (0f, 0f, false) &&
             JadeEmerald.Plague((JadeFlow)255) == (0f, 0f, false), "Sheathing and unknown states stop all emission");
         var smoke = JadeEmerald.PlagueTint(.039f, .039f, .078f);
         var mask = JadeEmerald.PlagueTint(1.4528301f, 1.4528301f, 4f);
-        check(smoke.Y == .078f && mask.Y == 4f && smoke.X < smoke.Z && smoke.Z < smoke.Y &&
-            Math.Abs(mask.Z / mask.Y - smoke.Z / smoke.Y) < .00001f, "Keep native dark and HDR peaks in one emerald hue");
-        check(JadeEmerald.PlagueTint(0, 0, 0).Y < .04f, "The black accent must not turn into a luminous green point");
+        check(smoke.Y >= .82f && smoke.Y < 1f && mask.Y == 4f && smoke.X < smoke.Z && smoke.Z < smoke.Y &&
+            Math.Abs(mask.Z / mask.Y - smoke.Z / smoke.Y) < .00001f, "Lift dark mist while retaining the separate HDR sweep");
+        var black = JadeEmerald.PlagueTint(0, 0, 0);
+        check(black.Y >= .82f && black.Y <= 1f && black.X < .08f && black.Z > .28f && black.Z < .5f,
+            "Even black donor particles get an emerald midtone, below the HDR highlights");
         check(JadeEmerald.PlagueTint(float.NaN, 0, 1).IsFinite, "Invalid donor color cannot poison the material");
         var p = new Vec3[] {
             new(0,0,0), new(.02f,0,.44f), new(.02f,0,-.44f),
@@ -76,6 +79,8 @@ internal static class EmeraldTests
         if (active != null)
         {
             AssertLayout(model, active, check);
+            for (int section = 0; section < active.Sections; ++section)
+                check(EnclosesCore(active, section), $"Opaque back faces enclose the core in section {section}");
             check(active.Middle is > .133f and < .135f && active.Sections == 3 &&
                 active.Section(2) == (-active.Middle, active.Middle) &&
                 active.Grip.Submeshes.SelectMany(s => s.Indices)
@@ -86,6 +91,43 @@ internal static class EmeraldTests
         }
         check(JadeEmerald.Split(Read("emissive", "staff")) == null && JadeEmerald.Split(Read("classic", "glaive")) == null,
             "Alternate staff and glaive keep their authored materials");
+    }
+
+    // Sample the real mesh from the axis. With front faces culled every radial
+    // ray must meet an outward-facing wall beyond the core, never a reversed face.
+    private static bool EnclosesCore(JadeEmerald.Layout layout, int section)
+    {
+        var (start, end) = layout.Section(section);
+        var vertices = layout.Glass.Positions.Select(p => new Vector3(p.X, p.Y, p.Z)).ToArray();
+        var indices = layout.Glass.Submeshes[0].Indices;
+        for (int slice = 1; slice < 10; ++slice)
+        for (int step = 0; step < 32; ++step)
+        {
+            float angle = (step + .37f) * MathF.Tau / 32;
+            var dir = new Vector3(MathF.Cos(angle), MathF.Sin(angle), 0);
+            var origin = new Vector3(0, 0, start + (end - start) * slice / 10);
+            bool found = false;
+            for (int i = 0; i < indices.Length; i += 3)
+            {
+                var a = vertices[indices[i]];
+                var ab = vertices[indices[i + 1]] - a;
+                var ac = vertices[indices[i + 2]] - a;
+                var p = Vector3.Cross(dir, ac);
+                float det = Vector3.Dot(ab, p);
+                if (Math.Abs(det) < 1e-9f) continue;
+                var q = Vector3.Cross(origin - a, ab);
+                float u = Vector3.Dot(origin - a, p) / det;
+                float v = Vector3.Dot(dir, q) / det;
+                // The two halves of the central ring differ by ~60 nm at z=0.
+                const float epsilon = 1e-6f;
+                if (u < -epsilon || v < -epsilon || u + v > 1 + epsilon ||
+                    Vector3.Dot(ac, q) / det <= 0) continue;
+                if (det > 0) return false;
+                found = true;
+            }
+            if (!found) return false;
+        }
+        return true;
     }
 
     private static void AssertLayout(JadeMeshData model, JadeEmerald.Layout layout, Action<bool, string> check)

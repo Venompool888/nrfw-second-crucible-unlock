@@ -23,7 +23,7 @@ namespace NRFWJadeStaff
         private static int _viewThread;
         internal static float Volume;
         internal static bool HasHits => Ready && _samples?.HasHits == true;
-        internal static bool ReplacesNative(JadeTone tone, bool submitted) => _samples?.ReplacesNative(tone, submitted) == true;
+        internal static bool HasRecording(JadeTone tone) => _samples?.HasRecording(tone) == true;
         internal static bool Ready => _owned && !_failed && Volume > 0 &&
             Environment.CurrentManagedThreadId == _viewThread;
 

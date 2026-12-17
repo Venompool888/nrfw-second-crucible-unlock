@@ -101,7 +101,7 @@ namespace NRFWJadeStaff
             EnablePlagueParticles = category.CreateEntry("enable_staff_trail", true,
                 description: "Emerald Plague mist and sweep on the classic jade sections. Visual only.").Value;
             EnableEmeraldEnds = category.CreateEntry("enable_emerald_ends", true,
-                description: "Translucent jade with internal lights on the classic staff ends and bridge. Disable for the opaque version.").Value;
+                description: "Transparent jade surface with internal lights and an opaque inner wall. Disable to use the original staff material.").Value;
             _includeB1Opener = category.CreateEntry("include_b1_opener", JadeStaffPolicy.DefaultIncludeB1Opener,
                 description: "Include B1 opener in normal combo (false = seamless 3-stage B2->Spin->Kicks; true = 4-stage B1->B2->Spin->Kicks).").Value;
             _stockFillmore = category.CreateEntry("stock_fillmore_shop", true,

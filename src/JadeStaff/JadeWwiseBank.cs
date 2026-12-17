@@ -99,7 +99,7 @@ namespace NRFWJadeStaff
                 w.Write(new byte[] { 0, 0, 0, 0, 0, 1, 2, 3, 255 }); // no cone, direct/sends, LPF/HPF, spread
                 for (int i = 0; i < 12; i++) w.Write((byte)254); // project obstruction defaults
                 w.Write((byte)4);
-                Curve(w, 2, (0, 0), (distance == SwingDistance ? 5 : 8.75f, 0), (15, -.68f), (23, -.93f), (35, -1));
+                Curve(w, 2, (0, 0), (distance == SwingDistance ? 10 : 8.75f, 0), (15, -.68f), (23, -.93f), (35, -1));
                 Curve(w, 0, (0, 0), (10, 0), (18, 23), (35, 55));
                 Curve(w, 0, (0, 0), (10, 0), (16, 25), (35, 45));
                 Curve(w, 0, (0, 24), (5, 21), (11, 0), (35, 0));
@@ -120,7 +120,7 @@ namespace NRFWJadeStaff
                 w.Write(new byte[6]); // source flags, FX, metadata, attachments
                 w.Write(bus); w.Write(0); // direct output, no parent
                 w.Write(new byte[] { 0, 3, 0, 23, 70 }); // priority flags, voice, game send, attenuation ID
-                w.Write(gain - (motion ? 5f : 6f));
+                w.Write(motion ? gain : gain - 6f);
                 w.Write(motion ? -3f : -4f);
                 w.Write(motion ? SwingDistance : ContactDistance);
                 w.Write(new byte[] { 0, 3, 9, 3 }); // no ranges, listener-relative, 3D + attenuation, room sends

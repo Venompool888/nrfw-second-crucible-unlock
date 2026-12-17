@@ -10,6 +10,12 @@ internal static class StaffMixTests
     internal static void Run(Action<bool, string> check)
     {
         var dry = JadeStaffBank.Load(null);
+        foreach (var tone in new[] { JadeTone.Jab1, JadeTone.Jab2, JadeTone.Jab3, JadeTone.Sweep,
+            JadeTone.Spin, JadeTone.LowSweep, JadeTone.Cartwheel })
+            check(new JadeBeat(tone, 10, 15).NativeOnWeapon,
+                $"The registered weapon still plays {tone} when Wwise accepts a private take");
+        check(!new JadeBeat(JadeTone.Kick, 10, 15).NativeOnWeapon &&
+            !new JadeBeat(JadeTone.Away, 10, 15).NativeOnWeapon, "No weapon attack on kicks or retraction");
         check(JadeWwiseBank.Supports(0x07E60001, 0x00132188) &&
             !JadeWwiseBank.Supports(0x07E70001, 0x00132188) &&
             !JadeWwiseBank.Supports(0x07E60001, 0x00132189),
@@ -50,16 +56,16 @@ internal static class StaffMixTests
             Verify(mix, samples, .65f, check);
             Verify(JadeWwiseBank.Build(samples, .325f)!, samples, .325f, check);
             Verify(JadeWwiseBank.Build(samples, 2f)!, samples, 1, check);
-            check(samples.ReplacesNative(JadeTone.Sweep, true) && samples.ReplacesNative(JadeTone.LowSweep, true) &&
-                !samples.ReplacesNative(JadeTone.Sweep, false) && !samples.ReplacesNative(JadeTone.Spin, true) &&
-                !samples.ReplacesNative(JadeTone.Kick, true), "Successful recorded staff motion alone replaces its template cue");
+            check(samples.HasRecording(JadeTone.Sweep) && samples.HasRecording(JadeTone.LowSweep) &&
+                !samples.HasRecording(JadeTone.Spin) && !samples.HasRecording(JadeTone.Kick),
+                "Recorded sweeps remain distinct from synthesized motion and native kicks");
             // Earlier external folders called the cut from Cartwheel 'spin'. Never use that take for the overhead arc.
             var old = Path.Combine(folder, "spin-1.wav");
             File.Copy(created[0], old);
             created.Add(old);
             var legacy = JadeStaffBank.Load(root);
             check(legacy.Motion(JadeTone.Cartwheel, 0).Length == 481 &&
-                legacy.Motion(JadeTone.Spin, 0).Length != 481 && !legacy.ReplacesNative(JadeTone.Spin, true) &&
+                legacy.Motion(JadeTone.Spin, 0).Length != 481 && !legacy.HasRecording(JadeTone.Spin) &&
                 legacy.Motion(JadeTone.Away, 0).Length == 0, "Legacy cartwheel follows the vault once, without a fake return");
         }
         finally
@@ -79,10 +85,10 @@ internal static class StaffMixTests
         {
             int count = tone == JadeTone.Cartwheel ? 1 : tone <= JadeTone.Jab3 ? 2 : 3;
             var takes = Enumerable.Range(0, count).Select(i => samples.Motion(tone, i)).ToArray();
-            check(samples.ReplacesNative(tone, true) && !samples.ReplacesNative(tone, false) &&
+            check(samples.HasRecording(tone) &&
                 takes.Distinct().Count() == count && samples.Motion(tone, count) == takes[0] &&
                 takes.All(p => p.Length > 0 && p[0] == 0 && p[^1] == 0 && p.Max(x => Math.Abs((int)x)) is > 3000 and < 30000),
-                $"Clean edges, distinct takes and a single successful staff layer for {tone}");
+                $"Clean edges and distinct recorded takes for {tone}");
         }
         check(samples.Motion(JadeTone.Cartwheel, 0).Length > 320 * 48 &&
             samples.Motion(JadeTone.Spin, 0).Length < 175 * 48 && samples.Motion(JadeTone.Away, 0).Length < 150 * 48,
@@ -140,9 +146,9 @@ internal static class StaffMixTests
             int flags = props + 2 + count * 5;
             int curve = Node(U(At(70)), 14);
             bool swing = bus == 3645673635u;
-            check(MathF.Abs(BitConverter.ToSingle(b, At(0)) - (20 * MathF.Log10(trim) - (swing ? 5 : 6))) < .001f &&
+            check(MathF.Abs(BitConverter.ToSingle(b, At(0)) - (20 * MathF.Log10(trim) - (swing ? 0 : 6))) < .001f &&
                 BitConverter.ToSingle(b, At(23)) == (swing ? -3 : -4) &&
-                BitConverter.ToSingle(b, curve + 37) == (swing ? 5f : 8.75f),
+                BitConverter.ToSingle(b, curve + 37) == (swing ? 10f : 8.75f),
                 "Only the local trim affects voice level, preserving near-field range and room send");
             check(b[ev] == 1 && BitConverter.ToUInt16(b, action) == 0x403 && U(action + 10) == U(header + 4) &&
                 I(s) == 0x10001 && b[s + 4] == 0 && I(s + 9) == 52 + 2 * pcm.Length && U(s + 19) == bus &&
