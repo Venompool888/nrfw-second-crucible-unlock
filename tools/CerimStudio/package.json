@@ -1,0 +1,39 @@
+{
+  "name": "cerim-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "studio": "node scripts/bootstrap.mjs && vite web --config vite.config.mjs",
+    "studio:prepare": "node scripts/prepare.mjs",
+    "studio:import": "node scripts/import.mjs",
+    "studio:actor": "node scripts/wardrobe.mjs && dotnet run --project rig && node scripts/assemble.mjs",
+    "studio:sound": "node scripts/sound.mjs",
+    "studio:check": "tsc -p . && node scripts/bootstrap.mjs && node scripts/test.mjs",
+    "studio:render": "node scripts/bootstrap.mjs && node scripts/render.mjs",
+    "studio:deliver": "node scripts/bootstrap.mjs && node scripts/render.mjs --deliver",
+    "build": "vite build web --config vite.config.mjs",
+    "studio:smoke": "node scripts/bootstrap.mjs && node scripts/smoke.mjs"
+  },
+  "dependencies": {
+    "@mediapipe/tasks-vision": "0.10.32",
+    "lucide-react": "0.468.0",
+    "react": "^19.1.0",
+    "react-dom": "^19.1.0",
+    "three": "^0.175.0"
+  },
+  "devDependencies": {
+    "@gltf-transform/core": "4.2.1",
+    "@gltf-transform/functions": "4.2.1",
+    "@types/react": "^19.1.0",
+    "@types/react-dom": "^19.1.0",
+    "@types/three": "^0.175.0",
+    "@vitejs/plugin-react": "^4.4.1",
+    "playwright-core": "^1.65.2",
+    "typescript": "^5.8.2",
+    "vite": "^6.2.0"
+  }
+}

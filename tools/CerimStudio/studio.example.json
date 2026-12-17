@@ -1,0 +1,6 @@
+{
+  "gameRoot": "<game installation>",
+  "catalogRoot": "<local game-assets directory>",
+  "characterName": "<character preview name>",
+  "vgmstream": "vgmstream-cli"
+}
