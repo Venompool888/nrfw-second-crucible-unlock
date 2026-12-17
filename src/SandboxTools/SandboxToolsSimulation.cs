@@ -3,7 +3,10 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
+using Il2Cpp;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
+using Il2CppMoon.Forsaken;
+using Il2CppMoon.Pooling;
 using Il2CppMoon.TheLoop;
 using Il2CppPhoton.Deterministic;
 using Il2CppQuantum;
@@ -38,12 +41,22 @@ namespace SandboxTools
 
         private static readonly ConcurrentQueue<SimRequest> PendingSimRequests = new();
         private static readonly List<EntityRef> TrackedSpawns = new();
+        private static readonly ConcurrentQueue<CandidateSimRequest> PendingCandidateRequests = new();
+        private static readonly CandidateSandboxStateMachine CandidateStateMachine = new();
+        private static readonly object CandidateStateLock = new();
 
         private static long _heroRaw;
         private static int _sessionOfflineState; // 0 = unknown, 1 = offline solo, 2 = online/multiplayer
         private static int _spawnSpreadCounter;
         private static int _transformCompIndex = -1;
+        private static int _minionCompIndex = -1;
+        private static Il2CppSystem.Collections.Generic.List<EntityRef> _candidateEntityScanList;
         private static OriginAnchor _savedOrigin;
+        private static long _sessionGenerationCounter;
+        private static long _sessionGeneration;
+        private static long _nextCandidateRequestId;
+        private static long _preflightedSessionGeneration;
+        private static long _autoSoloAttemptedGeneration;
 
         // Snapshot fields read by IMGUI on the main thread
         private static volatile int _trackedSpawnCountSnapshot;
@@ -51,6 +64,7 @@ namespace SandboxTools
         private static volatile string _originSummarySnapshot = "未记录";
         private static volatile string _heroPosSummarySnapshot = "未进入世界";
         private static volatile string _sessionModeSnapshot = "待检测";
+        private static volatile string _candidateSoloSummarySnapshot = "空闲";
 
         // ---- Main-thread request enqueue helpers ----------------------------------------
 
@@ -84,6 +98,69 @@ namespace SandboxTools
             SetStatus("已请求清理全部已生成实体");
         }
 
+        internal static void EnqueueCandidatePreflightAll()
+        {
+            long id = Interlocked.Increment(ref _nextCandidateRequestId);
+            long gen = Interlocked.Read(ref _sessionGeneration);
+            PendingCandidateRequests.Enqueue(new CandidateSimRequest(id, CandidateRequestKind.PreflightAll, "", gen));
+            SetStatus("已请求候选全链路预检");
+        }
+
+        internal static void EnqueueCandidatePreflightOne(string key)
+        {
+            long id = Interlocked.Increment(ref _nextCandidateRequestId);
+            long gen = Interlocked.Read(ref _sessionGeneration);
+            PendingCandidateRequests.Enqueue(new CandidateSimRequest(id, CandidateRequestKind.PreflightOne, key ?? "", gen));
+            SetStatus("已请求候选预检：" + (key ?? "-"));
+        }
+
+        internal static void EnqueueCandidateSoloSpawn(string key)
+        {
+            long id = Interlocked.Increment(ref _nextCandidateRequestId);
+            long gen = Interlocked.Read(ref _sessionGeneration);
+            PendingCandidateRequests.Enqueue(new CandidateSimRequest(id, CandidateRequestKind.SoloSpawn, key ?? "", gen));
+            SetStatus("已请求受控单体沙盒测试：" + (key ?? "-"));
+        }
+
+        internal static void EnqueueCandidateSoloClear()
+        {
+            long id = Interlocked.Increment(ref _nextCandidateRequestId);
+            long gen = Interlocked.Read(ref _sessionGeneration);
+            PendingCandidateRequests.Enqueue(new CandidateSimRequest(id, CandidateRequestKind.SoloClear, "", gen));
+            SetStatus("已请求清理受控单体沙盒实体");
+        }
+
+        private static void TryWarmCandidateViewCacheMainThread()
+        {
+            try
+            {
+                RuntimeAssetResolutionContext ctx = Core.AssetCtx?.TryCast<RuntimeAssetResolutionContext>();
+                PoolingSystem pool = PoolingSystem.Active;
+                if (ctx == null || pool == null) return;
+                if (ViewPreflightCache.HasWarmSnapshotForCandidates(ctx.Pointer, pool.Pointer)) return;
+                ViewPreflightCache.RefreshOnMainThread();
+            }
+            catch (Exception e)
+            {
+                RecordRuntimeError("TryWarmCandidateViewCacheMainThread", e);
+            }
+        }
+
+        private static void PublishCandidateAppDomainSnapshot()
+        {
+            IReadOnlyDictionary<string, string> snapshot;
+            string soloSummary;
+            lock (CandidateStateLock)
+            {
+                snapshot = CandidateStateMachine.CreateStateSnapshot();
+                soloSummary = CandidateStateMachine.ActiveSolo != null
+                    ? "active:" + CandidateStateMachine.ActiveSolo.CandidateKey
+                    : "idle";
+            }
+            _candidateSoloSummarySnapshot = soloSummary;
+            AppDomain.CurrentDomain.SetData(CandidateRegistry.CandidateStateAppDomainKey, snapshot);
+        }
+
         private static void CaptureHeroMainThread()
         {
             try
@@ -114,6 +191,7 @@ namespace SandboxTools
             try
             {
                 while (PendingSimRequests.TryDequeue(out _)) { }
+                while (PendingCandidateRequests.TryDequeue(out _)) { }
                 TrackedSpawns.Clear();
                 _savedOrigin = default;
                 _spawnSpreadCounter = 0;
@@ -123,7 +201,17 @@ namespace SandboxTools
                 _originSummarySnapshot = "未记录";
                 _heroPosSummarySnapshot = "加载中";
                 _sessionModeSnapshot = "待检测";
-                Log("simulation session initialized: sandbox tracking state reset.");
+                long nextGen = Interlocked.Increment(ref _sessionGenerationCounter);
+                Interlocked.Exchange(ref _sessionGeneration, nextGen);
+                _preflightedSessionGeneration = 0;
+                _autoSoloAttemptedGeneration = 0;
+                ViewPreflightCache.Reset();
+                lock (CandidateStateLock)
+                {
+                    CandidateStateMachine.ResetForNewSession(nextGen, IntPtr.Zero, IntPtr.Zero);
+                }
+                PublishCandidateAppDomainSnapshot();
+                Log("simulation session initialized: sandbox tracking state reset (gen=" + nextGen + ").");
             }
             catch (Exception e)
             {
@@ -200,17 +288,28 @@ namespace SandboxTools
                 switch (decision.Action)
                 {
                     case CheatRouteAction.SpawnEnemy:
-                        ExecuteCheatSpawnEnemy(__0, __1, spawnData);
+                        if (CandidateRegistry.TryGetByNpcGuid(npcGuid, out CandidateSpec candidateSpec))
+                        {
+                            ExecuteCandidateCheatSpawn(__0, __1, candidateSpec, spawnData);
+                        }
+                        else
+                        {
+                            ExecuteCheatSpawnEnemy(__0, __1, spawnData);
+                        }
                         break;
 
                     case CheatRouteAction.DespawnTracked:
                         int cleared = ClearTrackedSpawnsInternal(__0);
-                        Log("cheat-router DespawnEnemies cleared " + cleared + " tracked sandbox entity(ies).");
-                        SetStatus("刷怪器已清理 " + cleared + " 个追踪实体");
+                        int candidateCleared = ClearCandidateEntitiesInternal(__0, "cheat-despawn");
+                        Log("cheat-router DespawnEnemies cleared " + cleared + " tracked + " + candidateCleared + " candidate entity(ies).");
+                        SetStatus("刷怪器已清理 " + (cleared + candidateCleared) + " 个追踪实体");
                         break;
 
                     case CheatRouteAction.DestroyTrackedEntity:
-                        DestroyTrackedEntityInternal(__0, command.Data.DestroyEntityData.Entity);
+                        if (!TryDestroyTrackedCandidateEntity(__0, command.Data.DestroyEntityData.Entity))
+                        {
+                            DestroyTrackedEntityInternal(__0, command.Data.DestroyEntityData.Entity);
+                        }
                         break;
                 }
 
@@ -286,6 +385,8 @@ namespace SandboxTools
                             break;
                     }
                 }
+
+                ProcessCandidateSimulationFrame(__0, hero, playerRef);
             }
             catch (Exception e)
             {
@@ -343,7 +444,7 @@ namespace SandboxTools
             else if (SandboxToolsPolicy.TryFindSpot(spotId, out ScenicSpotDefinition spot))
             {
                 FPVector3 targetPos = MakeFPVector3(spot.X, spot.Y, spot.Z);
-                FP targetRot = new FP { RawValue = (long)Math.Round(spot.Rotation * 65536.0) };
+                FP targetRot = new FP { RawValue = (long)System.Math.Round(spot.Rotation * 65536.0) };
                 TeleportAPI.TeleportToPosition(
                     frame,
                     playerRef,
@@ -601,24 +702,22 @@ namespace SandboxTools
 
         private static bool IsOfflineSinglePlayer(Frame frame)
         {
-            int state = _sessionOfflineState;
-            if (state != 0) return state == 1;
-
-            bool offline = false;
+            if (frame == null) return false;
+            bool confirmedOffline = false;
             try
             {
-                MoonQuantumGame game = frame.Game;
-                if (game != null)
-                {
-                    offline = game.IsOffline && frame.PlayerConnectedCount <= 1;
-                }
+                confirmedOffline = Nrfw.FrameWriteGate.Allows(frame) && frame.PlayerConnectedCount <= 1;
             }
             catch { }
 
-            _sessionOfflineState = offline ? 1 : 2;
-            _sessionModeSnapshot = offline ? "单机离线（已启用）" : "联机会话（沙盒写入已锁定）";
-            Log("session mode detected: offlineSolo=" + offline + "; players=" + frame.PlayerConnectedCount + "/" + frame.PlayerCount);
-            return offline;
+            int newState = confirmedOffline ? 1 : 2;
+            if (_sessionOfflineState != newState)
+            {
+                _sessionOfflineState = newState;
+                _sessionModeSnapshot = confirmedOffline ? "单机离线（已确认）" : "联机或未就绪（沙盒写入已锁定）";
+                Log("session mode updated: confirmedOfflineSolo=" + confirmedOffline + "; players=" + frame.PlayerConnectedCount + "/" + frame.PlayerCount);
+            }
+            return confirmedOffline;
         }
 
         private static EntityRef ResolveLocalHero(Frame frame, out PlayerRef playerRef)
@@ -631,7 +730,7 @@ namespace SandboxTools
             }
 
             // Fallback in single-player: scan player slots 0..PlayerCount-1.
-            int maxPlayers = Math.Min(frame.PlayerCount, 8);
+            int maxPlayers = System.Math.Min(frame.PlayerCount, 8);
             for (int i = 0; i < maxPlayers; i++)
             {
                 var pr = new PlayerRef { _index = i };
@@ -658,9 +757,455 @@ namespace SandboxTools
         private static FPVector3 MakeFPVector3(float x, float y, float z) =>
             new FPVector3
             {
-                X = new FP { RawValue = (long)Math.Round(x * 65536.0) },
-                Y = new FP { RawValue = (long)Math.Round(y * 65536.0) },
-                Z = new FP { RawValue = (long)Math.Round(z * 65536.0) },
+                X = new FP { RawValue = (long)System.Math.Round(x * 65536.0) },
+                Y = new FP { RawValue = (long)System.Math.Round(y * 65536.0) },
+                Z = new FP { RawValue = (long)System.Math.Round(z * 65536.0) },
             };
+
+        // ---- Candidate Full-Chain Preflight & Controlled Solo Sandbox -------------------
+
+        private static CandidateSessionContext BuildCandidateSessionContext(Frame frame)
+        {
+            long gen = Interlocked.Read(ref _sessionGeneration);
+            bool confirmedReady = Nrfw.FrameWriteGate.Allows(frame);
+            MoonQuantumGame game = frame?.Game;
+            bool offlineSolo = game != null && game.IsOffline && frame.PlayerConnectedCount <= 1;
+            IntPtr gamePtr = game != null ? game.Pointer : IntPtr.Zero;
+            IntPtr storagePtr = frame?.InstanceDataStorage != null ? frame.InstanceDataStorage.Pointer : IntPtr.Zero;
+            return new CandidateSessionContext(
+                confirmedReady,
+                offlineSolo,
+                frame != null && frame.IsVerified,
+                frame != null ? frame.PlayerConnectedCount : 0,
+                gen,
+                gamePtr,
+                storagePtr);
+        }
+
+        private static void ProcessCandidateSimulationFrame(Frame frame, EntityRef hero, PlayerRef playerRef)
+        {
+            CandidateSessionContext ctx = BuildCandidateSessionContext(frame);
+            if (ctx.IsConfirmedReady && ctx.IsOfflineSolo && ctx.IsVerifiedFrame && ctx.GamePointer != IntPtr.Zero && ctx.StoragePointer != IntPtr.Zero)
+            {
+                bool changed = false;
+                ulong activePrimaryRaw = 0;
+                lock (CandidateStateLock)
+                {
+                    CandidateStateMachine.BindFramePointers(ctx.GamePointer, ctx.StoragePointer);
+                    if (CandidateStateMachine.ActiveSolo != null)
+                    {
+                        activePrimaryRaw = CandidateStateMachine.ActiveSolo.PrimaryEntityRaw;
+                    }
+                }
+
+                if (activePrimaryRaw != 0)
+                {
+                    TrackCandidateDerivatives(frame, activePrimaryRaw);
+                    string completedKey;
+                    bool completed;
+                    lock (CandidateStateLock)
+                    {
+                        completed = CandidateStateMachine.PruneAndCheckSoloCompleted(
+                            raw => frame.Exists(new EntityRef { Raw = raw }),
+                            raw => AiUtils.ExistsAlive(frame, new EntityRef { Raw = raw }),
+                            out completedKey);
+                    }
+                    if (completed && !string.IsNullOrEmpty(completedKey))
+                    {
+                        changed = true;
+                        Log(CandidatePreflightFormatter.FormatStructuredLog(
+                            "complete",
+                            new PreflightResult
+                            {
+                                Key = completedKey,
+                                NpcDisplay = completedKey,
+                                ViewDisplay = "-",
+                                AvatarDisplay = "-",
+                                CostumeDisplay = "-",
+                                Passed = true,
+                            },
+                            "solo_passed",
+                            "primary-and-derivatives-cleared"));
+                        SetStatus("候选单体测试完成：" + completedKey);
+                    }
+                }
+
+                long currentGen = ctx.SessionGeneration;
+                if (_self?._prefCandidatePreflightOnReady?.Value == true &&
+                    _preflightedSessionGeneration != currentGen &&
+                    Core.AssetCtx != null &&
+                    PoolingSystem.Active != null &&
+                    ViewPreflightCache.HasWarmSnapshotForCandidates(Core.AssetCtx.Pointer, PoolingSystem.Active.Pointer))
+                {
+                    _preflightedSessionGeneration = currentGen;
+                    RunCandidatePreflightAll(frame);
+                    changed = true;
+                }
+
+                string autoPreset = _self?._prefCandidateSoloPreset?.Value;
+                if (_self?._prefCandidateSoloEnabled?.Value == true &&
+                    !string.IsNullOrWhiteSpace(autoPreset) &&
+                    _autoSoloAttemptedGeneration != currentGen &&
+                    _preflightedSessionGeneration == currentGen &&
+                    hero.IsValid &&
+                    playerRef.IsValid)
+                {
+                    _autoSoloAttemptedGeneration = currentGen;
+                    if (CandidateRegistry.TryGetByKey(autoPreset.Trim(), out CandidateSpec autoSpec))
+                    {
+                        EnqueueCandidateSoloSpawn(autoSpec.Key);
+                    }
+                    else
+                    {
+                        Warn("[candidate] op=reject key=" + autoPreset.Trim() + " npc=- view=- avatar=- costume=- result=rejected reason=unknown-candidate-preset");
+                    }
+                }
+
+                if (changed)
+                {
+                    PublishCandidateAppDomainSnapshot();
+                }
+            }
+
+            while (PendingCandidateRequests.TryDequeue(out CandidateSimRequest req))
+            {
+                string rejectReason;
+                bool allowed;
+                lock (CandidateStateLock)
+                {
+                    allowed = CandidateStateMachine.TryBeginConsumeRequest(req, ctx, out rejectReason);
+                }
+
+                if (!allowed)
+                {
+                    Log(CandidatePreflightFormatter.FormatStructuredLog(
+                        "reject",
+                        new PreflightResult
+                        {
+                            Key = string.IsNullOrWhiteSpace(req.CandidateKey) ? "-" : req.CandidateKey,
+                            NpcDisplay = "-",
+                            ViewDisplay = "-",
+                            AvatarDisplay = "-",
+                            CostumeDisplay = "-",
+                        },
+                        "rejected",
+                        rejectReason));
+                    SetStatus("候选请求已拒绝：" + rejectReason);
+                    continue;
+                }
+
+                switch (req.Kind)
+                {
+                    case CandidateRequestKind.PreflightAll:
+                        RunCandidatePreflightAll(frame);
+                        PublishCandidateAppDomainSnapshot();
+                        break;
+
+                    case CandidateRequestKind.PreflightOne:
+                        if (CandidateRegistry.TryGetByKey(req.CandidateKey, out CandidateSpec oneSpec))
+                        {
+                            RunCandidatePreflightOne(frame, oneSpec);
+                            PublishCandidateAppDomainSnapshot();
+                        }
+                        break;
+
+                    case CandidateRequestKind.SoloSpawn:
+                        if (_self?._prefCandidateSoloEnabled?.Value != true)
+                        {
+                            Log(CandidatePreflightFormatter.FormatStructuredLog(
+                                "reject",
+                                new PreflightResult { Key = req.CandidateKey },
+                                "rejected",
+                                "candidate-solo-entry-disabled"));
+                            break;
+                        }
+                        if (!hero.IsValid || !playerRef.IsValid)
+                        {
+                            Log(CandidatePreflightFormatter.FormatStructuredLog(
+                                "reject",
+                                new PreflightResult { Key = req.CandidateKey },
+                                "rejected",
+                                "local-hero-not-ready"));
+                            break;
+                        }
+                        if (CandidateRegistry.TryGetByKey(req.CandidateKey, out CandidateSpec spawnSpec))
+                        {
+                            ExecuteCandidateSoloSpawn(frame, hero, spawnSpec, default, default, useForwardPos: true, source: "solo-entry");
+                        }
+                        break;
+
+                    case CandidateRequestKind.SoloClear:
+                        int cleared = ClearCandidateEntitiesInternal(frame, "solo-clear");
+                        SetStatus("已清理受控单体候选实体：" + cleared + " 个");
+                        PublishCandidateAppDomainSnapshot();
+                        break;
+                }
+            }
+        }
+
+        private static unsafe void TrackCandidateDerivatives(Frame frame, ulong activePrimaryRaw)
+        {
+            if (frame == null || activePrimaryRaw == 0) return;
+            try
+            {
+                if (_minionCompIndex <= 0)
+                    _minionCompIndex = ComponentTypeId.GetComponentIndex("MinionComponent");
+                if (_minionCompIndex <= 0) return;
+
+                _candidateEntityScanList ??= new Il2CppSystem.Collections.Generic.List<EntityRef>(256);
+                _candidateEntityScanList.Clear();
+                frame.GetAllEntityRefs(_candidateEntityScanList);
+
+                int count = _candidateEntityScanList.Count;
+                for (int i = 0; i < count; i++)
+                {
+                    EntityRef minion = _candidateEntityScanList[i];
+                    if (!minion.IsValid || minion.Raw == activePrimaryRaw) continue;
+                    if (!frame.Has(minion, _minionCompIndex)) continue;
+                    MinionComponent* comp = (MinionComponent*)frame.GetPointer(minion, _minionCompIndex);
+                    if (comp == null || comp->Parent.Raw != activePrimaryRaw) continue;
+                    bool added;
+                    lock (CandidateStateLock)
+                    {
+                        added = CandidateStateMachine.RecordDerivativeEntity(minion.Raw);
+                    }
+                    if (added)
+                    {
+                        Log("[candidate] op=derivative key=" + (CandidateStateMachine.ActiveSolo?.CandidateKey ?? "-") +
+                            " primary=" + activePrimaryRaw + " derivative=" + minion.Raw + " result=tracked reason=minion-parent-match");
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                RecordRuntimeError("TrackCandidateDerivatives", e);
+            }
+        }
+
+        private static void RunCandidatePreflightAll(Frame frame)
+        {
+            int passedCount = 0;
+            foreach (CandidateSpec spec in CandidateRegistry.Candidates)
+            {
+                PreflightResult result = RunCandidatePreflightOne(frame, spec);
+                if (result.Passed) passedCount++;
+            }
+            Log("[candidate] preflight summary: passed=" + passedCount + "/" + CandidateRegistry.Candidates.Length);
+            SetStatus("候选预检完成：" + passedCount + "/" + CandidateRegistry.Candidates.Length + " 通过");
+        }
+
+        private static PreflightResult RunCandidatePreflightOne(Frame frame, CandidateSpec spec)
+        {
+            var reader = new SandboxCandidateAssetReader(frame);
+            PreflightResult result = CandidatePreflightEngine.Verify(spec, reader);
+            lock (CandidateStateLock)
+            {
+                CandidateStateMachine.RecordPreflightResult(result);
+            }
+            Log(CandidatePreflightFormatter.FormatStructuredLog("preflight", result));
+            return result;
+        }
+
+        private static unsafe void ExecuteCandidateCheatSpawn(
+            Frame frame,
+            int playerIndex,
+            CandidateSpec spec,
+            SpawnEnemyCheatData spawnData)
+        {
+            CandidateSessionContext ctx = BuildCandidateSessionContext(frame);
+            if (!ctx.IsConfirmedReady || !ctx.IsOfflineSolo || !ctx.IsVerifiedFrame || ctx.PlayerConnectedCount > 1)
+            {
+                Log(CandidatePreflightFormatter.FormatStructuredLog(
+                    "reject",
+                    new PreflightResult { Key = spec.Key, NpcDisplay = spec.NpcAssetName + ":" + spec.NpcGuid },
+                    "rejected",
+                    !ctx.IsConfirmedReady ? "excavation-mode-not-confirmed-ready" : "session-gate-blocked"));
+                return;
+            }
+            if (_self?._prefCandidateSoloEnabled?.Value != true)
+            {
+                Log(CandidatePreflightFormatter.FormatStructuredLog(
+                    "reject",
+                    new PreflightResult { Key = spec.Key, NpcDisplay = spec.NpcAssetName + ":" + spec.NpcGuid },
+                    "rejected",
+                    "candidate-solo-entry-disabled"));
+                return;
+            }
+            lock (CandidateStateLock)
+            {
+                CandidateStateMachine.BindFramePointers(ctx.GamePointer, ctx.StoragePointer);
+                if (CandidateStateMachine.HasAnyActiveSolo)
+                {
+                    Log(CandidatePreflightFormatter.FormatStructuredLog(
+                        "reject",
+                        new PreflightResult { Key = spec.Key, NpcDisplay = spec.NpcAssetName + ":" + spec.NpcGuid },
+                        "rejected",
+                        "solo-active-cap-reached"));
+                    SetStatus("候选单体测试已有激活个体，请先清理后再生成");
+                    return;
+                }
+            }
+
+            var playerRef = new PlayerRef { _index = playerIndex };
+            EntityRef hero = frame.GetPlayerHero(playerRef);
+            if (!hero.IsValid) hero = ResolveLocalHero(frame, out _);
+            if (!hero.IsValid)
+            {
+                Warn("candidate cheat spawn aborted: no valid hero entity.");
+                return;
+            }
+
+            FPVector3 targetPos = spawnData.Position;
+            bool useForward = targetPos.X.RawValue == 0 && targetPos.Y.RawValue == 0 && targetPos.Z.RawValue == 0;
+            ExecuteCandidateSoloSpawn(frame, hero, spec, targetPos, spawnData.AngleRotation, useForward, "EnemySelectionScreen:candidate");
+        }
+
+        private static unsafe void ExecuteCandidateSoloSpawn(
+            Frame frame,
+            EntityRef hero,
+            CandidateSpec spec,
+            FPVector3 explicitPos,
+            FP explicitRot,
+            bool useForwardPos,
+            string source)
+        {
+            PreflightResult preflight = RunCandidatePreflightOne(frame, spec);
+            if (!preflight.Passed)
+            {
+                Log(CandidatePreflightFormatter.FormatStructuredLog("spawn", preflight, "rejected", preflight.Reason));
+                SetStatus("候选预检未通过（已拒绝生成）：" + spec.Key + " -> " + preflight.Reason);
+                PublishCandidateAppDomainSnapshot();
+                return;
+            }
+
+            EntityRef scopeEntity = StreamingAPI.FindScopeEntityForChunkContainingEntity(frame, hero);
+            if (!scopeEntity.IsValid)
+            {
+                Log(CandidatePreflightFormatter.FormatStructuredLog("spawn", preflight, "rejected", "invalid-chunk-scope"));
+                return;
+            }
+
+            FPVector3 desiredPos = explicitPos;
+            FP facing = explicitRot;
+            if (useForwardPos)
+            {
+                TransformComponent* heroTransform = GetSimTransform(frame, hero);
+                if (heroTransform == null)
+                {
+                    Log(CandidatePreflightFormatter.FormatStructuredLog("spawn", preflight, "rejected", "missing-hero-transform"));
+                    return;
+                }
+                FPVector3 hp = heroTransform->RawPosition;
+                FPVector3 hf = heroTransform->Forward;
+                var (sx, sy, sz) = SandboxToolsPolicy.ComputeForwardSpawnPosition(
+                    (float)(hp.X.RawValue / 65536.0),
+                    (float)(hp.Y.RawValue / 65536.0),
+                    (float)(hp.Z.RawValue / 65536.0),
+                    (float)(hf.X.RawValue / 65536.0),
+                    (float)(hf.Z.RawValue / 65536.0),
+                    _settings.SpawnForwardDistance,
+                    0);
+                desiredPos = MakeFPVector3(sx, sy, sz);
+                facing = heroTransform->Rotation;
+            }
+
+            FPVector3 snappedPos = SpawningAPI.SnapPositionToGround(frame, desiredPos);
+            var npcRef = new AssetRefNpcData { Id = new AssetGuid { Value = spec.NpcGuid } };
+            EntityRef spawned = SpawningAPI.SpawnEntity(
+                frame,
+                npcRef,
+                snappedPos,
+                facing,
+                scopeEntity,
+                EnemyDifficulty.Normal);
+
+            if (!spawned.IsValid)
+            {
+                Log(CandidatePreflightFormatter.FormatStructuredLog("spawn", preflight, "fail", "spawn-entity-returned-invalid"));
+                SetStatus("候选生成失败：" + spec.Key);
+                PublishCandidateAppDomainSnapshot();
+                return;
+            }
+
+            SpawningAPI.AddDespawnOnCulledComponent(frame, spawned);
+            bool recorded;
+            long gen = Interlocked.Read(ref _sessionGeneration);
+            lock (CandidateStateLock)
+            {
+                recorded = CandidateStateMachine.RecordSoloSpawned(spec.Key, gen, spawned.Raw);
+            }
+            if (!recorded)
+            {
+                if (frame.Exists(spawned)) frame.Destroy(spawned);
+                Log(CandidatePreflightFormatter.FormatStructuredLog("spawn", preflight, "rejected", "state-machine-solo-record-failed"));
+                PublishCandidateAppDomainSnapshot();
+                return;
+            }
+
+            Log(CandidatePreflightFormatter.FormatStructuredLog("spawn", preflight, "spawned", source + ":entity=" + spawned.Raw));
+            SetStatus("已生成候选单体：" + spec.DisplayName + "（entity=" + spawned.Raw + "）");
+            PublishCandidateAppDomainSnapshot();
+        }
+
+        private static int ClearCandidateEntitiesInternal(Frame frame, string reason)
+        {
+            ulong[] toDestroy;
+            string clearedKey;
+            lock (CandidateStateLock)
+            {
+                toDestroy = CandidateStateMachine.TakeEntitiesToClear(out clearedKey);
+            }
+
+            int destroyed = 0;
+            for (int i = 0; i < toDestroy.Length; i++)
+            {
+                var entity = new EntityRef { Raw = toDestroy[i] };
+                if (entity.IsValid && frame.Exists(entity))
+                {
+                    frame.Destroy(entity);
+                    destroyed++;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(clearedKey))
+            {
+                Log(CandidatePreflightFormatter.FormatStructuredLog(
+                    "clear",
+                    new PreflightResult
+                    {
+                        Key = clearedKey,
+                        NpcDisplay = clearedKey,
+                        ViewDisplay = "-",
+                        AvatarDisplay = "-",
+                        CostumeDisplay = "-",
+                    },
+                    "cleared",
+                    reason + ":destroyed=" + destroyed));
+            }
+            return destroyed;
+        }
+
+        private static bool TryDestroyTrackedCandidateEntity(Frame frame, EntityRef target)
+        {
+            if (!target.IsValid) return false;
+            bool isTracked;
+            lock (CandidateStateLock)
+            {
+                isTracked = CandidateStateMachine.IsTrackedEntity(target.Raw);
+            }
+            if (!isTracked) return false;
+
+            if (CandidateStateMachine.ActiveSolo != null && CandidateStateMachine.ActiveSolo.PrimaryEntityRaw == target.Raw)
+            {
+                ClearCandidateEntitiesInternal(frame, "cheat-destroy-primary");
+            }
+            else if (frame.Exists(target))
+            {
+                frame.Destroy(target);
+                Log("[candidate] op=clear-derivative entity=" + target.Raw + " result=cleared reason=cheat-destroy");
+            }
+            PublishCandidateAppDomainSnapshot();
+            return true;
+        }
     }
 }

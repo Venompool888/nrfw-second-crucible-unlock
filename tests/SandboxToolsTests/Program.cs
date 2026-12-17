@@ -33,6 +33,9 @@ namespace SandboxToolsTests
             TestSettingsNormalizationAndConflictGuard();
             TestBuildGuardValidation();
             TestHookPlanSafetyInvariants();
+            TestCandidateRegistryAndIsolation();
+            TestCandidatePreflightEnginePositiveAndNegative();
+            TestCandidateSandboxStateMachineGatesAndLifecycle();
 
             Console.WriteLine($"SUMMARY: {_checks} checks, {_failures} failures.");
             return _failures == 0 ? 0 : 1;
@@ -289,6 +292,427 @@ namespace SandboxToolsTests
             }
             Check(!patchesFoldedStub, "safety invariant: hook plan NEVER directly patches 3-byte folded stub ExecuteCheatPlayerCommand (0x009D7000)");
             Check(patchesDispatcher, "hook plan prefixes live CommandProcessingSystem.DispatchPlayerCommand (0x06041CB0)");
+        }
+
+        private static void TestCandidateRegistryAndIsolation()
+        {
+            Check(CandidateRegistry.Candidates.Length == 4, "candidate registry registers exactly 4 Batch 1A/1B native humanoids");
+            Check(CandidateRegistry.ValidateRegistry(CandidateRegistry.Candidates, out string regErr),
+                "CandidateRegistry.ValidateRegistry passes (" + regErr + ")");
+
+            Check(CandidateRegistry.TryGetByKey("bandit_axe_a", out var axe) && axe.NpcGuid == 4378622706775177073L,
+                "TryGetByKey resolves bandit_axe_a exact GUID");
+            Check(CandidateRegistry.TryGetByKey("bandit_spear_a", out var spear) && spear.Costume.ExpectedVariation == 1,
+                "TryGetByKey resolves bandit_spear_a with variation=1");
+            Check(CandidateRegistry.TryGetByKey("bandit_bow", out var bow) && bow.MainWeaponGuid == 22204043429783986L,
+                "TryGetByKey resolves bandit_bow with enemyBowData");
+            Check(CandidateRegistry.TryGetByNpcGuid(4272911250869278791L, out var katana) && katana.Key == "humanoid_katana_a",
+                "TryGetByNpcGuid resolves humanoid_katana_a");
+            Check(!CandidateRegistry.TryGetByKey("unknown_candidate", out _), "negative: TryGetByKey rejects unknown candidate");
+
+            // Negative counter-examples for ValidateRegistry
+            Check(!CandidateRegistry.ValidateRegistry(Array.Empty<CandidateSpec>(), out _),
+                "negative: ValidateRegistry rejects empty candidate list");
+
+            var dupKeyList = new[] { axe, axe };
+            Check(!CandidateRegistry.ValidateRegistry(dupKeyList, out _),
+                "negative: ValidateRegistry rejects duplicate candidate key");
+
+            var strippedSpec = new CandidateSpec(
+                "bad_stripped", "Bad", "bad", CandidateBatch.Batch1A, CandidateKind.Humanoid,
+                CandidateRegistry.KnownStrippedGuids[0], CandidateRegistry.HumanoidDataEntityGuid, 1L, 2L, 0L, 0L, 1,
+                new CandidateCostumeRequirement("humanoidEnemyViewBase", "humanoidAvatar", "x", -1));
+            Check(!CandidateRegistry.ValidateRegistry(new[] { strippedSpec }, out _),
+                "negative: ValidateRegistry rejects known stripped GUID");
+
+            var humanoidNoWeapon = new CandidateSpec(
+                "bad_no_weapon", "Bad", "bad", CandidateBatch.Batch1A, CandidateKind.Humanoid,
+                111L, CandidateRegistry.HumanoidDataEntityGuid, 222L, 0L, 0L, 0L, 1,
+                new CandidateCostumeRequirement("humanoidEnemyViewBase", "humanoidAvatar", "x", -1));
+            Check(!CandidateRegistry.ValidateRegistry(new[] { humanoidNoWeapon }, out _),
+                "negative: ValidateRegistry rejects Humanoid without MainWeaponGuid");
+        }
+
+        private sealed class FakeCandidateReader : ICandidateAssetReader
+        {
+            public HashSet<long> Stripped { get; } = new HashSet<long>();
+            public Dictionary<long, PreflightNpcInfo> Npcs { get; } = new Dictionary<long, PreflightNpcInfo>();
+            public Dictionary<long, PreflightEntityInfo> Entities { get; } = new Dictionary<long, PreflightEntityInfo>();
+            public Dictionary<long, PreflightControllerInfo> Controllers { get; } = new Dictionary<long, PreflightControllerInfo>();
+            public Dictionary<long, PreflightWeaponInfo> Weapons { get; } = new Dictionary<long, PreflightWeaponInfo>();
+            public Dictionary<long, PreflightViewInfo> Views { get; } = new Dictionary<long, PreflightViewInfo>();
+            public Dictionary<long, PreflightActionInfo> Actions { get; } = new Dictionary<long, PreflightActionInfo>();
+            public HashSet<long> Projectiles { get; } = new HashSet<long>();
+            public Dictionary<long, HashSet<long>> WeaponColliders { get; } = new Dictionary<long, HashSet<long>>();
+            public Dictionary<long, PreflightDamageResolverInfo> DamageResolvers { get; } = new Dictionary<long, PreflightDamageResolverInfo>();
+
+            public bool IsGuidStripped(long guid) => Stripped.Contains(guid);
+            public PreflightNpcInfo ReadNpc(long npcGuid) => Npcs.TryGetValue(npcGuid, out var v) ? v : null;
+            public PreflightEntityInfo ReadEntity(long entityGuid) => Entities.TryGetValue(entityGuid, out var v) ? v : null;
+            public PreflightControllerInfo ReadController(long controllerGuid) => Controllers.TryGetValue(controllerGuid, out var v) ? v : null;
+            public PreflightWeaponInfo ReadWeapon(long weaponGuid) => Weapons.TryGetValue(weaponGuid, out var v) ? v : null;
+            public PreflightViewInfo ReadView(long viewGuid, long fallbackEntityViewGuid)
+            {
+                long k = viewGuid > 0 ? viewGuid : fallbackEntityViewGuid;
+                return Views.TryGetValue(k, out var v) ? v : null;
+            }
+            public PreflightActionInfo ReadAction(long actionGuid) => Actions.TryGetValue(actionGuid, out var v) ? v : null;
+            public bool ProjectileExists(long projectileGuid) => Projectiles.Contains(projectileGuid);
+            public bool WeaponColliderDataExists(long weaponColliderDataGuid) => WeaponColliders.ContainsKey(weaponColliderDataGuid);
+            public bool HasWeaponCollider(long weaponColliderDataGuid, long colliderIdGuid) =>
+                WeaponColliders.TryGetValue(weaponColliderDataGuid, out var set) && set.Contains(colliderIdGuid);
+            public PreflightDamageResolverInfo ReadDamageResolver(long damageResolverGuid) =>
+                DamageResolvers.TryGetValue(damageResolverGuid, out var v) ? v : null;
+        }
+
+        private static FakeCandidateReader BuildHealthyBatch1Reader()
+        {
+            var r = new FakeCandidateReader();
+
+            const long defaultViewGuid = 70001L;
+            const long armoredViewGuid = 70002L;
+            const long damageResolverGuid = 80001L;
+            const long hitReactGuid = 81001L;
+            const long deathReactGuid = 81002L;
+            const long weaponColliderDataGuid = 82001L;
+            const long colliderIdGuid = 82002L;
+            const long bowProjectileGuid = 83001L;
+
+            r.Entities[CandidateRegistry.HumanoidDataEntityGuid] = new PreflightEntityInfo
+            {
+                Guid = CandidateRegistry.HumanoidDataEntityGuid,
+                Name = "humanoidData",
+                IsHumanoid = true,
+                ViewDataGuid = defaultViewGuid,
+                DamageResolverGuid = damageResolverGuid,
+                HasCollisionShape = true,
+                DamageReceiverCount = 1,
+            };
+
+            r.DamageResolvers[damageResolverGuid] = new PreflightDamageResolverInfo
+            {
+                Guid = damageResolverGuid,
+                DefaultHitReactionGuid = hitReactGuid,
+                DeathHitReactionGuid = deathReactGuid,
+            };
+            r.Actions[hitReactGuid] = new PreflightActionInfo { Guid = hitReactGuid, Name = "defaultHit" };
+            r.Actions[deathReactGuid] = new PreflightActionInfo { Guid = deathReactGuid, Name = "defaultDeath" };
+
+            r.WeaponColliders[weaponColliderDataGuid] = new HashSet<long> { colliderIdGuid };
+            r.Projectiles.Add(bowProjectileGuid);
+
+            r.Views[defaultViewGuid] = new PreflightViewInfo
+            {
+                ViewGuid = defaultViewGuid,
+                ViewName = "humanoidEnemyViewData",
+                ExistsInSimulation = true,
+                WrapperLoaded = true,
+                PrefabResolved = true,
+                PrefabName = "humanoidEnemyViewBase",
+                AvatarName = "humanoidAvatar",
+                CostumeSummary = "items=4,sets=0,var=-1",
+                CostumeVariation = -1,
+                CostumeWearableCount = 4,
+                SubNodeNames = new[] { "humanoidAvatar" },
+                ActiveSubNodeNames = new[] { "humanoidAvatar" },
+            };
+            r.Views[armoredViewGuid] = new PreflightViewInfo
+            {
+                ViewGuid = armoredViewGuid,
+                ViewName = "humanoidEnemyArmoredViewData",
+                ExistsInSimulation = true,
+                WrapperLoaded = true,
+                PrefabResolved = true,
+                PrefabName = "humanoidEnemyViewBaseArmoredVariant",
+                AvatarName = "humanoidAvatar",
+                CostumeSummary = "items=4,sets=0,var=1",
+                CostumeVariation = 1,
+                CostumeWearableCount = 4,
+                SubNodeNames = new[] { "humanoidAvatar" },
+                ActiveSubNodeNames = new[] { "humanoidAvatar" },
+            };
+
+            long actionBase = 90000L;
+            foreach (CandidateSpec spec in CandidateRegistry.Candidates)
+            {
+                long viewOverride = spec.Key == "bandit_spear_a" ? armoredViewGuid : defaultViewGuid;
+                r.Npcs[spec.NpcGuid] = new PreflightNpcInfo
+                {
+                    Guid = spec.NpcGuid,
+                    Name = spec.NpcAssetName,
+                    IsHumanoid = true,
+                    EntityGuid = spec.EntityGuid,
+                    ControllerGuid = spec.ControllerGuid,
+                    ViewDataOverrideGuid = viewOverride,
+                    TeamGuid = 12345L,
+                };
+
+                long ctrlAction = ++actionBase;
+                long weaponAction = ++actionBase;
+                long followupAction = ++actionBase;
+
+                r.Controllers[spec.ControllerGuid] = new PreflightControllerInfo
+                {
+                    Guid = spec.ControllerGuid,
+                    Name = "ctrl_" + spec.Key,
+                    IsHumanoid = true,
+                    MainWeaponGuid = spec.MainWeaponGuid,
+                    OffhandWeaponGuid = spec.OffhandWeaponGuid,
+                    ActionGuids = new[] { ctrlAction },
+                };
+
+                r.Weapons[spec.MainWeaponGuid] = new PreflightWeaponInfo
+                {
+                    Guid = spec.MainWeaponGuid,
+                    Name = "main_" + spec.Key,
+                    WeaponColliderDataGuid = weaponColliderDataGuid,
+                    ActionGuids = new[] { weaponAction },
+                };
+                if (spec.OffhandWeaponGuid > 0)
+                {
+                    r.Weapons[spec.OffhandWeaponGuid] = new PreflightWeaponInfo
+                    {
+                        Guid = spec.OffhandWeaponGuid,
+                        Name = "off_" + spec.Key,
+                        WeaponColliderDataGuid = weaponColliderDataGuid,
+                        ActionGuids = Array.Empty<long>(),
+                    };
+                }
+
+                r.Actions[ctrlAction] = new PreflightActionInfo { Guid = ctrlAction, Name = "idle_" + spec.Key };
+                r.Actions[weaponAction] = new PreflightActionInfo
+                {
+                    Guid = weaponAction,
+                    Name = "attack_" + spec.Key,
+                    FollowupActionGuids = new[] { followupAction },
+                    ProjectileGuids = spec.Key == "bandit_bow" ? new[] { bowProjectileGuid } : Array.Empty<long>(),
+                    WeaponColliders = new[] { new PreflightColliderRef(colliderIdGuid, isOptional: false) },
+                };
+                r.Actions[followupAction] = new PreflightActionInfo
+                {
+                    Guid = followupAction,
+                    Name = "combo_" + spec.Key,
+                    WeaponColliders = new[] { new PreflightColliderRef(colliderIdGuid, isOptional: false) },
+                };
+            }
+            return r;
+        }
+
+        private static void TestCandidatePreflightEnginePositiveAndNegative()
+        {
+            var healthy = BuildHealthyBatch1Reader();
+            foreach (CandidateSpec spec in CandidateRegistry.Candidates)
+            {
+                PreflightResult res = CandidatePreflightEngine.Verify(spec, healthy);
+                Check(res.Passed && res.FailedStage == PreflightStage.None && res.CheckedActions >= 3 && res.CheckedFollowups >= 1 && res.CheckedColliders >= 2,
+                    "preflight passes full chain for " + spec.Key + " (actions=" + res.CheckedActions + ", colliders=" + res.CheckedColliders + ")");
+                string logLine = CandidatePreflightFormatter.FormatStructuredLog("preflight", res);
+                Check(logLine.Contains("key=" + spec.Key, StringComparison.Ordinal) &&
+                      logLine.Contains("npc=" + spec.NpcAssetName + ":" + spec.NpcGuid, StringComparison.Ordinal) &&
+                      logLine.Contains("view=", StringComparison.Ordinal) &&
+                      logLine.Contains("avatar=humanoidAvatar", StringComparison.Ordinal) &&
+                      logLine.Contains("costume=", StringComparison.Ordinal) &&
+                      logLine.Contains("result=pass", StringComparison.Ordinal) &&
+                      logLine.Contains("reason=ok", StringComparison.Ordinal),
+                    "structured log emits required fields for " + spec.Key);
+            }
+
+            CandidateRegistry.TryGetByKey("bandit_bow", out var bow);
+            Check(CandidatePreflightEngine.Verify(bow, healthy).CheckedProjectiles == 1,
+                "bandit_bow preflight verifies projectile dependency");
+
+            // Negative 1: Wrong root prefab
+            var wrongRootReader = BuildHealthyBatch1Reader();
+            CandidateRegistry.TryGetByKey("bandit_spear_a", out var spear);
+            wrongRootReader.Views[70002L] = new PreflightViewInfo
+            {
+                ViewGuid = 70002L,
+                ExistsInSimulation = true,
+                WrapperLoaded = true,
+                PrefabResolved = true,
+                PrefabName = "humanoidEnemyViewBase", // expected humanoidEnemyViewBaseArmoredVariant
+                AvatarName = "humanoidAvatar",
+                CostumeSummary = "items=4,var=1",
+                CostumeVariation = 1,
+                CostumeWearableCount = 4,
+            };
+            var wrongRootRes = CandidatePreflightEngine.Verify(spear, wrongRootReader);
+            Check(!wrongRootRes.Passed && wrongRootRes.FailedStage == PreflightStage.View && wrongRootRes.Reason.Contains("wrong-view-prefab-root"),
+                "negative: preflight rejects wrong view prefab root on bandit_spear_a");
+
+            // Negative 1b: Wrong Avatar child node on warm pool RootInstance
+            var wrongAvatarReader = BuildHealthyBatch1Reader();
+            wrongAvatarReader.Views[70002L] = new PreflightViewInfo
+            {
+                ViewGuid = 70002L,
+                ExistsInSimulation = true,
+                WrapperLoaded = true,
+                PrefabResolved = true,
+                PrefabName = "humanoidEnemyViewBaseArmoredVariant",
+                AvatarName = "wrongAvatar",
+                CostumeSummary = "items=4,var=1",
+                CostumeVariation = 1,
+                CostumeWearableCount = 4,
+                ActiveSubNodeNames = new[] { "wrongAvatar" },
+            };
+            var wrongAvatarRes = CandidatePreflightEngine.Verify(spear, wrongAvatarReader);
+            Check(!wrongAvatarRes.Passed && wrongAvatarRes.FailedStage == PreflightStage.View && wrongAvatarRes.Reason.Contains("wrong-avatar"),
+                "negative: preflight rejects wrong avatar node name on warm pool RootInstance");
+
+            // Negative 2: Wrong costume variation
+            var wrongVarReader = BuildHealthyBatch1Reader();
+            wrongVarReader.Views[70002L] = new PreflightViewInfo
+            {
+                ViewGuid = 70002L,
+                ExistsInSimulation = true,
+                WrapperLoaded = true,
+                PrefabResolved = true,
+                PrefabName = "humanoidEnemyViewBaseArmoredVariant",
+                AvatarName = "humanoidAvatar",
+                CostumeSummary = "items=4,var=-1",
+                CostumeVariation = -1, // expected 1
+                CostumeWearableCount = 4,
+            };
+            var wrongVarRes = CandidatePreflightEngine.Verify(spear, wrongVarReader);
+            Check(!wrongVarRes.Passed && wrongVarRes.FailedStage == PreflightStage.View && wrongVarRes.Reason.Contains("wrong-costume-variation"),
+                "negative: preflight rejects wrong costume variation on bandit_spear_a");
+
+            // Negative 2b: Empty costume wearables on Humanoid
+            var emptyCostumeReader = BuildHealthyBatch1Reader();
+            emptyCostumeReader.Views[70002L] = new PreflightViewInfo
+            {
+                ViewGuid = 70002L,
+                ExistsInSimulation = true,
+                WrapperLoaded = true,
+                PrefabResolved = true,
+                PrefabName = "humanoidEnemyViewBaseArmoredVariant",
+                AvatarName = "humanoidAvatar",
+                CostumeSummary = "items=0,sets=0,var=1",
+                CostumeVariation = 1,
+                CostumeWearableCount = 0,
+            };
+            var emptyCostumeRes = CandidatePreflightEngine.Verify(spear, emptyCostumeReader);
+            Check(!emptyCostumeRes.Passed && emptyCostumeRes.FailedStage == PreflightStage.View && emptyCostumeRes.Reason.Contains("humanoid-empty-costume-wearables"),
+                "negative: preflight rejects empty costume wearables on Humanoid");
+
+            // Negative 3: Missing follow-up action
+            var missingFollowupReader = BuildHealthyBatch1Reader();
+            CandidateRegistry.TryGetByKey("bandit_axe_a", out var axe);
+            long axeWeaponAction = missingFollowupReader.Weapons[axe.MainWeaponGuid].ActionGuids[0];
+            long axeFollowup = missingFollowupReader.Actions[axeWeaponAction].FollowupActionGuids[0];
+            missingFollowupReader.Actions.Remove(axeFollowup);
+            var missingFollowupRes = CandidatePreflightEngine.Verify(axe, missingFollowupReader);
+            Check(!missingFollowupRes.Passed && missingFollowupRes.FailedStage == PreflightStage.Followups,
+                "negative: preflight rejects missing follow-up action");
+
+            // Negative 4: Missing projectile
+            var missingProjReader = BuildHealthyBatch1Reader();
+            missingProjReader.Projectiles.Clear();
+            var missingProjRes = CandidatePreflightEngine.Verify(bow, missingProjReader);
+            Check(!missingProjRes.Passed && missingProjRes.FailedStage == PreflightStage.Projectiles,
+                "negative: preflight rejects missing projectile");
+
+            // Negative 5: Missing non-optional weapon collider ID
+            var missingColliderReader = BuildHealthyBatch1Reader();
+            missingColliderReader.WeaponColliders[82001L].Clear();
+            var missingColliderRes = CandidatePreflightEngine.Verify(axe, missingColliderReader);
+            Check(!missingColliderRes.Passed && missingColliderRes.FailedStage == PreflightStage.Colliders,
+                "negative: preflight rejects missing non-optional weapon collider ID");
+
+            // Negative 6: Missing Hit/Death resolver reaction
+            var missingHitReader = BuildHealthyBatch1Reader();
+            missingHitReader.Actions.Remove(81001L);
+            var missingHitRes = CandidatePreflightEngine.Verify(axe, missingHitReader);
+            Check(!missingHitRes.Passed && missingHitRes.FailedStage == PreflightStage.HitDeath,
+                "negative: preflight rejects missing default hit reaction");
+
+            // Negative 7: Stripped spawn minion
+            var strippedSpawnReader = BuildHealthyBatch1Reader();
+            strippedSpawnReader.Actions[axeWeaponAction] = new PreflightActionInfo
+            {
+                Guid = axeWeaponAction,
+                Name = "bad_spawn_minion",
+                SpawnMinions = new[] { new PreflightSpawnMinionRef(64114430064722272L, 0L) },
+            };
+            var strippedSpawnRes = CandidatePreflightEngine.Verify(axe, strippedSpawnReader);
+            Check(!strippedSpawnRes.Passed && strippedSpawnRes.FailedStage == PreflightStage.Spawns,
+                "negative: preflight rejects stripped minion spawn reference");
+        }
+
+        private static void TestCandidateSandboxStateMachineGatesAndLifecycle()
+        {
+            var sm = new CandidateSandboxStateMachine();
+            var gamePtr = new IntPtr(0x1000);
+            var storagePtr = new IntPtr(0x2000);
+            sm.ResetForNewSession(1L, gamePtr, storagePtr);
+
+            var confirmedCtx = new CandidateSessionContext(
+                isConfirmedReady: true,
+                isOfflineSolo: true,
+                isVerifiedFrame: true,
+                playerConnectedCount: 1,
+                sessionGeneration: 1L,
+                gamePointer: gamePtr,
+                storagePointer: storagePtr);
+
+            // Negative 1: pending (not confirmed ready) must be rejected even if offline
+            var pendingCtx = new CandidateSessionContext(false, true, true, 1, 1L, gamePtr, storagePtr);
+            Check(!sm.TryBeginConsumeRequest(new CandidateSimRequest(1L, CandidateRequestKind.SoloSpawn, "bandit_axe_a", 1L), pendingCtx, out string rPending)
+                && rPending == "excavation-mode-not-confirmed-ready",
+                "negative: state machine rejects ExcavationMode pending session");
+
+            // Negative 2: multiplayer rejected
+            var mpCtx = new CandidateSessionContext(true, false, true, 2, 1L, gamePtr, storagePtr);
+            Check(!sm.TryBeginConsumeRequest(new CandidateSimRequest(2L, CandidateRequestKind.SoloSpawn, "bandit_axe_a", 1L), mpCtx, out string rMp)
+                && rMp == "non-offline-or-multiplayer-blocked",
+                "negative: state machine rejects multiplayer/online session");
+
+            // Negative 3: unverified frame rejected
+            var unverifiedCtx = new CandidateSessionContext(true, true, false, 1, 1L, gamePtr, storagePtr);
+            Check(!sm.TryBeginConsumeRequest(new CandidateSimRequest(3L, CandidateRequestKind.SoloSpawn, "bandit_axe_a", 1L), unverifiedCtx, out string rUnv)
+                && rUnv == "unverified-frame-blocked",
+                "negative: state machine rejects unverified frame");
+
+            // Negative 4: cross-world stale generation & mismatched storage pointer rejected
+            Check(!sm.TryBeginConsumeRequest(new CandidateSimRequest(4L, CandidateRequestKind.SoloSpawn, "bandit_axe_a", 99L), confirmedCtx, out string rGen)
+                && rGen == "session-generation-mismatch",
+                "negative: state machine rejects stale session generation");
+            var wrongWorldCtx = new CandidateSessionContext(true, true, true, 1, 1L, gamePtr, new IntPtr(0x9999));
+            Check(!sm.TryBeginConsumeRequest(new CandidateSimRequest(5L, CandidateRequestKind.SoloSpawn, "bandit_axe_a", 1L), wrongWorldCtx, out string rCross)
+                && rCross == "cross-world-storage-pointer-mismatch",
+                "negative: state machine rejects cross-world storage pointer mismatch");
+
+            // Positive: single consumption + solo spawn + solo-1 cap + derivative tracking + isolated clear
+            var req6 = new CandidateSimRequest(6L, CandidateRequestKind.SoloSpawn, "bandit_axe_a", 1L);
+            Check(sm.TryBeginConsumeRequest(req6, confirmedCtx, out _), "confirmed-ready offline solo request succeeds once");
+            Check(!sm.TryBeginConsumeRequest(req6, confirmedCtx, out string rDup) && rDup == "request-already-consumed",
+                "negative: single-consumption rejects duplicate request ID");
+
+            Check(sm.RecordSoloSpawned("bandit_axe_a", 1L, 50001UL), "RecordSoloSpawned tracks primary entity 50001");
+            Check(sm.GetState("bandit_axe_a") == "solo_active", "candidate state becomes solo_active");
+
+            // Negative: solo cap > 1 rejected while active
+            Check(!sm.TryBeginConsumeRequest(new CandidateSimRequest(7L, CandidateRequestKind.SoloSpawn, "bandit_bow", 1L), confirmedCtx, out string rCap)
+                && rCap == "solo-active-cap-reached",
+                "negative: state machine enforces max 1 active solo candidate");
+
+            // Track derivative & ensure isolated clear only returns tracked entities (never native 99999)
+            Check(sm.RecordDerivativeEntity(50002UL), "RecordDerivativeEntity tracks derivative 50002");
+            Check(sm.IsTrackedEntity(50001UL) && sm.IsTrackedEntity(50002UL) && !sm.IsTrackedEntity(99999UL),
+                "IsTrackedEntity isolates tracked primary/derivatives from native entity 99999");
+
+            ulong[] toClear = sm.TakeEntitiesToClear(out string clearedKey);
+            Check(clearedKey == "bandit_axe_a" && toClear.Length == 2 && toClear[0] == 50002UL && toClear[1] == 50001UL,
+                "TakeEntitiesToClear destroys derivative + primary only");
+            Check(sm.GetState("bandit_axe_a") == "solo_cleared" && !sm.HasAnyActiveSolo,
+                "negative: early TakeEntitiesToClear while alive marks solo_cleared (not solo_passed) and releases solo slot");
+
+            // Next candidate can now spawn and complete via death prune
+            Check(sm.TryBeginConsumeRequest(new CandidateSimRequest(8L, CandidateRequestKind.SoloSpawn, "bandit_bow", 1L), confirmedCtx, out _),
+                "solo slot available for bandit_bow after clear");
+            Check(sm.RecordSoloSpawned("bandit_bow", 1L, 60001UL), "RecordSoloSpawned tracks bandit_bow");
+            Check(sm.PruneAndCheckSoloCompleted(id => id != 60001UL, id => id != 60001UL, out string completedKey) && completedKey == "bandit_bow",
+                "PruneAndCheckSoloCompleted marks solo_passed when primary dies/despawns");
         }
     }
 }

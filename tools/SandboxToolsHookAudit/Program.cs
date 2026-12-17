@@ -323,6 +323,43 @@ using (var pluginPe = new PEReader(pluginStream))
             Check(fieldLoadOffset >= 0 && safetyCallOffset > fieldLoadOffset && hasConditionalBranchBetween,
                 $"OnUpdate guards UpdateTimeScaleSafety behind _timeScaleOverrideActive (ldsfld@{fieldLoadOffset}, call@{safetyCallOffset})");
         }
+
+        // T-177: verify confirmed-ready FrameWriteGate / ExcavationModeGate.IsConfirmedOfflineSession
+        // is compiled into the plugin and called by SandboxToolsMod simulation gating.
+        Check(CandidateRegistry.ValidateRegistry(CandidateRegistry.Candidates, out string regErr),
+            "CandidateRegistry passes PE-audit registry validation (" + regErr + ")");
+
+        TypeDefinitionHandle gateTypeHandle = default;
+        TypeDefinitionHandle modeGateTypeHandle = default;
+        foreach (var th in plugin.TypeDefinitions)
+        {
+            string tn = provider.GetTypeFromDefinition(plugin, th, 0);
+            if (tn == "Nrfw.FrameWriteGate") gateTypeHandle = th;
+            if (tn == "Nrfw.ExcavationModeGate") modeGateTypeHandle = th;
+        }
+        Check(!gateTypeHandle.IsNil && !modeGateTypeHandle.IsNil,
+            "built plugin defines Nrfw.FrameWriteGate and Nrfw.ExcavationModeGate");
+        if (!gateTypeHandle.IsNil)
+        {
+            var gateDef = plugin.GetTypeDefinition(gateTypeHandle);
+            var allowsHandle = gateDef.GetMethods()
+                .FirstOrDefault(mh => plugin.GetString(plugin.GetMethodDefinition(mh).Name) == "Allows");
+            Check(!allowsHandle.IsNil, "Nrfw.FrameWriteGate.Allows exists");
+            if (!allowsHandle.IsNil)
+            {
+                var ctxHandle = FindUniqueMethodHandle("BuildCandidateSessionContext");
+                var procHandle = FindUniqueMethodHandle("ProcessCandidateSimulationFrame");
+                var offlineHandle = FindUniqueMethodHandle("IsOfflineSinglePlayer");
+                bool procCallsCtx = !procHandle.IsNil && !ctxHandle.IsNil && GetCilInstructions(pluginPe, plugin.GetMethodDefinition(procHandle))
+                    .Any(ins => ins.Opcode == 0x28 && ins.Handle == ctxHandle);
+                bool ctxCallsAllows = !ctxHandle.IsNil && GetCilInstructions(pluginPe, plugin.GetMethodDefinition(ctxHandle))
+                    .Any(ins => ins.Opcode == 0x28 && ins.Handle == allowsHandle);
+                bool callsAllowsInOffline = !offlineHandle.IsNil && GetCilInstructions(pluginPe, plugin.GetMethodDefinition(offlineHandle))
+                    .Any(ins => ins.Opcode == 0x28 && ins.Handle == allowsHandle);
+                Check(procCallsCtx && ctxCallsAllows && callsAllowsInOffline,
+                    "SandboxToolsMod enforces FrameWriteGate.Allows in BuildCandidateSessionContext (called by ProcessCandidateSimulationFrame) and IsOfflineSinglePlayer");
+            }
+        }
     }
 
     // 6. Scan IL bodies of every referenced UnityEngine.*/Unity.*/Il2Cpp* method in vendor/generated

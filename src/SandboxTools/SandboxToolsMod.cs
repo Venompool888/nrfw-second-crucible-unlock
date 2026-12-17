@@ -63,6 +63,9 @@ namespace SandboxTools
         private MelonPreferences_Entry<string> _prefPhotoKey;
         private MelonPreferences_Entry<int> _prefMaxActiveSpawns;
         private MelonPreferences_Entry<float> _prefSpawnDistance;
+        private MelonPreferences_Entry<bool> _prefCandidatePreflightOnReady;
+        private MelonPreferences_Entry<bool> _prefCandidateSoloEnabled;
+        private MelonPreferences_Entry<string> _prefCandidateSoloPreset;
 
         public override void OnInitializeMelon()
         {
@@ -90,6 +93,12 @@ namespace SandboxTools
                 description: "Maximum concurrently tracked sandbox-spawned entities per session (1 - 64).");
             _prefSpawnDistance = category.CreateEntry("spawn_forward_distance", SandboxToolsPolicy.DefaultSpawnDistance,
                 description: "Default distance in meters in front of the player when spawning dummies/NPCs (1.5 - 12.0).");
+            _prefCandidatePreflightOnReady = category.CreateEntry("candidate_preflight_on_ready", true,
+                description: "Read-only: run full-chain candidate preflight once per confirmed-ready offline session (does not spawn).");
+            _prefCandidateSoloEnabled = category.CreateEntry("candidate_solo_entry_enabled", true,
+                description: "Single-player confirmed-ready only: allow controlled solo candidate sandbox entry (max 1 active).");
+            _prefCandidateSoloPreset = category.CreateEntry("candidate_solo_preset", "",
+                description: "Optional single-shot candidate key to solo-spawn once per confirmed-ready offline session (empty = disabled).");
 
             _settings = SandboxToolsPolicy.NormalizeSettings(
                 _prefEnabled.Value,
@@ -209,6 +218,7 @@ namespace SandboxTools
             try
             {
                 CaptureHeroMainThread();
+                TryWarmCandidateViewCacheMainThread();
 
                 bool focused = Application.isFocused;
                 long nowMs = Environment.TickCount64;
@@ -621,7 +631,7 @@ namespace SandboxTools
         internal static string GetHubStatusSummary()
         {
             if (!_enabled) return "未启用";
-            return _sessionModeSnapshot + " | 追踪生成体=" + _trackedSpawnCountSnapshot + " | 景点=" + SandboxToolsPolicy.ScenicSpots.Length;
+            return _sessionModeSnapshot + " | 追踪生成体=" + _trackedSpawnCountSnapshot + " | 景点=" + SandboxToolsPolicy.ScenicSpots.Length + " | 候选单测=" + _candidateSoloSummarySnapshot;
         }
 
         internal static bool TryExecuteHubAction(string actionId, string arg)
@@ -650,6 +660,40 @@ namespace SandboxTools
             if (cmd == "clean_photo")
             {
                 SetCleanPhotoMode(!_cleanPhotoActive, "hub");
+                return true;
+            }
+            if (cmd == "candidate_preflight")
+            {
+                if (string.IsNullOrWhiteSpace(arg) || string.Equals(arg.Trim(), "all", StringComparison.OrdinalIgnoreCase))
+                {
+                    EnqueueCandidatePreflightAll();
+                    return true;
+                }
+                if (CandidateRegistry.TryGetByKey(arg.Trim(), out CandidateSpec spec))
+                {
+                    EnqueueCandidatePreflightOne(spec.Key);
+                    return true;
+                }
+                return false;
+            }
+            if (cmd == "candidate_spawn_solo" && !string.IsNullOrWhiteSpace(arg))
+            {
+                if (_self?._prefCandidateSoloEnabled?.Value != true) return false;
+                if (CandidateRegistry.TryGetByKey(arg.Trim(), out CandidateSpec spec))
+                {
+                    EnqueueCandidateSoloSpawn(spec.Key);
+                    return true;
+                }
+                return false;
+            }
+            if (cmd == "candidate_clear_solo")
+            {
+                EnqueueCandidateSoloClear();
+                return true;
+            }
+            if (cmd == "candidate_status")
+            {
+                SetStatus("候选沙盒状态：" + _candidateSoloSummarySnapshot);
                 return true;
             }
             return false;
