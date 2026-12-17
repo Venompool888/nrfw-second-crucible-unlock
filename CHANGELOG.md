@@ -1,5 +1,12 @@
 # Version history
 
+## NRFW Jade Staff 0.1.3 — 2026-12-18 (excavation line)
+
+- [T-207](docs/tickets/T-207.md) · [PR #390](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/390) · merge `8e41eda`. The low sweep and both kicks now follow the staff and feet independently. The three opening jabs retract between strikes.
+- Restored native swing sounds alongside the timed staff recordings. Confirmed hits and blocks use separate audio cues.
+- The classic staff keeps its inner lights visible through a clear surface with an opaque back wall. Emerald mist now fades without turning black.
+- Fixed two crashes in the test builds during particle upload and damage event dispatch. The final test build completed a 62-minute session with 301 damage responses and a normal shutdown. The trunk build awaits [playtest verification](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/383).
+
 ## NRFW Jade Staff 0.1.2 — 2026-12-16 (excavation line)
 
 - **T-207** ([PR #389](https://github.com/Venompool888/nrfw-second-crucible-unlock/pull/389), merge `db1b8e0`, pending live playtest [#383](https://github.com/Venompool888/nrfw-second-crucible-unlock/issues/383)): Fixed Stage 3 (`B2124_Kicks`: 2nd low sweep + RightFoot + LeftFoot) completely failing to hit enemies via four linked root-cause repairs across `NRFWJadeStaff.dll`:
